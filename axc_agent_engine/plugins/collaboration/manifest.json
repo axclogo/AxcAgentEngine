@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "id": "collaboration",
+  "name": "Agent 协作",
+  "description": "Delegate and inspect contract tasks, wait for results and publish task artifacts.",
+  "version": "4.0.0",
+  "entrypoints": {
+    "behavior": {
+      "id": "collaboration",
+      "dependencies": [],
+      "provides": [],
+      "requires": [
+        "tasks.runtime"
+      ]
+    }
+  }
+}

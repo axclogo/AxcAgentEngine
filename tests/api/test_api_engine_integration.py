@@ -6,18 +6,19 @@ from typing import ClassVar
 
 from fastapi.testclient import TestClient
 
-from axc_agent_engine.api.app import create_app
-from axc_agent_engine.core.schema import LLMStreamChunk, LLMUsage, ToolDefinition
-from axc_agent_engine.engine import AgentModels
-from axc_agent_engine.plugins.base import BasePlugin
-from axc_agent_engine.plugins.config_schema import config_schema
-from axc_agent_engine.plugins.registry import PluginRegistry
-from axc_agent_engine.tools.tool_output import ToolOutput
+from axc_agent_engine.adapters.api.app import create_app
+from axc_agent_engine.extensions.base import BasePlugin
+from axc_agent_engine.extensions.config_schema import config_schema
+from axc_agent_engine.extensions.models import AgentModels
+from axc_agent_engine.extensions.schema import LLMStreamChunk, LLMUsage, ToolDefinition
+from axc_agent_engine.extensions.tool_output import ToolOutput
+from axc_agent_engine.plugins.agent_runtime.registry import PluginRegistry
 from tests.host import host_engine
+from tests.manifests import behavior_manifest
 
 
 class APIEchoPlugin(BasePlugin):
-	name = "api_echo"
+	manifest = behavior_manifest("api_echo")
 	config_schema = config_schema("api_echo", "API Echo", "API integration test tool.", [])
 	invocations: ClassVar[list[dict]] = []
 

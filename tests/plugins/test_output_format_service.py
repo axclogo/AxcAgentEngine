@@ -2,12 +2,14 @@ import sys
 
 import pytest
 
-from axc_agent_engine.core.context import ExecutionContext, ExecutionServices
-from axc_agent_engine.core.plugin_manager import PluginManager
-from axc_agent_engine.observability.audit import InMemoryAuditSink
-from axc_agent_engine.plugins.builtin.output_format.plugin import OutputContractError, OutputFormatPlugin
-from axc_agent_engine.plugins.builtin.output_format.support import OutputFormatService
-from axc_agent_engine.plugins.builtin.output_format.support.service import (
+pytestmark = pytest.mark.usefixtures("auxiliary_services")
+
+from axc_agent_engine.adapters.storage.audit import InMemoryAuditSink
+from axc_agent_engine.extensions.execution import ExecutionContext, ExecutionServices
+from axc_agent_engine.plugins.agent_runtime.plugin_manager import PluginManager
+from axc_agent_engine.plugins.output_format.plugin import OutputContractError, OutputFormatPlugin
+from axc_agent_engine.plugins.output_format.support import OutputFormatService
+from axc_agent_engine.plugins.output_format.support.service import (
 	OutputRepairer,
 	OutputValidator,
 	RepairPromptBuilder,

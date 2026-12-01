@@ -2,8 +2,8 @@
 
 import asyncio
 
-from axc_agent_engine import Event
-from axc_agent_engine.core.execution_run import StreamLLMBridge
+from axc_agent_engine.extensions.events import Event
+from axc_agent_engine.plugins.agent_runtime.execution_run import StreamLLMBridge
 
 
 async def test_closing_full_stream_releases_model_producer(exec_ctx):

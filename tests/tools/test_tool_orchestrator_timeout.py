@@ -8,13 +8,15 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from axc_agent_engine.core.context import ExecutionConfig, ExecutionContext, ExecutionServices
-from axc_agent_engine.core.schema import ToolDefinition
-from axc_agent_engine.observability.audit import AuditEventType, InMemoryAuditSink
-from axc_agent_engine.plugins.base import BasePlugin
-from axc_agent_engine.tools.orchestrator import execute_tool_calls
-from axc_agent_engine.tools.registry import ToolRegistry
-from axc_agent_engine.tools.tool_output import ToolOutput
+from axc_agent_engine.adapters.storage.audit import InMemoryAuditSink
+from axc_agent_engine.extensions.audit import AuditEventType
+from axc_agent_engine.extensions.base import BasePlugin
+from axc_agent_engine.extensions.execution import ExecutionConfig, ExecutionContext, ExecutionServices
+from axc_agent_engine.extensions.schema import ToolDefinition
+from axc_agent_engine.extensions.tool_output import ToolOutput
+from axc_agent_engine.plugins.tool_runtime.tools.registry import ToolRegistry
+from tests.manifests import behavior_manifest
+from tests.tool_host import host_tool_calls as execute_tool_calls
 
 
 @pytest.mark.parametrize("phase", [AuditEventType.TOOL_CALL_STARTED, AuditEventType.TOOL_CALL_COMPLETED])
@@ -45,7 +47,7 @@ async def test_audit_timeout_is_not_reported_as_retryable_tool_timeout(phase):
 
 
 class HangingPostHookPlugin(BasePlugin):
-	name = "hanging_post_hook"
+	manifest = behavior_manifest("hanging_post_hook")
 
 	async def post_tool_call(self, exec_ctx, tool_name, arguments, result, duration_ms):
 		await asyncio.sleep(10)
@@ -60,6 +62,8 @@ async def test_nested_hook_tool_call_preserves_outer_runtime_identity():
 		)
 
 	class NestedHook(BasePlugin):
+		manifest = behavior_manifest("nestedhook")
+
 		async def post_tool_call(self, ctx, tool_name, arguments, result, duration_ms):
 			if tool_name == "outer":
 				await execute_tool_calls([{"name": "inner", "arguments": {}, "id": "inner-1"}], registry, [], ctx)

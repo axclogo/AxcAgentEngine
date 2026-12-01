@@ -5,13 +5,15 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from axc_agent_engine.core.context import ExecutionContext, ExecutionServices
-from axc_agent_engine.engine import EngineServices, EngineStorage
-from axc_agent_engine.observability.audit import InMemoryAuditSink
-from axc_agent_engine.plugins import PluginContext
-from axc_agent_engine.plugins.builtin.memory.plugin import MemoryPlugin
-from axc_agent_engine.plugins.builtin.memory.support.service import MemoryAttributes, MemoryLayer, char_similarity
-from axc_agent_engine.storage.in_memory import InMemoryKVStore
+pytestmark = pytest.mark.usefixtures("auxiliary_services")
+
+from axc_agent_engine.adapters.storage.audit import InMemoryAuditSink
+from axc_agent_engine.adapters.storage.in_memory import InMemoryKVStore
+from axc_agent_engine.extensions import PluginContext
+from axc_agent_engine.extensions.execution import ExecutionContext, ExecutionServices
+from axc_agent_engine.extensions.host import HostServices, HostStorage
+from axc_agent_engine.plugins.memory.plugin import MemoryPlugin
+from axc_agent_engine.plugins.memory.support.service import MemoryAttributes, MemoryLayer, char_similarity
 from tests.host import host_engine
 from tests.models import TextProvider
 
@@ -338,8 +340,10 @@ async def test_cold_and_concurrent_scopes_reach_only_their_own_model_requests(tm
 
 	import yaml
 
-	from axc_agent_engine import AgentModels, LLMStreamChunk, PluginRegistry
-	from axc_agent_engine.plugins.builtin import ReActPlugin
+	from axc_agent_engine.bundles.builtin import ReActPlugin
+	from axc_agent_engine.extensions.models import AgentModels
+	from axc_agent_engine.extensions.schema import LLMStreamChunk
+	from axc_agent_engine.plugins.agent_runtime.registry import PluginRegistry
 
 	store = InMemoryKVStore()
 	seed = MemoryPlugin()
@@ -380,7 +384,7 @@ async def test_cold_and_concurrent_scopes_reach_only_their_own_model_requests(tm
 			}
 		)
 	)
-	engine = host_engine(plugin_registry=registry, services=EngineServices(storage=EngineStorage(kv_store=store)))
+	engine = host_engine(plugin_registry=registry, services=HostServices(storage=HostStorage(kv_store=store)))
 	try:
 		agent = engine.load_agent_template(str(path)).instantiate(models=AgentModels(default=Model()))
 
@@ -433,16 +437,12 @@ async def test_memory_tools_keep_owner_through_parallel_steps_and_restart(tmp_pa
 
 	import yaml
 
-	from axc_agent_engine import (
-		AgentModels,
-		EventType,
-		InMemoryCheckpointStore,
-		LLMMessage,
-		LLMResponse,
-		LLMStreamChunk,
-		PluginRegistry,
-	)
-	from axc_agent_engine.plugins.builtin import PORPlugin, ReActPlugin
+	from axc_agent_engine.adapters.storage.checkpoints import InMemoryCheckpointStore
+	from axc_agent_engine.bundles.builtin import PORPlugin, ReActPlugin
+	from axc_agent_engine.extensions.events import EventType
+	from axc_agent_engine.extensions.models import AgentModels
+	from axc_agent_engine.extensions.schema import LLMMessage, LLMResponse, LLMStreamChunk
+	from axc_agent_engine.plugins.agent_runtime.registry import PluginRegistry
 
 	kv, checkpoints = InMemoryKVStore(), InMemoryCheckpointStore()
 	config = {"scope_keys": ["region", "tenant_id"], "auto_extract": False}
@@ -513,8 +513,8 @@ async def test_memory_tools_keep_owner_through_parallel_steps_and_restart(tmp_pa
 	def make(interrupt=False):
 		engine = host_engine(
 			plugin_registry=registry,
-			services=EngineServices(
-				storage=EngineStorage(kv_store=kv), execution=ExecutionServices(checkpoint_store=checkpoints)
+			services=HostServices(
+				storage=HostStorage(kv_store=kv), execution=ExecutionServices(checkpoint_store=checkpoints)
 			),
 		)
 		return engine, engine.load_agent_template(str(path)).instantiate(models=AgentModels(default=Model(interrupt)))

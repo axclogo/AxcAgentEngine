@@ -3,47 +3,54 @@ from types import SimpleNamespace
 
 import pytest
 
-from axc_agent_engine.core.context import ExecutionContext
-from axc_agent_engine.core.errors import ExecutionTimeoutError, SchemaError
-from axc_agent_engine.core.message_store import MessageStore
-from axc_agent_engine.core.plugin_manager import BasePlugin, PluginManager, PreToolCallDecision
-from axc_agent_engine.core.run_request import RunContext
-from axc_agent_engine.core.schema import ToolDefinition
-from axc_agent_engine.engine import AgentModels, Engine, _apply_overrides, _is_yaml_value
-from axc_agent_engine.planning.checkpointing import plan_from_state
-from axc_agent_engine.planning.graph_runtime import PORGraphRuntime
-from axc_agent_engine.planning.planner import Plan, PlanStep, validate_plan
-from axc_agent_engine.planning.replanner import replan
-from axc_agent_engine.planning.router import TransactionRouter
-from axc_agent_engine.runtime.concurrency import ExecutionLimiter, RateLimiter, SessionExecutionGate
-from axc_agent_engine.runtime.resources import (
-	DuplicateResourceError,
-	ResourceNotFoundError,
-	ResourceRegistry,
-	ResourceTypeError,
-	ensure_resource_registry,
-)
-from axc_agent_engine.runtime.sandbox_local import LocalSubprocessExecutor
-from axc_agent_engine.runtime.sandbox_models import CommandSpec
-from axc_agent_engine.storage.in_memory import (
+from tests.manifests import behavior_manifest
+
+pytestmark = pytest.mark.usefixtures("auxiliary_services")
+
+from axc_agent_engine.adapters.commands.local import LocalSubprocessExecutor
+from axc_agent_engine.adapters.storage.in_memory import (
 	InMemoryKVStore,
 	InMemoryMessageBus,
 	InMemoryMessagePersistence,
 	InMemorySpanStore,
 	InMemoryVectorStore,
 )
-from axc_agent_engine.tools.executor import execute_tool
-from axc_agent_engine.tools.name_mapping import ToolNameMapper, ToolNameMappingConfig, ToolNameMappingError
-from axc_agent_engine.tools.orchestrator import _effective_orchestration_timeout
-from axc_agent_engine.tools.registry import ToolRegistry
-from axc_agent_engine.tools.runtime import tool_runtime
-from axc_agent_engine.tools.tool_output import ToolOutput
+from axc_agent_engine.extensions.commands import CommandSpec
+from axc_agent_engine.extensions.errors import ExecutionTimeoutError, SchemaError
+from axc_agent_engine.extensions.execution import ExecutionContext
+from axc_agent_engine.extensions.models import AgentModels
+from axc_agent_engine.extensions.resources import (
+	DuplicateResourceError,
+	ResourceNotFoundError,
+	ResourceRegistry,
+	ResourceTypeError,
+	ensure_resource_registry,
+)
+from axc_agent_engine.extensions.run_request import RunContext
+from axc_agent_engine.extensions.schema import ToolDefinition
+from axc_agent_engine.extensions.tool_names import ToolNameMappingConfig, ToolNameMappingError
+from axc_agent_engine.extensions.tool_output import ToolOutput
+from axc_agent_engine.plugin_support.concurrency import ExecutionLimiter, RateLimiter
+from axc_agent_engine.plugins.agent_runtime.host import AgentHost, _apply_overrides, _is_yaml_value
+from axc_agent_engine.plugins.agent_runtime.plugin_manager import BasePlugin, PluginManager, PreToolCallDecision
+from axc_agent_engine.plugins.agent_runtime.runtime.concurrency import SessionExecutionGate
+from axc_agent_engine.plugins.por.planning.checkpointing import plan_from_state
+from axc_agent_engine.plugins.por.planning.graph_runtime import PORGraphRuntime
+from axc_agent_engine.plugins.por.planning.planner import Plan, PlanStep, validate_plan
+from axc_agent_engine.plugins.por.planning.replanner import replan
+from axc_agent_engine.plugins.por.planning.router import TransactionRouter
+from axc_agent_engine.plugins.session_runtime.messages import MessageStore
+from axc_agent_engine.plugins.tool_runtime.tools.executor import execute_tool
+from axc_agent_engine.plugins.tool_runtime.tools.name_mapping import ToolNameMapper
+from axc_agent_engine.plugins.tool_runtime.tools.orchestrator import _effective_orchestration_timeout
+from axc_agent_engine.plugins.tool_runtime.tools.registry import ToolRegistry
+from axc_agent_engine.plugins.tool_runtime.tools.runtime import tool_runtime
 from tests.models import scripted_text_model
 
 
 def test_run_context_factory_and_options_copy_boundaries():
-	from axc_agent_engine.core.run_context import call_context_factory, copy_run_options, normalize_run_context
-	from axc_agent_engine.core.run_request import RunOptions
+	from axc_agent_engine.extensions.run_context import call_context_factory, copy_run_options, normalize_run_context
+	from axc_agent_engine.extensions.run_request import RunOptions
 
 	interaction_channel = object()
 	options = {"interaction_channel": interaction_channel, "nested": {"v": 1}}
@@ -109,7 +116,7 @@ async def test_concurrency_limiters_timeout_and_release_paths():
 async def test_in_memory_storage_expiry_capacity_request_and_idle(monkeypatch):
 	kv = InMemoryKVStore(max_size=2, ttl=1)
 	now = [100.0]
-	monkeypatch.setattr("axc_agent_engine.storage.in_memory.time.time", lambda: now[0])
+	monkeypatch.setattr("axc_agent_engine.adapters.storage.in_memory.time.time", lambda: now[0])
 	await kv.set("a", {"v": 1})
 	await kv.set("b", {"v": 2})
 	await kv.set("c", {"v": 3})
@@ -138,7 +145,7 @@ async def test_in_memory_storage_expiry_capacity_request_and_idle(monkeypatch):
 	assert [row["text"] for row in await vector.search([0, 1], top_k=2)] == ["new"]
 
 	timeout = asyncio.timeout
-	monkeypatch.setattr("axc_agent_engine.storage.in_memory.asyncio.timeout", lambda _: timeout(0))
+	monkeypatch.setattr("axc_agent_engine.adapters.storage.in_memory.asyncio.timeout", lambda _: timeout(0))
 	bus = InMemoryMessageBus(max_idle_rounds=1)
 	subscription = bus.subscribe("ch")
 	with pytest.raises(StopAsyncIteration):
@@ -181,7 +188,7 @@ def test_message_store_prompt_and_plugin_context_edges():
 @pytest.mark.asyncio
 async def test_plugin_manager_strict_pre_tool_decision_and_failure_hook_details():
 	class DecisionPlugin(BasePlugin):
-		name = "decision"
+		manifest = behavior_manifest("decision")
 
 		async def pre_tool_call(self, ctx, tool_name, arguments):
 			return PreToolCallDecision(False, arguments, reason="no", details={"kind": "test"})
@@ -192,7 +199,7 @@ async def test_plugin_manager_strict_pre_tool_decision_and_failure_hook_details(
 	assert decision.details == {"kind": "test"}
 
 	class BadArgsPlugin(BasePlugin):
-		name = "bad_args"
+		manifest = behavior_manifest("bad_args")
 
 		async def pre_tool_call(self, ctx, tool_name, arguments):
 			return True, []
@@ -223,8 +230,8 @@ def test_engine_override_and_model_boundaries():
 			_apply_overrides({"runtime": {"workspace": "/tmp"}, "plugins": {}}, overrides)
 
 	provider = SimpleNamespace(tool_name_mapping=ToolNameMappingConfig())
-	assert Engine._provider_tool_name_mapping(provider) == provider.tool_name_mapping
-	assert Engine._provider_tool_name_mapping(SimpleNamespace(tool_name_mapping="bad")) is None
+	assert AgentHost._provider_tool_name_mapping(provider) == provider.tool_name_mapping
+	assert AgentHost._provider_tool_name_mapping(SimpleNamespace(tool_name_mapping="bad")) is None
 
 
 @pytest.mark.asyncio
@@ -272,7 +279,7 @@ async def test_tool_executor_validation_retry_timeout_and_contract(monkeypatch):
 	async def no_sleep(delay):
 		return None
 
-	monkeypatch.setattr("axc_agent_engine.tools.executor.asyncio.sleep", no_sleep)
+	monkeypatch.setattr("axc_agent_engine.plugins.tool_runtime.tools.executor.asyncio.sleep", no_sleep)
 	retry_tool = ToolDefinition(name="retry", is_read_only=True, execute=flaky, display_name="测试工具")
 	assert (await execute_tool(retry_tool, {}, "tc")).success is True
 	assert calls == 2
@@ -377,7 +384,7 @@ async def test_por_graph_runtime_surfaces_graph_errors(monkeypatch):
 @pytest.mark.parametrize("structured", [True, False])
 async def test_text_false_cannot_authorize_a_tool(structured):
 	class Guard(BasePlugin):
-		name = "guard"
+		manifest = behavior_manifest("guard")
 
 		async def pre_tool_call(self, ctx, tool_name, arguments):
 			return PreToolCallDecision("false", arguments) if structured else ("false", arguments)
@@ -388,7 +395,7 @@ async def test_text_false_cannot_authorize_a_tool(structured):
 
 async def test_transform_and_stop_reject_invalid_plugin_results():
 	class InvalidPlugin(BasePlugin):
-		name = "invalid"
+		manifest = behavior_manifest("invalid")
 
 		async def transform_messages(self, messages, ctx, current_message):
 			return None
@@ -416,7 +423,7 @@ async def test_transform_and_stop_reject_invalid_plugin_results():
 	],
 )
 def test_run_options_reject_mistyped_or_unknown_fields(options):
-	from axc_agent_engine.core.run_request import RunRequest
+	from axc_agent_engine.extensions.run_request import RunRequest
 
 	with pytest.raises((ValueError, TypeError), match=next(iter(options))):
 		RunRequest.create(user_message="hello", context=RunContext(run_options=options))

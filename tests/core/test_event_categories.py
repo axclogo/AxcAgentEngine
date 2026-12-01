@@ -1,6 +1,6 @@
 """Tests for #25 Event type categories and #7 Event factory methods."""
 
-from axc_agent_engine.core.events import (
+from axc_agent_engine.extensions.events import (
 	PLAN_EVENTS,
 	STREAM_EVENTS,
 	SUB_AGENT_EVENTS,

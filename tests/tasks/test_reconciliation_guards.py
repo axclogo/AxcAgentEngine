@@ -2,10 +2,10 @@
 
 import pytest
 
-from axc_agent_engine.tasks.binding import TaskBinding
-from axc_agent_engine.tasks.contracts import Constraint, SettlementStatus
-from axc_agent_engine.tasks.errors import TaskError
-from axc_agent_engine.tasks.requirements import RequirementService
+from axc_agent_engine.plugins.task_runtime.domain.binding import TaskBinding
+from axc_agent_engine.plugins.task_runtime.domain.requirements import RequirementService
+from axc_agent_engine.plugins.task_runtime.errors import TaskError
+from axc_agent_engine.plugins.task_runtime.models import Constraint, SettlementStatus
 from tests.task_fixtures import contract
 from tests.tasks.test_authority import parent_and_child
 

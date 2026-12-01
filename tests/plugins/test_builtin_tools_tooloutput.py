@@ -4,16 +4,20 @@ from typing import ClassVar
 
 import pytest
 
-from axc_agent_engine import AgentModels, PluginRegistry
-from axc_agent_engine.core.context import ExecutionContext
-from axc_agent_engine.llm.provider import LLMProvider
-from axc_agent_engine.plugins.builtin import AVAILABLE_BUILTIN_PLUGINS
-from axc_agent_engine.plugins.builtin.builtin_tools.command_tools import (
+from axc_agent_engine.adapters.storage.artifact_store import InMemoryArtifactStore
+from axc_agent_engine.bundles.builtin import AVAILABLE_BUILTIN_PLUGINS
+from axc_agent_engine.extensions.commands import CommandResult
+from axc_agent_engine.extensions.execution import ExecutionContext
+from axc_agent_engine.extensions.model_provider import LLMProvider
+from axc_agent_engine.extensions.models import AgentModels
+from axc_agent_engine.extensions.tool_output import ToolOutput
+from axc_agent_engine.plugins.agent_runtime.registry import PluginRegistry
+from axc_agent_engine.plugins.builtin_tools.command_tools import (
 	BuiltinCommandTools,
 	ensure_venv,
 	get_command_executor,
 )
-from axc_agent_engine.plugins.builtin.builtin_tools.file_tools import (
+from axc_agent_engine.plugins.builtin_tools.file_tools import (
 	BuiltinFileTools,
 	TreeOptions,
 	_build_tree,
@@ -22,11 +26,11 @@ from axc_agent_engine.plugins.builtin.builtin_tools.file_tools import (
 	_file_list_llm_view,
 	_resolve_line_ranges,
 )
-from axc_agent_engine.plugins.builtin.builtin_tools.http_tools import BuiltinHttpPolicy, is_blocked_ip
-from axc_agent_engine.plugins.builtin.builtin_tools.path_policy import BuiltinPathPolicy, PathValidationError
-from axc_agent_engine.plugins.builtin.builtin_tools.plugin import BuiltinToolsPlugin
-from axc_agent_engine.plugins.builtin.builtin_tools.presenter import BuiltinCommandPresenter
-from axc_agent_engine.plugins.builtin.builtin_tools.tool_definitions import (
+from axc_agent_engine.plugins.builtin_tools.http_tools import BuiltinHttpPolicy, is_blocked_ip
+from axc_agent_engine.plugins.builtin_tools.path_policy import BuiltinPathPolicy, PathValidationError
+from axc_agent_engine.plugins.builtin_tools.plugin import BuiltinToolsPlugin
+from axc_agent_engine.plugins.builtin_tools.presenter import BuiltinCommandPresenter
+from axc_agent_engine.plugins.builtin_tools.tool_definitions import (
 	_artifact_page,
 	_artifact_read,
 	_artifact_search,
@@ -44,9 +48,6 @@ from axc_agent_engine.plugins.builtin.builtin_tools.tool_definitions import (
 	_python_exec,
 	_shell,
 )
-from axc_agent_engine.runtime.sandbox_models import CommandResult
-from axc_agent_engine.storage.artifact_store import InMemoryArtifactStore
-from axc_agent_engine.tools.tool_output import ToolOutput
 from tests.host import host_engine
 
 
@@ -520,28 +521,32 @@ class TestFileEdit:
 
 class TestPythonExec:
 	@pytest.mark.asyncio
-	async def test_basic_exec(self):
-		result = await _python_exec({"code": "print('hello')"}, {"allow_unsafe_workspace": True})
+	async def test_basic_exec(self, command_context):
+		result = await _python_exec({"code": "print('hello')"}, command_context({"allow_unsafe_workspace": True}))
 		assert isinstance(result, ToolOutput)
 		assert not result.is_error
 		assert "hello" in result.content["stdout"]
 
 	@pytest.mark.asyncio
-	async def test_empty_code(self):
-		result = await _python_exec({"code": ""}, {})
+	async def test_empty_code(self, command_context):
+		result = await _python_exec({"code": ""}, command_context({}))
 		assert result.is_error
 
 	@pytest.mark.asyncio
-	async def test_error_code(self):
-		result = await _python_exec({"code": "raise ValueError('boom')"}, {"allow_unsafe_workspace": True})
+	async def test_error_code(self, command_context):
+		result = await _python_exec(
+			{"code": "raise ValueError('boom')"}, command_context({"allow_unsafe_workspace": True})
+		)
 		assert not result.is_error  # exit_code != 0 but not ToolOutput.error
 		assert result.content["exit_code"] != 0
 
 	@pytest.mark.asyncio
-	async def test_large_stdout_artifact(self):
+	async def test_large_stdout_artifact(self, command_context):
 		store = InMemoryArtifactStore()
 		code = "print('x' * 5000)"
-		result = await _python_exec({"code": code}, {"artifact_store": store, "allow_unsafe_workspace": True})
+		result = await _python_exec(
+			{"code": code}, command_context({"artifact_store": store, "allow_unsafe_workspace": True})
+		)
 		assert not result.is_error
 		if "stdout_artifact_id" in result.content:
 			aid = result.content["stdout_artifact_id"]
@@ -549,7 +554,7 @@ class TestPythonExec:
 			assert len(content) > 0
 
 	@pytest.mark.asyncio
-	async def test_timeout_argument_reaches_executor(self, tmp_path):
+	async def test_timeout_argument_reaches_executor(self, tmp_path, command_context):
 		class FakeExecutor:
 			def __init__(self):
 				self.spec = None
@@ -561,7 +566,7 @@ class TestPythonExec:
 		executor = FakeExecutor()
 		result = await _python_exec(
 			{"code": "print('ok')", "timeout": 7},
-			{"workspace": str(tmp_path), "command_executor": executor},
+			command_context({"workspace": str(tmp_path), "command_executor": executor}),
 		)
 		assert not result.is_error
 		assert executor.spec.timeout == 7
@@ -569,30 +574,30 @@ class TestPythonExec:
 
 class TestShell:
 	@pytest.mark.asyncio
-	async def test_basic_shell(self, tmp_path):
-		result = await _shell({"command": "echo hello"}, {"workspace": str(tmp_path)})
+	async def test_basic_shell(self, tmp_path, command_context):
+		result = await _shell({"command": "echo hello"}, command_context({"workspace": str(tmp_path)}))
 		assert isinstance(result, ToolOutput)
 		assert not result.is_error
 		assert "hello" in result.content["stdout"]
 
 	@pytest.mark.asyncio
-	async def test_empty_command(self):
-		result = await _shell({"command": ""}, {})
+	async def test_empty_command(self, command_context):
+		result = await _shell({"command": ""}, command_context({}))
 		assert result.is_error
 
 	@pytest.mark.asyncio
-	async def test_blocked_command(self):
-		result = await _shell({"command": "rm -rf /"}, {"allow_unsafe_workspace": True})
+	async def test_blocked_command(self, command_context):
+		result = await _shell({"command": "rm -rf /"}, command_context({"allow_unsafe_workspace": True}))
 		assert result.is_error
 		assert "Blocked" in result.content
 
 	@pytest.mark.asyncio
-	async def test_exit_code(self, tmp_path):
-		result = await _shell({"command": "exit 1"}, {"workspace": str(tmp_path)})
+	async def test_exit_code(self, tmp_path, command_context):
+		result = await _shell({"command": "exit 1"}, command_context({"workspace": str(tmp_path)}))
 		assert result.content["exit_code"] == 1
 
 	@pytest.mark.asyncio
-	async def test_timeout_argument_reaches_executor(self, tmp_path):
+	async def test_timeout_argument_reaches_executor(self, tmp_path, command_context):
 		class FakeExecutor:
 			def __init__(self):
 				self.spec = None
@@ -604,7 +609,7 @@ class TestShell:
 		executor = FakeExecutor()
 		result = await _shell(
 			{"command": "echo ok", "timeout": 9},
-			{"workspace": str(tmp_path), "command_executor": executor},
+			command_context({"workspace": str(tmp_path), "command_executor": executor}),
 		)
 		assert not result.is_error
 		assert executor.spec.timeout == 9
@@ -649,11 +654,11 @@ class TestHttpRequest:
 			async def request(self, method, url, headers, json):
 				return FakeResponse()
 
-		import axc_agent_engine.plugins.builtin.builtin_tools.tool_definitions as builtin_tools
+		import axc_agent_engine.plugins.builtin_tools.tool_definitions as builtin_tools
 
 		monkeypatch.setattr(builtin_tools.httpx, "AsyncClient", FakeClient)
 		monkeypatch.setattr(
-			"axc_agent_engine.plugins.builtin.builtin_tools.http_tools.resolve_host_ips", lambda host: ["93.184.216.34"]
+			"axc_agent_engine.plugins.builtin_tools.http_tools.resolve_host_ips", lambda host: ["93.184.216.34"]
 		)
 		result = await _http_request({"url": "https://example.com", "max_bytes": 3, "timeout": 5}, {})
 		assert not result.is_error
@@ -692,12 +697,12 @@ class TestHttpRequest:
 				assert json == {"x": 1}
 				return FakeResponse()
 
-		import axc_agent_engine.plugins.builtin.builtin_tools.tool_definitions as builtin_tools
+		import axc_agent_engine.plugins.builtin_tools.tool_definitions as builtin_tools
 
 		store = InMemoryArtifactStore()
 		monkeypatch.setattr(builtin_tools.httpx, "AsyncClient", FakeClient)
 		monkeypatch.setattr(
-			"axc_agent_engine.plugins.builtin.builtin_tools.http_tools.resolve_host_ips", lambda host: ["93.184.216.34"]
+			"axc_agent_engine.plugins.builtin_tools.http_tools.resolve_host_ips", lambda host: ["93.184.216.34"]
 		)
 		result = await _http_request(
 			{"url": "https://example.com", "method": "post", "body": {"x": 1}}, {"artifact_store": store}
@@ -729,11 +734,11 @@ class TestHttpRequest:
 			async def request(self, method, url, headers, json):
 				return FakeResponse()
 
-		import axc_agent_engine.plugins.builtin.builtin_tools.tool_definitions as builtin_tools
+		import axc_agent_engine.plugins.builtin_tools.tool_definitions as builtin_tools
 
 		monkeypatch.setattr(builtin_tools.httpx, "AsyncClient", FakeClient)
 		monkeypatch.setattr(
-			"axc_agent_engine.plugins.builtin.builtin_tools.http_tools.resolve_host_ips", lambda host: ["93.184.216.34"]
+			"axc_agent_engine.plugins.builtin_tools.http_tools.resolve_host_ips", lambda host: ["93.184.216.34"]
 		)
 		result = await _http_request({"url": "https://example.com"}, {})
 
@@ -742,7 +747,7 @@ class TestHttpRequest:
 
 	@pytest.mark.asyncio
 	async def test_http_policy_dns_errors_and_unsafe_resolution(self, monkeypatch):
-		from axc_agent_engine.plugins.builtin.builtin_tools import http_tools
+		from axc_agent_engine.plugins.builtin_tools import http_tools
 
 		policy = BuiltinHttpPolicy()
 
@@ -765,7 +770,7 @@ class TestHttpRequest:
 
 class TestPipInstall:
 	@pytest.mark.asyncio
-	async def test_uses_command_executor(self, tmp_path):
+	async def test_uses_command_executor(self, tmp_path, command_context):
 		class FakeExecutor:
 			def __init__(self):
 				self.spec = None
@@ -777,7 +782,7 @@ class TestPipInstall:
 		executor = FakeExecutor()
 		result = await _pip_install(
 			{"package": "example-package"},
-			{"workspace": str(tmp_path), "command_executor": executor},
+			command_context({"workspace": str(tmp_path), "command_executor": executor}),
 		)
 		assert not result.is_error
 		assert result.content["returncode"] == 0
@@ -785,16 +790,16 @@ class TestPipInstall:
 		assert executor.spec.argv[-2:] == ["install", "example-package"]
 
 	@pytest.mark.asyncio
-	async def test_empty_invalid_package_and_executor_failure(self, tmp_path):
+	async def test_empty_invalid_package_and_executor_failure(self, tmp_path, command_context):
 		class FailingExecutor:
 			async def run(self, spec):
 				raise RuntimeError("pip down")
 
-		assert (await _pip_install({"package": ""}, {"workspace": str(tmp_path)})).is_error
-		assert (await _pip_install({"package": "bad;rm"}, {"workspace": str(tmp_path)})).is_error
+		assert (await _pip_install({"package": ""}, command_context({"workspace": str(tmp_path)}))).is_error
+		assert (await _pip_install({"package": "bad;rm"}, command_context({"workspace": str(tmp_path)}))).is_error
 		result = await _pip_install(
 			{"package": "pkg"},
-			{"workspace": str(tmp_path), "command_executor": FailingExecutor()},
+			command_context({"workspace": str(tmp_path), "command_executor": FailingExecutor()}),
 		)
 		assert result.is_error
 
@@ -1001,16 +1006,15 @@ class TestBuiltinCommandHelpers:
 				raise RuntimeError("present failed")
 
 		no_workspace = await BuiltinCommandTools(path_policy=Policy()).python_exec({"code": "print(1)"}, {})
-		failing = await BuiltinCommandTools(path_policy=FailingPolicy(), presenter=Presenter()).python_exec(
-			{"code": "print(1)"},
-			{"command_executor": object()},
-		)
+		with pytest.raises(TypeError, match="CommandExecutor"):
+			await BuiltinCommandTools(path_policy=FailingPolicy(), presenter=Presenter()).python_exec(
+				{"code": "print(1)"}, {"command_executor": object()}
+			)
 
 		assert no_workspace.is_error
-		assert failing.is_error
 
 	@pytest.mark.asyncio
-	async def test_shell_workspace_error_powershell_and_executor_error(self):
+	async def test_shell_workspace_error_powershell_and_executor_error(self, command_context):
 		class Policy:
 			def get_workspace(self, context, tool_name):
 				return ToolOutput.error("no workspace")
@@ -1021,10 +1025,10 @@ class TestBuiltinCommandHelpers:
 
 		no_workspace = await BuiltinCommandTools(path_policy=Policy()).shell({"command": "echo x"}, {})
 		with pytest.raises(ValueError, match="integer"):
-			await _shell({"command": "echo x", "timeout": "bad"}, {"allow_unsafe_workspace": True})
+			await _shell({"command": "echo x", "timeout": "bad"}, command_context({"allow_unsafe_workspace": True}))
 		failing = await _shell(
 			{"command": "echo x", "shell_type": "powershell", "timeout": 1},
-			{"allow_unsafe_workspace": True, "command_executor": FailingExecutor()},
+			command_context({"allow_unsafe_workspace": True, "command_executor": FailingExecutor()}),
 		)
 
 		assert no_workspace.is_error
@@ -1044,7 +1048,8 @@ class TestBuiltinCommandHelpers:
 
 		with pytest.raises(RuntimeError, match="venv failed"):
 			await ensure_venv(str(tmp_path / "badvenv"), {"command_executor": FailingExecutor()})
-		assert get_command_executor({"command_executor": "x"}) == "x"
+		with pytest.raises(TypeError, match="CommandExecutor"):
+			get_command_executor({"command_executor": "x"})
 		content, artifacts = await BuiltinCommandPresenter().store_artifacts(
 			CommandResult(exit_code=0, stdout="abcdef", stderr="ghijkl"),
 			{"artifact_store": InMemoryArtifactStore()},
@@ -1078,7 +1083,7 @@ class TestBuiltinFileToolExceptionBranches:
 		file_path = tmp_path / "readonly.txt"
 		file_path.write_text("a", encoding="utf-8")
 		monkeypatch.setattr(
-			"axc_agent_engine.plugins.builtin.builtin_tools.file_tools.os.replace",
+			"axc_agent_engine.plugins.builtin_tools.file_tools.os.replace",
 			lambda src, dst: (_ for _ in ()).throw(OSError("replace failed")),
 		)
 		result = await _file_edit(
@@ -1140,7 +1145,7 @@ async def test_concurrent_guarded_updates_only_accept_one(tmp_path):
 	assert path.read_text() in {"A", "B"}
 
 
-async def test_file_grep_runtime_scope_and_output(tmp_path, artifact_store, monkeypatch):
+async def test_file_grep_runtime_scope_and_output(tmp_path, artifact_store, monkeypatch, command_context):
 	import shutil
 
 	if not shutil.which("rg"):
@@ -1154,18 +1159,18 @@ async def test_file_grep_runtime_scope_and_output(tmp_path, artifact_store, monk
 	plugin.initialize({"load": ["file_grep"]}, None)
 	(tool,) = plugin.get_tools()
 	assert tool.is_read_only and tool.capability == "file_read"
-	ctx = {"workspace": str(workspace), "artifact_store": artifact_store}
+	ctx = command_context({"workspace": str(workspace), "artifact_store": artifact_store})
 	assert (await tool.execute({"pattern": "-needle"}, {})).is_error
 	result = await tool.execute({"pattern": "-needle"}, ctx)
 	assert not result.is_error and result.content.splitlines() == ["./source.txt:2:-needle"]
 	assert (await tool.execute({"pattern": "absent"}, ctx)).content == "无匹配行"
 	assert (await tool.execute({"pattern": "["}, ctx)).is_error
-	monkeypatch.setattr("axc_agent_engine.runtime.sandbox_local.INLINE_OUTPUT_BYTES", 8)
+	monkeypatch.setattr("axc_agent_engine.adapters.commands.local.INLINE_OUTPUT_BYTES", 8)
 	result = await tool.execute({"pattern": "-needle"}, ctx)
 	(ref,) = result.artifacts
 	assert ref.id in result.context_view() and "artifact_read" in result.context_view()
 	assert (await artifact_store.read(ref.id)).content == "./source.txt:2:-needle\n"
-	missing_store = await tool.execute({"pattern": "-needle"}, {"workspace": str(workspace)})
+	missing_store = await tool.execute({"pattern": "-needle"}, command_context({"workspace": str(workspace)}))
 	assert missing_store.is_error and "ArtifactStore" in missing_store.content
 	monkeypatch.setenv("PATH", str(tmp_path))
 	assert (await tool.execute({"pattern": "x"}, ctx)).is_error

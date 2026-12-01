@@ -5,18 +5,22 @@ import types
 
 import pytest
 
-from axc_agent_engine.agent import AgentDefinition, AgentResources, AgentScheduling
-from axc_agent_engine.core.events import Event
-from axc_agent_engine.llm.models import AgentModels
-from axc_agent_engine.runtime.checkpoint import Checkpoint, InMemoryCheckpointStore
-from axc_agent_engine.workflow import (
+from axc_agent_engine.adapters.storage.checkpoints import InMemoryCheckpointStore
+from axc_agent_engine.extensions.agent import AgentDefinition, AgentResources, AgentScheduling
+from axc_agent_engine.extensions.checkpoint import Checkpoint
+from axc_agent_engine.extensions.events import Event
+from axc_agent_engine.extensions.models import AgentModels
+from axc_agent_engine.plugins.workflow_runtime.workflow import (
 	MemoryWorkflowRuntime,
 	WorkflowResumeRequest,
 	WorkflowRunRequest,
 	WorkflowStatus,
 	create_workflow_runtime,
 )
-from axc_agent_engine.workflow.state import resume_snapshot_from_checkpoint, session_id_from_checkpoint
+from axc_agent_engine.plugins.workflow_runtime.workflow.state import (
+	resume_snapshot_from_checkpoint,
+	session_id_from_checkpoint,
+)
 from tests.host import host_agent
 
 
@@ -62,9 +66,10 @@ async def test_memory_workflow_runtime_run_pause_missing_and_failed_resume():
 
 
 async def test_agent_resume_stream_delegates_to_workflow_runtime():
-	from axc_agent_engine.core.context import ExecutionServices
-	from axc_agent_engine.core.schema import RuntimeConfig
-	from axc_agent_engine.runtime.checkpoint import Checkpoint, CheckpointStatus, InMemoryCheckpointStore
+	from axc_agent_engine.adapters.storage.checkpoints import InMemoryCheckpointStore
+	from axc_agent_engine.extensions.checkpoint import Checkpoint, CheckpointStatus
+	from axc_agent_engine.extensions.execution import ExecutionServices
+	from axc_agent_engine.extensions.schema import RuntimeConfig
 	from tests.core.test_executor_checkpoint import _recording_provider
 
 	class RecordingWorkflowRuntime(MemoryWorkflowRuntime):
@@ -152,7 +157,7 @@ async def test_burr_workflow_runtime_records_resume_action():
 	import pytest
 
 	pytest.importorskip("burr")
-	from axc_agent_engine.workflow.burr_runtime import BurrWorkflowRuntime
+	from axc_agent_engine.adapters.workflow.burr_runtime import BurrWorkflowRuntime
 
 	runtime = BurrWorkflowRuntime()
 
@@ -226,7 +231,7 @@ async def test_burr_workflow_runtime_with_fake_burr(monkeypatch):
 	monkeypatch.setitem(sys.modules, "burr", burr)
 	monkeypatch.setitem(sys.modules, "burr.core", core)
 
-	from axc_agent_engine.workflow.burr_runtime import BurrWorkflowRuntime
+	from axc_agent_engine.adapters.workflow.burr_runtime import BurrWorkflowRuntime
 
 	runtime = BurrWorkflowRuntime()
 
@@ -263,7 +268,7 @@ async def test_burr_workflow_runtime_with_fake_burr(monkeypatch):
 
 
 def test_burr_workflow_runtime_missing_dependency(monkeypatch):
-	from axc_agent_engine.workflow.burr_runtime import BurrWorkflowRuntime
+	from axc_agent_engine.adapters.workflow.burr_runtime import BurrWorkflowRuntime
 
 	monkeypatch.setitem(sys.modules, "burr", None)
 	monkeypatch.setitem(sys.modules, "burr.core", None)

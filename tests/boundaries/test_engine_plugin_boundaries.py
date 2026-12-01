@@ -30,12 +30,13 @@ def test_plugin_only_capabilities_are_not_top_level_packages():
 def test_importing_engine_does_not_import_builtin_plugin_packages():
 	code = """
 import sys
-import axc_agent_engine.engine  # noqa: F401
+import axc_agent_engine
+import axc_agent_engine.extensions.strategy
+import axc_agent_engine.extensions.runtime_services
 loaded = [
     name for name in sys.modules
-    if name.startswith('axc_agent_engine.plugins.builtin.')
-    or name.startswith('axc_agent_engine.plugins.strategies.')
-    or name.startswith('axc_agent_engine.planning')
+    if name.startswith('axc_agent_engine.plugins.')
+    or name.startswith('axc_agent_engine.plugins.por.planning')
     or name.startswith('axc_agent_engine.sidecar')
 ]
 if loaded:

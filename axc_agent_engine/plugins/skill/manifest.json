@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "skill",
+  "name": "技能系统",
+  "description": "Discover skills from mounted catalogs or paths and execute permitted scripts.",
+  "version": "2.0.0",
+  "entrypoints": {
+    "behavior": {
+      "id": "skill",
+      "dependencies": [],
+      "provides": [],
+      "requires": []
+    }
+  }
+}

@@ -6,14 +6,14 @@ import sys
 
 import pytest
 
-from axc_agent_engine.core.schema import RiskLevel
-from axc_agent_engine.runtime.sandbox_code import PowerShellSandboxExecutor, PythonSandboxExecutor
-from axc_agent_engine.runtime.sandbox_local import LocalSubprocessExecutor
-from axc_agent_engine.runtime.sandbox_models import CommandExecutor, CommandResult, CommandSpec
-from axc_agent_engine.runtime.sandbox_policy import DefaultCommandPolicy, PolicyCommandExecutor
-from axc_agent_engine.runtime.sandbox_provider import LocalSandboxProvider
-from axc_agent_engine.runtime.sandbox_utils import build_env, decode_output, subprocess_preexec_fn, write_text
-from axc_agent_engine.runtime.sandbox_workspace import WorkspaceCommandExecutor
+from axc_agent_engine.adapters.commands.code import PowerShellSandboxExecutor, PythonSandboxExecutor
+from axc_agent_engine.adapters.commands.local import LocalSubprocessExecutor
+from axc_agent_engine.adapters.commands.policy import DefaultCommandPolicy, PolicyCommandExecutor
+from axc_agent_engine.adapters.commands.provider import LocalSandboxProvider
+from axc_agent_engine.adapters.commands.workspace import WorkspaceCommandExecutor
+from axc_agent_engine.extensions.commands import CommandExecutor, CommandResult, CommandSpec
+from axc_agent_engine.extensions.schema import RiskLevel
+from axc_agent_engine.plugin_support.command_utils import build_env, decode_output, subprocess_preexec_fn, write_text
 
 
 async def test_local_subprocess_exec_runs_argv(tmp_path):
@@ -195,12 +195,12 @@ def test_sandbox_utils_build_env_ignores_empty_and_unknown(monkeypatch):
 
 
 def test_sandbox_preexec_returns_none_on_windows(monkeypatch):
-	monkeypatch.setattr("axc_agent_engine.runtime.sandbox_utils.sys.platform", "win32")
+	monkeypatch.setattr("axc_agent_engine.plugin_support.command_utils.sys.platform", "win32")
 	assert subprocess_preexec_fn() is None
 
 
 def test_sandbox_set_limits_ignores_resource_errors(monkeypatch):
-	from axc_agent_engine.runtime import sandbox_utils
+	from axc_agent_engine.plugin_support import command_utils as sandbox_utils
 
 	if sandbox_utils._set_limits is None:
 		return
@@ -268,7 +268,7 @@ if sys.argv[2] != "exit":
 async def test_local_large_streams_are_complete_files(tmp_path, monkeypatch):
 	from pathlib import Path
 
-	monkeypatch.setattr("axc_agent_engine.runtime.sandbox_local.INLINE_OUTPUT_BYTES", 32)
+	monkeypatch.setattr("axc_agent_engine.adapters.commands.local.INLINE_OUTPUT_BYTES", 32)
 	code = "import sys; sys.stdout.write('x'*33); sys.stderr.write('y'*32)"
 	result = await LocalSubprocessExecutor().run(CommandSpec(argv=[sys.executable, "-c", code], cwd=str(tmp_path)))
 	assert result.exit_code == 0 and result.stdout == ""

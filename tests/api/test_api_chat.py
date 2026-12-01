@@ -3,9 +3,9 @@
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from axc_agent_engine.api.app import create_app
-from axc_agent_engine.api.deps import EngineState
-from axc_agent_engine.api.routes.chat import (
+from axc_agent_engine.adapters.api.app import create_app
+from axc_agent_engine.adapters.api.deps import EngineState
+from axc_agent_engine.adapters.api.routes.chat import (
 	_CHAT_OPTIONS,
 	_CHAT_VALIDATOR,
 	ChatMessage,
@@ -16,7 +16,7 @@ from axc_agent_engine.api.routes.chat import (
 	_sync_response,
 	create_chat_router,
 )
-from axc_agent_engine.core.events import Event
+from axc_agent_engine.extensions.events import Event
 from tests.host import host_engine
 
 
@@ -255,7 +255,7 @@ async def test_stream_response_emits_content_tool_usage_and_done():
 
 
 async def test_engine_state_uses_host_registry_and_directory(tmp_path, mock_llm):
-	from axc_agent_engine import AgentModels
+	from axc_agent_engine.extensions.models import AgentModels
 
 	root = tmp_path / "templates"
 	root.mkdir()
@@ -286,8 +286,8 @@ async def test_engine_state_uses_host_registry_and_directory(tmp_path, mock_llm)
 
 
 def test_create_app_routes_and_error_handler(tmp_path, mock_llm):
-	from axc_agent_engine import AgentModels
-	from axc_agent_engine.core.errors import ProviderError
+	from axc_agent_engine.extensions.errors import ProviderError
+	from axc_agent_engine.extensions.models import AgentModels
 
 	agent_file = tmp_path / "agent.yaml"
 	agent_file.write_text("name: agent\n", encoding="utf-8")
@@ -314,8 +314,10 @@ def test_create_app_routes_and_error_handler(tmp_path, mock_llm):
 def test_http_por_stream_and_completion_agree_on_final_answer_and_usage(tmp_path):
 	import json
 
-	from axc_agent_engine import AgentModels, LLMMessage, LLMResponse, LLMStreamChunk, LLMUsage, PluginRegistry
-	from axc_agent_engine.plugins.builtin import PORPlugin
+	from axc_agent_engine.bundles.builtin import PORPlugin
+	from axc_agent_engine.extensions.models import AgentModels
+	from axc_agent_engine.extensions.schema import LLMMessage, LLMResponse, LLMStreamChunk, LLMUsage
+	from axc_agent_engine.plugins.agent_runtime.registry import PluginRegistry
 
 	class Model:
 		model = "offline"

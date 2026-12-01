@@ -5,19 +5,19 @@ from __future__ import annotations
 
 import pytest
 
-from axc_agent_engine.core.errors import PluginInitError
-from axc_agent_engine.engine import AgentModels
-from axc_agent_engine.plugins.base import BasePlugin
-from axc_agent_engine.plugins.builtin import AVAILABLE_BUILTIN_PLUGINS
-from axc_agent_engine.plugins.builtin.compress.plugin import CompressPlugin
-from axc_agent_engine.plugins.config_schema import PluginConfigField, config_schema, validate_plugin_config
-from axc_agent_engine.plugins.registry import PluginRegistry
+from axc_agent_engine.bundles.builtin import AVAILABLE_BUILTIN_PLUGINS
+from axc_agent_engine.extensions.base import BasePlugin
+from axc_agent_engine.extensions.config_schema import PluginConfigField, config_schema, validate_plugin_config
+from axc_agent_engine.extensions.errors import PluginInitError
+from axc_agent_engine.extensions.models import AgentModels
+from axc_agent_engine.plugins.agent_runtime.registry import PluginRegistry
+from axc_agent_engine.plugins.compress.plugin import CompressPlugin
 from tests.host import host_engine
+from tests.manifests import behavior_manifest
 
 
 class SchemaOnlyPlugin(BasePlugin):
-	name = "schema_only"
-	display_name = "Schema 测试"
+	manifest = behavior_manifest("schema_only", name="Schema 测试")
 	config_schema = config_schema("schema_only", "Schema 测试", "用于验证未知配置兼容。", [])
 
 	def initialize(self, config: dict, plugin_ctx) -> None:

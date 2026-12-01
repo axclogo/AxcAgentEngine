@@ -2,18 +2,19 @@
 
 from __future__ import annotations
 
-from axc_agent_engine.core.context import ExecutionConfig, ExecutionContext, ExecutionServices
-from axc_agent_engine.core.schema import Capability, ToolDefinition
-from axc_agent_engine.observability.audit import AuditEvent, AuditEventType, InMemoryAuditSink
-from axc_agent_engine.tools.audit import audit_runtime
-from axc_agent_engine.tools.orchestrator import execute_tool_calls
-from axc_agent_engine.tools.registry import ToolRegistry
-from axc_agent_engine.tools.runtime import ToolCallRuntime
-from axc_agent_engine.tools.tool_output import ToolOutput
+from axc_agent_engine.adapters.storage.audit import InMemoryAuditSink
+from axc_agent_engine.extensions.audit import AuditEvent, AuditEventType
+from axc_agent_engine.extensions.execution import ExecutionConfig, ExecutionContext, ExecutionServices
+from axc_agent_engine.extensions.schema import Capability, ToolDefinition
+from axc_agent_engine.extensions.tool_call import ToolCallRuntime
+from axc_agent_engine.extensions.tool_output import ToolOutput
+from axc_agent_engine.plugins.tool_runtime.tools.audit import audit_runtime
+from axc_agent_engine.plugins.tool_runtime.tools.registry import ToolRegistry
+from tests.tool_host import host_tool_calls as execute_tool_calls
 
 
 def test_audit_event_to_dict_copies_error_and_metadata():
-	from axc_agent_engine.observability.audit import AuditEvent
+	from axc_agent_engine.extensions.audit import AuditEvent
 
 	error = {"nested": {"v": 1}}
 	metadata = {"m": {"v": 1}}

@@ -3,13 +3,16 @@
 import asyncio
 import os
 
-from axc_agent_engine import AgentModels, Engine, EventType, LLMConfig
-from axc_agent_engine.core.context import ExecutionServices
-from axc_agent_engine.engine import EngineServices
-from axc_agent_engine.llm.client import OpenAIClient
-from axc_agent_engine.plugins.builtin import BuiltinToolsPlugin, PORPlugin, RiskGuardPlugin, SafetyPlugin
-from axc_agent_engine.plugins.registry import PluginRegistry
-from axc_agent_engine.storage.artifact_store import InMemoryArtifactStore
+from axc_agent_engine.adapters.llm.client import OpenAIClient
+from axc_agent_engine.adapters.llm.config import LLMConfig
+from axc_agent_engine.adapters.storage.artifact_store import InMemoryArtifactStore
+from axc_agent_engine.bundles.builtin import BuiltinToolsPlugin, PORPlugin, RiskGuardPlugin, SafetyPlugin
+from axc_agent_engine.bundles.default import create_agent_host
+from axc_agent_engine.extensions.events import EventType
+from axc_agent_engine.extensions.execution import ExecutionServices
+from axc_agent_engine.extensions.host import HostServices
+from axc_agent_engine.extensions.models import AgentModels
+from axc_agent_engine.plugins.agent_runtime.registry import PluginRegistry
 
 
 def _agent_models() -> AgentModels:
@@ -27,9 +30,9 @@ def _agent_models() -> AgentModels:
 async def main():
 	registry = PluginRegistry()
 	registry.register_many([PORPlugin, BuiltinToolsPlugin, SafetyPlugin, RiskGuardPlugin])
-	engine = Engine(
+	engine = create_agent_host(
 		plugin_registry=registry,
-		services=EngineServices(execution=ExecutionServices(artifact_store=InMemoryArtifactStore())),
+		services=HostServices(execution=ExecutionServices(artifact_store=InMemoryArtifactStore())),
 	)
 	agent = engine.load_agent_template(os.path.join(os.path.dirname(__file__), "agent.yaml")).instantiate(
 		models=_agent_models()

@@ -2,8 +2,8 @@
 
 import pytest
 
-from axc_agent_engine.core.context import ExecutionConfig, ExecutionContext, ExecutionState
-from axc_agent_engine.plugins.builtin.builtin_tools.plugin import BuiltinToolsPlugin
+from axc_agent_engine.extensions.execution import ExecutionConfig, ExecutionContext, ExecutionState
+from axc_agent_engine.plugins.builtin_tools.plugin import BuiltinToolsPlugin
 
 
 class TestBuiltinToolsIsolation:

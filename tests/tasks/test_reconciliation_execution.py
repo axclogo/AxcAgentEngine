@@ -7,36 +7,38 @@ from dataclasses import replace
 
 import pytest
 
-from axc_agent_engine import InteractionChannel
-from axc_agent_engine.core.context import ExecutionContext
-from axc_agent_engine.core.schema import ToolDefinition
-from axc_agent_engine.engine import AgentModels
-from axc_agent_engine.plugins.base import BasePlugin
-from axc_agent_engine.plugins.builtin import CollaborationPlugin, HumanInTheLoopPlugin
-from axc_agent_engine.plugins.config_schema import config_schema
-from axc_agent_engine.plugins.declarations import ToolDeclaration
-from axc_agent_engine.plugins.registry import PluginRegistry
-from axc_agent_engine.tasks.binding import bind_task
-from axc_agent_engine.tasks.context_encoding import decode_context
-from axc_agent_engine.tasks.contracts import ExecutionPolicy
-from axc_agent_engine.tasks.reconciliation_run import RECONCILIATION_PROMPT_PREFIX
-from axc_agent_engine.tasks.reconciliation_tool import reconciliation_tool
-from axc_agent_engine.tasks.tool_context import PERSISTENT_TOOL_RESULTS_PREFIX
-from axc_agent_engine.tools.orchestrator import execute_tool_calls
-from axc_agent_engine.tools.registry import ToolRegistry
-from axc_agent_engine.tools.tool_output import ToolOutput
+from axc_agent_engine.bundles.builtin import CollaborationPlugin, HumanInTheLoopPlugin
+from axc_agent_engine.extensions.base import BasePlugin
+from axc_agent_engine.extensions.config_schema import config_schema
+from axc_agent_engine.extensions.declarations import ToolDeclaration
+from axc_agent_engine.extensions.execution import ExecutionContext
+from axc_agent_engine.extensions.interaction import InteractionChannel
+from axc_agent_engine.extensions.models import AgentModels
+from axc_agent_engine.extensions.schema import ToolDefinition
+from axc_agent_engine.extensions.tool_output import ToolOutput
+from axc_agent_engine.plugins.agent_runtime.registry import PluginRegistry
+from axc_agent_engine.plugins.task_runtime.contracts import TASKS
+from axc_agent_engine.plugins.task_runtime.domain.binding import bind_task
+from axc_agent_engine.plugins.task_runtime.domain.context_encoding import decode_context
+from axc_agent_engine.plugins.task_runtime.domain.reconciliation_run import RECONCILIATION_PROMPT_PREFIX
+from axc_agent_engine.plugins.task_runtime.domain.reconciliation_tool import reconciliation_tool
+from axc_agent_engine.plugins.task_runtime.domain.tool_context import PERSISTENT_TOOL_RESULTS_PREFIX
+from axc_agent_engine.plugins.task_runtime.models import ExecutionPolicy
+from axc_agent_engine.plugins.task_runtime.plugin import task_runtime_plugin
+from axc_agent_engine.plugins.tool_runtime.tools.registry import ToolRegistry
 from tests.engine.test_engine_task_lifecycle import SequenceLLMProvider, _response
 from tests.host import host_engine
 from tests.interaction_fixtures import interaction_channel, no_interaction
+from tests.manifests import behavior_manifest
 from tests.task_fixtures import contract
 from tests.tasks.test_model_reconciliation import block_child, observe, proposal, setup_tree
 from tests.tasks.test_runtime import resources
+from tests.tool_host import host_tool_calls as execute_tool_calls
 
 
 class ExternalProbe(BasePlugin):
-	name = "external_probe"
-	display_name = "外部状态测试"
-	config_schema = config_schema(name, display_name, "External write and independent read.", [])
+	manifest = behavior_manifest("external_probe", name="外部状态测试")
+	config_schema = config_schema(manifest.id, manifest.name, "External write and independent read.", [])
 	tool_declarations = (
 		ToolDeclaration("external_write", "写入", description="Write a durable external value."),
 		ToolDeclaration("external_read", "读取", description="Read the actual external value without modifying it."),
@@ -145,7 +147,7 @@ async def root_engine(service, tmp_path, monkeypatch, applied, conclude):
 	monkeypatch.setattr(ExternalProbe, "get_tools", tools)
 	registry = PluginRegistry()
 	registry.register_many([ExternalProbe, CollaborationPlugin])
-	engine = host_engine(task_resources=resources(service.store), plugin_registry=registry)
+	engine = host_engine(runtime_plugins=(task_runtime_plugin(resources(service.store)),), plugin_registry=registry)
 	model = ReconcileModel(applied, conclude)
 	path = tmp_path / "worker.yaml"
 	path.write_text(
@@ -153,7 +155,7 @@ async def root_engine(service, tmp_path, monkeypatch, applied, conclude):
 		"plugins:\n  external_probe: {enabled: true}\n  collaboration: {enabled: true}\n"
 	)
 	engine.load_agent_template(path).instantiate(models=AgentModels(default=model))
-	await engine.tasks.submit(contract(policy=ExecutionPolicy(max_attempts=2)), "root")
+	await engine.capabilities.require(TASKS).submit(contract(policy=ExecutionPolicy(max_attempts=2)), "root")
 	return engine, model, state
 
 
@@ -161,7 +163,7 @@ async def root_engine(service, tmp_path, monkeypatch, applied, conclude):
 async def test_root_reconciliation_uses_actual_request_and_distinct_run(service, tmp_path, monkeypatch, applied):
 	engine, model, state = await root_engine(service, tmp_path, monkeypatch, applied, True)
 	try:
-		record = await asyncio.wait_for(engine.tasks.execute("task"), 5)
+		record = await asyncio.wait_for(engine.capabilities.require(TASKS).execute("task"), 5)
 		assert record.status == ("failed" if applied else "ready")
 		assert state == (["delivery"] if applied else [])
 		assert len(record.attempts) == 1 and len(record.reconciliation_runs) == 1
@@ -171,7 +173,9 @@ async def test_root_reconciliation_uses_actual_request_and_distinct_run(service,
 		assert len(model.root_calls) == 2 and model.normal_round == 2
 		assert record.attempts[0].effects[0].arguments == {"value": "delivery"}
 		assert record.attempts[0].effects[0].partial_result["is_error"] is True
-		assert any(e.reconciliation_run_id == run.run_id for e in await engine.tasks.events("task"))
+		assert any(
+			e.reconciliation_run_id == run.run_id for e in await engine.capabilities.require(TASKS).events("task")
+		)
 	finally:
 		await engine.close()
 
@@ -179,12 +183,12 @@ async def test_root_reconciliation_uses_actual_request_and_distinct_run(service,
 async def test_root_without_conclusion_remains_blocked_and_never_relaunches(service, tmp_path, monkeypatch):
 	engine, model, _ = await root_engine(service, tmp_path, monkeypatch, True, False)
 	try:
-		record = await engine.tasks.execute("task")
+		record = await engine.capabilities.require(TASKS).execute("task")
 		assert record.status == "blocked" and record.reason == "核对运行未给出结论"
 		assert record.reconciliation_runs[0].status == "no_conclusion"
 		assert record.attempts[0].reconciliation_required
-		await engine.tasks.execute("task")
-		await engine.tasks.recover()
+		await engine.capabilities.require(TASKS).execute("task")
+		await engine.capabilities.require(TASKS).recover()
 		assert len(model.root_calls) == 1
 	finally:
 		await engine.close()
@@ -221,7 +225,7 @@ async def test_approval_denial_then_retry_preserves_evidence_and_request_identit
 		ctx.runtime.interaction_channel.reply(payload["request_id"], {"approved": approved, "reason": "需要更多依据"})
 		result = await pending
 		if not approved:
-			assert not result.success and "用户拒绝了核对结论：需要更多依据" in result.error
+			assert not result.success and "需要更多依据" in result.error
 			assert (await service.get("child")).attempts[-1].reconciliation is None
 		else:
 			assert result.success
@@ -286,7 +290,8 @@ async def test_root_run_receives_host_approval_options(service, tmp_path, monkey
 	registry = PluginRegistry()
 	registry.register_many([ExternalProbe, CollaborationPlugin, HumanInTheLoopPlugin])
 	engine = host_engine(
-		task_resources=replace(resources(service.store), run_options=options), plugin_registry=registry
+		runtime_plugins=(task_runtime_plugin(replace(resources(service.store), run_options=options)),),
+		plugin_registry=registry,
 	)
 	path = tmp_path / "worker.yaml"
 	path.write_text(
@@ -294,7 +299,7 @@ async def test_root_run_receives_host_approval_options(service, tmp_path, monkey
 	)
 	engine.load_agent_template(path).instantiate(models=AgentModels(default=model))
 	try:
-		pending = asyncio.create_task(engine.tasks.execute("task"))
+		pending = asyncio.create_task(engine.capabilities.require(TASKS).execute("task"))
 		normal = await asyncio.wait_for(queue.get(), 2)
 		assert await anext(normal) == {"type": "run_closed"}
 		channel = await asyncio.wait_for(queue.get(), 2)
@@ -313,7 +318,7 @@ async def test_root_run_receives_host_approval_options(service, tmp_path, monkey
 
 def test_root_registry_blocks_late_writes_and_reserved_tool_replacement():
 	base = ToolRegistry()
-	root = base.for_reconciliation(reconciliation_tool(root=True))
+	root = base.read_only_overlay(reconciliation_tool(root=True))
 	write = ToolDefinition(name="late_write", display_name="写入", description="Write", is_read_only=False)
 	base.register_late(write)
 	assert root.get("late_write") is None

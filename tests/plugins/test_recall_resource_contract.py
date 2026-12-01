@@ -2,10 +2,10 @@
 
 import pytest
 
-from axc_agent_engine.core.context import ExecutionContext
-from axc_agent_engine.plugins.builtin.compress.plugin import CompressPlugin
-from axc_agent_engine.plugins.context import PluginContext
-from axc_agent_engine.runtime.resources import ResourceNotFoundError, ResourceRegistry
+from axc_agent_engine.extensions.context import PluginContext
+from axc_agent_engine.extensions.execution import ExecutionContext
+from axc_agent_engine.extensions.resources import ResourceNotFoundError, ResourceRegistry
+from axc_agent_engine.plugins.compress.plugin import CompressPlugin
 
 
 class RecallResource:

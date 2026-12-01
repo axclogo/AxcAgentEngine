@@ -1,7 +1,9 @@
 import pytest
 
-from axc_agent_engine.plugins import PluginContext
-from axc_agent_engine.plugins.builtin.knowledge.plugin import (
+pytestmark = pytest.mark.usefixtures("auxiliary_services")
+
+from axc_agent_engine.extensions import PluginContext
+from axc_agent_engine.plugins.knowledge.plugin import (
 	KnowledgePlugin,
 	SearchOptions,
 	_merge_filters,
@@ -10,7 +12,7 @@ from axc_agent_engine.plugins.builtin.knowledge.plugin import (
 	_normalize_result,
 	_normalize_trace,
 )
-from axc_agent_engine.plugins.builtin.knowledge.support import (
+from axc_agent_engine.plugins.knowledge.support import (
 	KnowledgeDocument,
 	KnowledgeFilter,
 	KnowledgeSearchRequest,
@@ -18,7 +20,7 @@ from axc_agent_engine.plugins.builtin.knowledge.support import (
 	RetrievalResult,
 	RetrievalTrace,
 )
-from axc_agent_engine.plugins.builtin.knowledge.support.retrieval import normalize_filter
+from axc_agent_engine.plugins.knowledge.support.retrieval import normalize_filter
 
 
 @pytest.mark.asyncio
@@ -311,7 +313,7 @@ async def test_mounted_index_preserves_array_contract(raw, field):
 async def test_empty_knowledge_results_and_reranker_selection(tmp_path):
 	from unittest.mock import AsyncMock
 
-	from axc_agent_engine.core.context import ExecutionContext
+	from axc_agent_engine.extensions.execution import ExecutionContext
 
 	(tmp_path / "doc.md").write_text("alpha guide")
 	ctx = PluginContext(workspace=str(tmp_path), utility_model=AsyncMock())

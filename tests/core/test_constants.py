@@ -1,6 +1,6 @@
 """Tests for constants module."""
 
-from axc_agent_engine.core.constants import (
+from axc_agent_engine.extensions.constants import (
 	COMPRESS_MARKER_MICRO,
 	COMPRESS_MARKER_SNIP,
 	PLUGIN_CONTEXT_TAG,

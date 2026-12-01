@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "hooks",
+  "name": "声明式钩子",
+  "description": "Apply configured rules at model, tool, error and planning hook boundaries.",
+  "version": "1.0.0",
+  "entrypoints": {
+    "behavior": {
+      "id": "hooks",
+      "dependencies": [],
+      "provides": [],
+      "requires": []
+    }
+  }
+}

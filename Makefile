@@ -9,22 +9,19 @@ test-cov:
 	$(PYTHON) -m pytest tests/ -v --cov=axc_agent_engine --cov-report=html
 
 test-core-cov:
-	$(PYTHON) -m pytest tests/core tests/engine tests/runtime tests/tools tests/storage tests/workflow tests/planning tests/tasks \
-		tests/plugins/test_collaboration_plugin.py tests/plugins/test_swarm_plugin.py tests/llm/test_auxiliary_accounting.py \
-		--cov=axc_agent_engine.agent \
-		--cov=axc_agent_engine.engine \
-		--cov=axc_agent_engine.interaction \
-		--cov=axc_agent_engine.llm.calls \
-		--cov=axc_agent_engine.core \
-		--cov=axc_agent_engine.runtime \
-		--cov=axc_agent_engine.tools \
-		--cov=axc_agent_engine.storage \
-		--cov=axc_agent_engine.workflow \
-		--cov=axc_agent_engine.planning \
-		--cov=axc_agent_engine.tasks \
-		--cov=axc_agent_engine.plugins.strategy \
-		--cov=axc_agent_engine.plugins.strategy_selection \
-		--cov=axc_agent_engine.plugins.strategies \
+	$(PYTHON) -m pytest tests/ \
+		--cov=axc_agent_engine.kernel \
+		--cov=axc_agent_engine.bundles \
+		--cov=axc_agent_engine.extensions \
+		--cov=axc_agent_engine.plugins.agent_runtime \
+		--cov=axc_agent_engine.plugins.model_runtime \
+		--cov=axc_agent_engine.plugins.tool_runtime \
+		--cov=axc_agent_engine.plugins.session_runtime \
+		--cov=axc_agent_engine.plugins.workflow_runtime \
+		--cov=axc_agent_engine.plugins.task_runtime \
+		--cov=axc_agent_engine.plugins.react \
+		--cov=axc_agent_engine.plugins.por \
+		--cov=axc_agent_engine.adapters.storage \
 		--cov-report=term-missing:skip-covered \
 		--cov-fail-under=98 --cov-precision=2 -q
 

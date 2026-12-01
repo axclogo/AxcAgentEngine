@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "id": "output_format",
+  "name": "输出格式",
+  "description": "Validate structured output and apply explicitly configured repair attempts.",
+  "version": "1.0.0",
+  "entrypoints": {
+    "behavior": {
+      "id": "output_format",
+      "dependencies": [],
+      "provides": [],
+      "requires": [
+        "runtime.auxiliary_model"
+      ]
+    }
+  }
+}

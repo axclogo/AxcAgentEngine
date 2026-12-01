@@ -1,21 +1,23 @@
 """Exercise the transaction at the real host boundary. 从真实宿主入口验证加载事务。"""
 
-from typing import ClassVar
+import asyncio
 
 import pytest
 import yaml
 
-from axc_agent_engine import AgentModels, BasePlugin, PluginRegistry
-from axc_agent_engine.core.errors import PluginInitError
-from axc_agent_engine.plugins.config_schema import config_schema
+from axc_agent_engine.extensions.base import BasePlugin
+from axc_agent_engine.extensions.config_schema import config_schema
+from axc_agent_engine.extensions.errors import PluginInitError
+from axc_agent_engine.extensions.models import AgentModels
+from axc_agent_engine.plugins.agent_runtime.registry import PluginRegistry
 from tests.host import host_engine
+from tests.manifests import behavior_manifest
 
 
 def host(tmp_path, log, *, failure="", circular=False):
 	class Dependency(BasePlugin):
-		name = "dep"
-		config_schema = config_schema(name, "", "", [])
-		depends_on: ClassVar[list[str]] = ["child"] if circular else []
+		manifest = behavior_manifest("dep", dependencies=["child"] if circular else [])
+		config_schema = config_schema(manifest.id, "", "", [])
 
 		def initialize(self, config, ctx):
 			log.append("open dep")
@@ -24,9 +26,9 @@ def host(tmp_path, log, *, failure="", circular=False):
 			log.append("close dep")
 
 	class Child(BasePlugin):
-		name = "child"
-		config_schema = config_schema(name, "", "", [])
-		depends_on: ClassVar[list[str]] = ["dep"]
+		cleanup_failed = failure == "init"
+		manifest = behavior_manifest("child", dependencies=["dep"])
+		config_schema = config_schema(manifest.id, "", "", [])
 
 		def initialize(self, config, ctx):
 			log.append("open child")
@@ -40,7 +42,7 @@ def host(tmp_path, log, *, failure="", circular=False):
 
 		async def close(self):
 			log.append("close child")
-			if failure == "init":
+			if self.cleanup_failed:
 				raise RuntimeError("cleanup failed")
 
 	path = tmp_path / "agent.yaml"
@@ -70,20 +72,27 @@ async def test_rollback_in_same_loop_finishes_before_engine_close(tmp_path, mock
 		template.instantiate(models=AgentModels(default=mock_llm))
 	assert engine.list_agents() == []
 	if failure == "init":
-		with pytest.raises(ExceptionGroup, match="Engine cleanup"):
+		with pytest.raises(ExceptionGroup, match="Scope cleanup"):
 			await engine.close()
+		assert "close dep" not in log
+		engine._plugin_registry._classes["child"].cleanup_failed = False
+		await engine.close()
+		assert log[-2:] == ["close child", "close dep"]
 	else:
 		await engine.close()
-	assert log == ["open dep", "open child", "close child", "close dep"]
+		assert log == ["open dep", "open child", "close child", "close dep"]
 
 
 def test_sync_failure_releases_before_return(tmp_path, mock_llm):
 	log = []
-	_, template = host(tmp_path, log, failure="init")
+	engine, template = host(tmp_path, log, failure="init")
 	with pytest.raises(ExceptionGroup, match="initialization and rollback") as error:
 		template.instantiate(models=AgentModels(default=mock_llm))
 	assert isinstance(error.value.exceptions[0], PluginInitError)
-	assert log == ["open dep", "open child", "close child", "close dep"]
+	assert log == ["open dep", "open child", "close child"]
+	engine._plugin_registry._classes["child"].cleanup_failed = False
+	asyncio.run(engine.close())
+	assert log[-2:] == ["close child", "close dep"]
 
 
 @pytest.mark.parametrize("circular", [True, False])
@@ -106,7 +115,7 @@ async def test_async_instantiation_waits_for_rollback(tmp_path, mock_llm):
 
 
 def test_querying_schema_cannot_mutate_another_hosts_validation():
-	from axc_agent_engine.plugins.builtin import PORPlugin
+	from axc_agent_engine.bundles.builtin import PORPlugin
 
 	registry = PluginRegistry()
 	registry.register(PORPlugin)

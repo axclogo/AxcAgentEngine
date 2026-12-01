@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from axc_agent_engine.core.schema import LLMResponse
+from axc_agent_engine.extensions.schema import LLMResponse
 
 GENERATE_PERSONA_PROMPT = """请根据以下信息生成一个角色设定：
 主题：{topic}

@@ -2,10 +2,10 @@
 
 import pytest
 
-from axc_agent_engine.storage.task_artifacts import FileTaskArtifactStore, InMemoryTaskArtifactStore
-from axc_agent_engine.tasks.artifacts import artifact_reference
-from axc_agent_engine.tasks.contracts import TaskLease
-from axc_agent_engine.tasks.errors import TaskError
+from axc_agent_engine.adapters.storage.task_artifacts import FileTaskArtifactStore, InMemoryTaskArtifactStore
+from axc_agent_engine.plugins.task_runtime.domain.artifacts import artifact_reference
+from axc_agent_engine.plugins.task_runtime.errors import TaskError
+from axc_agent_engine.plugins.task_runtime.models import TaskLease
 
 
 @pytest.fixture(params=["memory", "file"])
@@ -41,7 +41,7 @@ async def test_memory_capacity_does_not_evict_live_artifacts():
 async def test_host_paths_capacity_and_declared_sizes_are_validated(tmp_path):
 	import hashlib
 
-	from axc_agent_engine.tasks.schema import content_hash
+	from axc_agent_engine.plugins.task_runtime.schema import content_hash
 
 	with pytest.raises(ValueError):
 		InMemoryTaskArtifactStore(max_bytes=0)

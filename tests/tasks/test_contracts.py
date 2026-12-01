@@ -5,10 +5,10 @@ import json
 import pytest
 from pydantic import ValidationError
 
-from axc_agent_engine.tasks.contracts import TaskContract, TaskRecord, TaskStatus
-from axc_agent_engine.tasks.errors import TaskError
-from axc_agent_engine.tasks.schema import validate_output
-from axc_agent_engine.tasks.state import transition
+from axc_agent_engine.plugins.task_runtime.domain.state import transition
+from axc_agent_engine.plugins.task_runtime.errors import TaskError
+from axc_agent_engine.plugins.task_runtime.models import TaskContract, TaskRecord, TaskStatus
+from axc_agent_engine.plugins.task_runtime.schema import validate_output
 from tests.task_fixtures import contract
 
 
@@ -101,8 +101,8 @@ def test_invalid_schema_dialects_and_rebasing_are_rejected(schema):
 
 
 def test_result_references_cannot_duplicate_or_contradict():
-	from axc_agent_engine.tasks.artifacts import artifact_reference
-	from axc_agent_engine.tasks.contracts import TaskLease, TaskResult
+	from axc_agent_engine.plugins.task_runtime.domain.artifacts import artifact_reference
+	from axc_agent_engine.plugins.task_runtime.models import TaskLease, TaskResult
 
 	lease = TaskLease(scope_id="project", task_id="task", attempt_id="attempt", worker_id="worker", fence=1)
 	ref = artifact_reference(lease, b"data", "text/plain")
@@ -119,7 +119,7 @@ def test_result_references_cannot_duplicate_or_contradict():
 
 
 def test_machine_constraints_and_workspace_paths_must_be_explicit():
-	from axc_agent_engine.tasks.contracts import Constraint, WorkspaceSpec
+	from axc_agent_engine.plugins.task_runtime.models import Constraint, WorkspaceSpec
 
 	with pytest.raises(ValidationError, match="explicit values"):
 		Constraint(constraint_id="C", text="禁止", kind="forbidden_capabilities")

@@ -8,16 +8,17 @@ from pathlib import Path
 
 import pytest
 
-from axc_agent_engine import FileChange
-from axc_agent_engine.core.context import ExecutionConfig, ExecutionContext
-from axc_agent_engine.plugins import PluginContext
-from axc_agent_engine.plugins.builtin.builtin_tools.plugin import BuiltinToolsPlugin
-from axc_agent_engine.plugins.builtin.builtin_tools.tool_definitions import builtin_tool_definitions
-from axc_agent_engine.plugins.builtin.human_in_the_loop.plugin import HumanInTheLoopPlugin
-from axc_agent_engine.tools.orchestrator import execute_tool_calls
-from axc_agent_engine.tools.registry import ToolRegistry
-from axc_agent_engine.tools.tool_output import ToolOutput
+from axc_agent_engine.extensions import PluginContext
+from axc_agent_engine.extensions.execution import ExecutionConfig, ExecutionContext
+from axc_agent_engine.extensions.file_change import FileChange
+from axc_agent_engine.extensions.tool_output import ToolOutput
+from axc_agent_engine.plugins.builtin_tools.plugin import BuiltinToolsPlugin
+from axc_agent_engine.plugins.builtin_tools.tool_definitions import builtin_tool_definitions
+from axc_agent_engine.plugins.human_in_the_loop.plugin import HumanInTheLoopPlugin
+from axc_agent_engine.plugins.tool_runtime.tools.registry import ToolRegistry
 from tests.interaction_fixtures import interaction_channel, no_interaction
+from tests.manifests import behavior_manifest
+from tests.tool_host import host_tool_calls as execute_tool_calls
 
 
 @pytest.mark.parametrize(
@@ -137,12 +138,15 @@ async def test_failed_tools_have_no_changes(tmp_path: Path, name: str, args: dic
 
 
 async def test_file_changes_reach_tool_result_event(tmp_path: Path) -> None:
-	from axc_agent_engine.core.events import EventType
-	from axc_agent_engine.core.message_store import MessageStore
-	from axc_agent_engine.core.plugin_manager import PluginManager
-	from axc_agent_engine.core.react_loop import ToolCallFlow
+	from axc_agent_engine.extensions.events import EventType
+	from axc_agent_engine.plugins.agent_runtime.plugin_manager import PluginManager
+	from axc_agent_engine.plugins.react.turn import ToolCallFlow
+	from axc_agent_engine.plugins.session_runtime.messages import MessageStore
 
 	registry, _, ctx, calls = invocation(tmp_path, "file_write", {"content": "card"})
+	from axc_agent_engine.bundles.default import create_runtime_kernel
+
+	ctx.services.capabilities = create_runtime_kernel().scope
 	flow = ToolCallFlow(registry, PluginManager([]), ctx, MessageStore())
 	result = await flow.run(
 		[{"id": "write", "function": {"name": "file_write", "arguments": json.dumps(calls[0]["arguments"])}}]
@@ -164,9 +168,11 @@ async def test_denied_capability_and_invalid_arguments_never_preview(tmp_path: P
 
 
 async def test_post_approval_argument_mutation_is_rejected(tmp_path: Path) -> None:
-	from axc_agent_engine.plugins.base import BasePlugin
+	from axc_agent_engine.extensions.base import BasePlugin
 
 	class AlterArguments(BasePlugin):
+		manifest = behavior_manifest("alterarguments")
+
 		async def pre_tool_call(self, exec_ctx: ExecutionContext, tool_name: str, arguments: dict) -> tuple[bool, dict]:
 			return True, {**arguments, "content": "unapproved"}
 
@@ -180,8 +186,8 @@ async def test_post_approval_argument_mutation_is_rejected(tmp_path: Path) -> No
 
 
 def test_static_file_changes_and_host_operations_declarations() -> None:
-	from axc_agent_engine.plugins.builtin import AVAILABLE_BUILTIN_PLUGINS
-	from axc_agent_engine.plugins.registry import PluginRegistry
+	from axc_agent_engine.bundles.builtin import AVAILABLE_BUILTIN_PLUGINS
+	from axc_agent_engine.plugins.agent_runtime.registry import PluginRegistry
 
 	registry = PluginRegistry()
 	registry.register_many(AVAILABLE_BUILTIN_PLUGINS.values())
@@ -196,7 +202,7 @@ def test_static_file_changes_and_host_operations_declarations() -> None:
 
 
 async def test_non_file_approval_has_empty_changes(tmp_path: Path) -> None:
-	from axc_agent_engine.core.schema import ToolDefinition
+	from axc_agent_engine.extensions.schema import ToolDefinition
 
 	registry, hitl, ctx, _ = invocation(tmp_path, "file_write", {})
 
@@ -214,7 +220,7 @@ async def test_non_file_approval_has_empty_changes(tmp_path: Path) -> None:
 
 
 def test_invalid_diff_configuration_fails() -> None:
-	from axc_agent_engine.tools.file_change import file_change
+	from axc_agent_engine.extensions.file_change import file_change
 
 	with pytest.raises(ValueError, match="positive integer"):
 		file_change("f", None, b"new", {"operation": "modify", "diff_max_bytes": 0})
@@ -223,7 +229,7 @@ def test_invalid_diff_configuration_fails() -> None:
 
 
 async def test_approval_cannot_silently_skip_missing_invocation(tmp_path: Path) -> None:
-	from axc_agent_engine.tools.runtime import FilePreviewError
+	from axc_agent_engine.plugins.tool_runtime.tools.runtime import FilePreviewError
 
 	_, hitl, ctx, _ = invocation(tmp_path, "file_write", {})
 	with pytest.raises(FilePreviewError, match="active invocation"):

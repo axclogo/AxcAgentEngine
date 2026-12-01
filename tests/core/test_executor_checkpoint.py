@@ -7,20 +7,21 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from axc_agent_engine.agent import AgentDefinition, AgentResources
-from axc_agent_engine.core.context import ExecutionConfig, ExecutionContext, ExecutionServices
-from axc_agent_engine.core.events import Event, EventType
-from axc_agent_engine.core.executor import Executor
-from axc_agent_engine.core.llm_caller import LLMCaller
-from axc_agent_engine.core.plugin_manager import PluginManager
-from axc_agent_engine.core.schema import LLMMessage, LLMResponse, LLMUsage, ToolDefinition
-from axc_agent_engine.llm.models import AgentModels
-from axc_agent_engine.plugins import PluginContext
-from axc_agent_engine.plugins.builtin.tracing.plugin import TracingPlugin
-from axc_agent_engine.runtime.checkpoint import Checkpoint, CheckpointStatus, InMemoryCheckpointStore
-from axc_agent_engine.tools.registry import ToolRegistry
-from axc_agent_engine.tools.tool_output import ToolOutput
-from axc_agent_engine.workflow.state import resume_snapshot_from_checkpoint
+from axc_agent_engine.adapters.storage.checkpoints import InMemoryCheckpointStore
+from axc_agent_engine.extensions import PluginContext
+from axc_agent_engine.extensions.agent import AgentDefinition, AgentResources
+from axc_agent_engine.extensions.checkpoint import Checkpoint, CheckpointStatus
+from axc_agent_engine.extensions.events import Event, EventType
+from axc_agent_engine.extensions.execution import ExecutionConfig, ExecutionContext, ExecutionServices
+from axc_agent_engine.extensions.models import AgentModels
+from axc_agent_engine.extensions.schema import LLMMessage, LLMResponse, LLMUsage, ToolDefinition
+from axc_agent_engine.extensions.tool_output import ToolOutput
+from axc_agent_engine.plugins.agent_runtime.executor import Executor
+from axc_agent_engine.plugins.agent_runtime.plugin_manager import PluginManager
+from axc_agent_engine.plugins.model_runtime.caller import LLMCaller
+from axc_agent_engine.plugins.tool_runtime.tools.registry import ToolRegistry
+from axc_agent_engine.plugins.tracing.plugin import TracingPlugin
+from axc_agent_engine.plugins.workflow_runtime.workflow.state import resume_snapshot_from_checkpoint
 from tests.host import fixture_strategy, host_agent, host_executor
 
 
@@ -113,8 +114,11 @@ async def test_executor_raises_when_checkpoint_store_save_fails():
 	ctx.state.metadata["run_id"] = "run-broken"
 	executor = host_executor(caller, ToolRegistry(), pm, ctx)
 
-	with pytest.raises(RuntimeError, match="checkpoint write failed"):
+	with pytest.raises(ExceptionGroup) as caught:
 		await _collect(executor)
+	assert len(caught.value.exceptions) == 2
+	assert all(isinstance(error, RuntimeError) for error in caught.value.exceptions)
+	assert all(str(error) == "checkpoint write failed" for error in caught.value.exceptions)
 
 
 async def test_executor_writes_round_completed_checkpoint_after_tool_call():
@@ -310,7 +314,7 @@ async def test_executor_por_first_generates_and_runs_plan(monkeypatch):
 			seen["run_message"] = user_message
 			yield Event.done("por done")
 
-	monkeypatch.setattr("axc_agent_engine.plugins.strategies.por.PlanningService.generate_plan", generate_plan)
+	monkeypatch.setattr("axc_agent_engine.plugins.por.plugin.PlanningService.generate_plan", generate_plan)
 	monkeypatch.setattr(executor._loop, "_new_por_runner", lambda: Runner())
 
 	events = [event async for event in executor.run_stream("make plan")]
@@ -326,7 +330,7 @@ async def test_executor_por_first_plan_error(monkeypatch):
 	async def failing_plan(llm, ctx, user_message):
 		raise RuntimeError("planner down")
 
-	monkeypatch.setattr("axc_agent_engine.plugins.strategies.por.PlanningService.generate_plan", failing_plan)
+	monkeypatch.setattr("axc_agent_engine.plugins.por.plugin.PlanningService.generate_plan", failing_plan)
 	error_events = [event async for event in executor.run_stream("bad")]
 	assert error_events[-1].type == EventType.ERROR
 	assert error_events[-1].content == "planner down"
@@ -336,7 +340,7 @@ async def test_por_handoff_only_accepts_a_valid_plan():
 	executor, _ctx = _executor_for_branch_tests()
 	for content in ("plain text", '{"goal":"g","steps":[]}'):
 		assert executor._loop._handoff({"content": content}, "goal") is None
-	from axc_agent_engine.core.errors import SchemaError
+	from axc_agent_engine.extensions.errors import SchemaError
 
 	with pytest.raises(SchemaError):
 		executor._loop._handoff({"content": '{"goal":"g","steps":[{"step_id":1,"depends_on":[2]}]}'}, "goal")
@@ -372,9 +376,9 @@ def test_executor_init_messages_can_skip_user_message():
 
 
 async def test_agent_resume_stream_restores_latest_execution_checkpoint():
-	from axc_agent_engine.core.schema import RuntimeConfig
-	from axc_agent_engine.core.session_manager import SessionManager
-	from axc_agent_engine.storage.in_memory import InMemoryMessagePersistence
+	from axc_agent_engine.adapters.storage.in_memory import InMemoryMessagePersistence
+	from axc_agent_engine.extensions.schema import RuntimeConfig
+	from axc_agent_engine.plugins.session_runtime.manager import SessionManager
 
 	captured_messages: list[list[dict]] = []
 	store = InMemoryCheckpointStore()

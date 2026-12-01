@@ -8,7 +8,7 @@ import logging
 from dataclasses import dataclass, field
 from typing import Any, Protocol, runtime_checkable
 
-from axc_agent_engine.core.errors import LLMError
+from axc_agent_engine.extensions.errors import LLMError
 from axc_agent_engine.sidecar.simulation.models import SimulationReport
 
 logger = logging.getLogger(__name__)

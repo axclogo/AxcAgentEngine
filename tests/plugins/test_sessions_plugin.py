@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import pytest
 
-from axc_agent_engine.core.context import ExecutionContext, ExecutionState
-from axc_agent_engine.core.errors import CancelledError, ConfigValueError
-from axc_agent_engine.plugins.builtin.sessions import SessionsPlugin
-from axc_agent_engine.plugins.builtin.sessions.protocol import SessionMessage
-from axc_agent_engine.plugins.context import PluginContext
-from axc_agent_engine.plugins.registry import PluginRegistry
-from axc_agent_engine.runtime.resources import ResourceRegistry
+from axc_agent_engine.extensions.context import PluginContext
+from axc_agent_engine.extensions.errors import CancelledError, ConfigValueError
+from axc_agent_engine.extensions.execution import ExecutionContext, ExecutionState
+from axc_agent_engine.extensions.resources import ResourceRegistry
+from axc_agent_engine.plugins.agent_runtime.registry import PluginRegistry
+from axc_agent_engine.plugins.sessions import SessionsPlugin
+from axc_agent_engine.plugins.sessions.protocol import SessionMessage
 from tests.plugins.sessions_fake import FakeSessionService
 
 
@@ -317,7 +317,7 @@ async def test_caller_metadata_type_is_validated() -> None:
 
 
 def test_provenance_validation() -> None:
-	from axc_agent_engine.plugins.builtin.sessions.plugin import _provenance
+	from axc_agent_engine.plugins.sessions.plugin import _provenance
 
 	with pytest.raises(ValueError, match="depth"):
 		_provenance({"session_provenance": {"depth": -1}})
@@ -327,8 +327,8 @@ def test_provenance_validation() -> None:
 
 
 def test_argument_helpers() -> None:
-	from axc_agent_engine.plugins.builtin.sessions.plugin import _int_arg, _list_filters, _required_str
-	from axc_agent_engine.plugins.builtin.sessions.protocol import SessionCaller
+	from axc_agent_engine.plugins.sessions.plugin import _int_arg, _list_filters, _required_str
+	from axc_agent_engine.plugins.sessions.protocol import SessionCaller
 
 	with pytest.raises(TypeError):
 		_int_arg({"limit": "2"}, "limit", 20, 1, 50)
@@ -341,7 +341,7 @@ def test_argument_helpers() -> None:
 
 
 def test_empty_views() -> None:
-	from axc_agent_engine.plugins.builtin.sessions.plugin import _list_view, _read_view
+	from axc_agent_engine.plugins.sessions.plugin import _list_view, _read_view
 
 	assert "没有" in _list_view([])
 	assert "没有" in _read_view("s2", [], False)
@@ -510,14 +510,14 @@ def test_caller_turn_origin() -> None:
 
 
 def test_session_info_scope_is_transport_only() -> None:
-	from axc_agent_engine.plugins.builtin.sessions.protocol import SessionInfo
+	from axc_agent_engine.plugins.sessions.protocol import SessionInfo
 
 	assert SessionInfo("s9", "agent-a", "T").scope == ""
 	assert SessionInfo("s9", "agent-a", "T", scope="topic:1").scope == "topic:1"
 
 
 async def test_list_view_includes_scope() -> None:
-	from axc_agent_engine.plugins.builtin.sessions.protocol import SessionInfo
+	from axc_agent_engine.plugins.sessions.protocol import SessionInfo
 
 	service = FakeSessionService()
 	service.sessions["s2"] = SessionInfo("s2", "agent-b", "客户访谈", "idle", scope="topic:1")

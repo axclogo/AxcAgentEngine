@@ -4,9 +4,9 @@ import asyncio
 
 import pytest
 
-from axc_agent_engine.core.errors import CancelledError
-from axc_agent_engine.core.schema import LLMStreamChunk, LLMUsage
-from axc_agent_engine.core.stream_aggregator import StreamAggregator
+from axc_agent_engine.extensions.errors import LLMTimeoutError, ProviderError
+from axc_agent_engine.extensions.schema import LLMStreamChunk, LLMUsage
+from axc_agent_engine.plugins.model_runtime.aggregator import StreamAggregator
 
 
 async def _make_stream(chunks: list[LLMStreamChunk]):
@@ -120,16 +120,15 @@ class TestStreamAggregator:
 		assert result.usage_metadata["tokens"] == 50
 
 	@pytest.mark.asyncio
-	async def test_idle_timeout_returns_partial(self):
+	async def test_idle_timeout_rejects_partial(self):
 		async def slow_stream():
 			yield LLMStreamChunk(content_delta="a")
 			await asyncio.sleep(10)
 			yield LLMStreamChunk(content_delta="b")
 
 		agg = StreamAggregator()
-		result = await agg.aggregate(slow_stream(), idle_timeout=0.1)
-		assert result.message["content"] == "a"
-		assert result.partial is True
+		with pytest.raises(LLMTimeoutError):
+			await agg.aggregate(slow_stream(), idle_timeout=0.1)
 
 	@pytest.mark.asyncio
 	async def test_idle_timeout_no_content_raises(self):
@@ -138,16 +137,40 @@ class TestStreamAggregator:
 			yield LLMStreamChunk(content_delta="b")
 
 		agg = StreamAggregator()
-		with pytest.raises(CancelledError):
+		with pytest.raises(LLMTimeoutError):
 			await agg.aggregate(empty_slow_stream(), idle_timeout=0.1)
 
 	@pytest.mark.asyncio
-	async def test_max_chunks_returns_partial(self):
+	async def test_max_chunks_rejects_partial(self):
 		async def many_chunks():
 			while True:
 				yield LLMStreamChunk(content_delta="x")
 
 		agg = StreamAggregator()
-		result = await agg.aggregate(many_chunks(), idle_timeout=60)
-		assert result.partial is True
-		assert len(result.message["content"]) > 0
+		with pytest.raises(ProviderError, match="max chunks"):
+			await agg.aggregate(many_chunks(), idle_timeout=60)
+
+
+@pytest.mark.parametrize("length", [512_000, 512_001])
+async def test_content_limit_accepts_exact_boundary_and_always_closes_stream(length):
+	closed = []
+
+	async def chunks():
+		try:
+			yield LLMStreamChunk(content_delta="x" * length)
+		finally:
+			closed.append(True)
+
+	if length == 512_000:
+		result = await StreamAggregator().aggregate(chunks(), idle_timeout=10)
+		assert len(result.message["content"]) == length
+	else:
+		with pytest.raises(ProviderError, match="max content length"):
+			await StreamAggregator().aggregate(chunks(), idle_timeout=10)
+	assert closed == [True]
+
+
+async def test_chunk_limit_accepts_exact_boundary():
+	chunks = [LLMStreamChunk(content_delta="x")] * 20_000
+	result = await StreamAggregator().aggregate(_make_stream(chunks), idle_timeout=10)
+	assert result.message["content"] == "x" * 20_000

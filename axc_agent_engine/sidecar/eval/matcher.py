@@ -9,11 +9,11 @@ from dataclasses import dataclass
 from difflib import SequenceMatcher
 from typing import TYPE_CHECKING, Any
 
-from axc_agent_engine.core.errors import LLMError
+from axc_agent_engine.extensions.errors import LLMError
 from axc_agent_engine.sidecar.eval.store import AnnotationReply
 
 if TYPE_CHECKING:
-	from axc_agent_engine.llm.provider import EmbeddingProvider
+	from axc_agent_engine.extensions.model_provider import EmbeddingProvider
 	from axc_agent_engine.sidecar.eval.store import AnnotationStore
 
 

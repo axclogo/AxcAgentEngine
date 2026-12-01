@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "repetition_guard",
+  "name": "重复防护",
+  "description": "Detect repeated calls, tool results and responses and enforce configured limits.",
+  "version": "1.0.0",
+  "entrypoints": {
+    "behavior": {
+      "id": "repetition_guard",
+      "dependencies": [],
+      "provides": [],
+      "requires": []
+    }
+  }
+}

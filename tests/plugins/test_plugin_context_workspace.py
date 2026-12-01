@@ -1,6 +1,6 @@
 """Tests for #24 PluginContext workspace field."""
 
-from axc_agent_engine.plugins import PluginContext, agent_info_from_runtime, model_info_from_models
+from axc_agent_engine.extensions import PluginContext, agent_info_from_runtime, model_info_from_models
 
 
 class TestPluginContextWorkspace:

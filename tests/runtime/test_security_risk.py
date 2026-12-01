@@ -1,7 +1,7 @@
 import pytest
 
-from axc_agent_engine.core.schema import RiskLevel
-from axc_agent_engine.runtime.risk import RiskRuleEngine, check_shell_command, classify_tool_risk
+from axc_agent_engine.extensions.schema import RiskLevel
+from axc_agent_engine.plugins.risk_guard.risk import RiskRuleEngine, check_shell_command, classify_tool_risk
 
 
 def test_shell_security_blocks_privilege_escalation():

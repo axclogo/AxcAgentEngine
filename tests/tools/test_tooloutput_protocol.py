@@ -2,10 +2,11 @@
 
 import pytest
 
-from axc_agent_engine.storage.artifact_store import ArtifactStore, InMemoryArtifactStore
-from axc_agent_engine.storage.protocols import ArtifactStore as ProtocolArtifactStore
-from axc_agent_engine.tools.executor import ToolResult
-from axc_agent_engine.tools.tool_output import ToolArtifactRef, ToolOutput
+from axc_agent_engine.adapters.storage.artifact_store import InMemoryArtifactStore
+from axc_agent_engine.extensions.artifacts import ArtifactStore
+from axc_agent_engine.extensions.storage import ArtifactStore as ProtocolArtifactStore
+from axc_agent_engine.extensions.tool_output import ToolArtifactRef, ToolOutput
+from axc_agent_engine.extensions.tool_result import ToolResult
 
 
 class TestArtifactStoreProtocol:
@@ -41,7 +42,7 @@ class TestArtifactStoreProtocol:
 				return ToolArtifactRef(id="custom-file", kind=kind, size=0)
 
 			async def read(self, artifact_id, offset=0, limit=4000):
-				from axc_agent_engine.storage.artifact_store import ArtifactRead
+				from axc_agent_engine.extensions.artifacts import ArtifactRead
 
 				content = self._data.get(artifact_id, "")[offset : offset + limit]
 				return ArtifactRead(
@@ -185,14 +186,14 @@ class TestAllBuiltinToolsReturnToolOutput:
 
 	@pytest.mark.asyncio
 	async def test_get_time(self):
-		from axc_agent_engine.plugins.builtin.builtin_tools.tool_definitions import _get_time
+		from axc_agent_engine.plugins.builtin_tools.tool_definitions import _get_time
 
 		result = await _get_time({}, {})
 		assert isinstance(result, ToolOutput)
 
 	@pytest.mark.asyncio
 	async def test_file_read_error(self):
-		from axc_agent_engine.plugins.builtin.builtin_tools.tool_definitions import _file_read
+		from axc_agent_engine.plugins.builtin_tools.tool_definitions import _file_read
 
 		result = await _file_read({"path": "/nonexistent"}, {})
 		assert isinstance(result, ToolOutput)
@@ -200,7 +201,7 @@ class TestAllBuiltinToolsReturnToolOutput:
 
 	@pytest.mark.asyncio
 	async def test_file_write_error(self):
-		from axc_agent_engine.plugins.builtin.builtin_tools.tool_definitions import _file_write
+		from axc_agent_engine.plugins.builtin_tools.tool_definitions import _file_write
 
 		result = await _file_write({"path": "", "content": "x"}, {})
 		assert isinstance(result, ToolOutput)
@@ -208,7 +209,7 @@ class TestAllBuiltinToolsReturnToolOutput:
 
 	@pytest.mark.asyncio
 	async def test_file_edit_error(self):
-		from axc_agent_engine.plugins.builtin.builtin_tools.tool_definitions import _file_edit
+		from axc_agent_engine.plugins.builtin_tools.tool_definitions import _file_edit
 
 		result = await _file_edit({"path": "", "old_string": "a", "new_string": "b"}, {})
 		assert isinstance(result, ToolOutput)
@@ -216,7 +217,7 @@ class TestAllBuiltinToolsReturnToolOutput:
 
 	@pytest.mark.asyncio
 	async def test_python_exec_empty(self):
-		from axc_agent_engine.plugins.builtin.builtin_tools.tool_definitions import _python_exec
+		from axc_agent_engine.plugins.builtin_tools.tool_definitions import _python_exec
 
 		result = await _python_exec({"code": ""}, {})
 		assert isinstance(result, ToolOutput)
@@ -224,7 +225,7 @@ class TestAllBuiltinToolsReturnToolOutput:
 
 	@pytest.mark.asyncio
 	async def test_shell_empty(self):
-		from axc_agent_engine.plugins.builtin.builtin_tools.tool_definitions import _shell
+		from axc_agent_engine.plugins.builtin_tools.tool_definitions import _shell
 
 		result = await _shell({"command": ""}, {})
 		assert isinstance(result, ToolOutput)
@@ -232,7 +233,7 @@ class TestAllBuiltinToolsReturnToolOutput:
 
 	@pytest.mark.asyncio
 	async def test_ask_human_no_queue(self):
-		from axc_agent_engine.plugins.builtin.human_in_the_loop.plugin import HumanInTheLoopPlugin
+		from axc_agent_engine.plugins.human_in_the_loop.plugin import HumanInTheLoopPlugin
 
 		plugin = HumanInTheLoopPlugin()
 		plugin.initialize({}, None)
@@ -242,7 +243,7 @@ class TestAllBuiltinToolsReturnToolOutput:
 
 	@pytest.mark.asyncio
 	async def test_pip_install_invalid(self):
-		from axc_agent_engine.plugins.builtin.builtin_tools.tool_definitions import _pip_install
+		from axc_agent_engine.plugins.builtin_tools.tool_definitions import _pip_install
 
 		result = await _pip_install({"package": ""}, {})
 		assert isinstance(result, ToolOutput)
@@ -250,7 +251,7 @@ class TestAllBuiltinToolsReturnToolOutput:
 
 	@pytest.mark.asyncio
 	async def test_artifact_read_no_store(self):
-		from axc_agent_engine.plugins.builtin.builtin_tools.tool_definitions import _artifact_read
+		from axc_agent_engine.plugins.builtin_tools.tool_definitions import _artifact_read
 
 		result = await _artifact_read({"artifact_id": "x"}, {})
 		assert isinstance(result, ToolOutput)
@@ -258,7 +259,7 @@ class TestAllBuiltinToolsReturnToolOutput:
 
 	@pytest.mark.asyncio
 	async def test_artifact_search_no_store(self):
-		from axc_agent_engine.plugins.builtin.builtin_tools.tool_definitions import _artifact_search
+		from axc_agent_engine.plugins.builtin_tools.tool_definitions import _artifact_search
 
 		result = await _artifact_search({"artifact_id": "x", "query": "q"}, {})
 		assert isinstance(result, ToolOutput)
@@ -266,7 +267,7 @@ class TestAllBuiltinToolsReturnToolOutput:
 
 	@pytest.mark.asyncio
 	async def test_artifact_page_no_store(self):
-		from axc_agent_engine.plugins.builtin.builtin_tools.tool_definitions import _artifact_page
+		from axc_agent_engine.plugins.builtin_tools.tool_definitions import _artifact_page
 
 		result = await _artifact_page({"artifact_id": "x"}, {})
 		assert isinstance(result, ToolOutput)

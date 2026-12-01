@@ -1,18 +1,18 @@
 import pytest
 
-from axc_agent_engine.core.context import ExecutionContext, ExecutionServices
-from axc_agent_engine.observability.audit import InMemoryAuditSink
-from axc_agent_engine.plugins import PluginContext
-from axc_agent_engine.plugins.builtin.graph.audit import GraphAuditRecorder
-from axc_agent_engine.plugins.builtin.graph.config import GraphConfig
-from axc_agent_engine.plugins.builtin.graph.plugin import GraphPlugin
-from axc_agent_engine.plugins.builtin.graph.policy import GraphPolicy
-from axc_agent_engine.plugins.builtin.graph.presenter import GraphPresenter
-from axc_agent_engine.plugins.builtin.graph.service import GraphService
-from axc_agent_engine.plugins.builtin.graph.source_loader import GraphSourceAccess, GraphSourceLoader
-from axc_agent_engine.plugins.builtin.graph.support import InMemoryGraphStore
-from axc_agent_engine.plugins.builtin.graph.tool_handlers import GraphToolHandlers
-from axc_agent_engine.storage.artifact_store import InMemoryArtifactStore
+from axc_agent_engine.adapters.storage.artifact_store import InMemoryArtifactStore
+from axc_agent_engine.adapters.storage.audit import InMemoryAuditSink
+from axc_agent_engine.extensions import PluginContext
+from axc_agent_engine.extensions.execution import ExecutionContext, ExecutionServices
+from axc_agent_engine.plugins.graph.audit import GraphAuditRecorder
+from axc_agent_engine.plugins.graph.config import GraphConfig
+from axc_agent_engine.plugins.graph.plugin import GraphPlugin
+from axc_agent_engine.plugins.graph.policy import GraphPolicy
+from axc_agent_engine.plugins.graph.presenter import GraphPresenter
+from axc_agent_engine.plugins.graph.service import GraphService
+from axc_agent_engine.plugins.graph.source_loader import GraphSourceAccess, GraphSourceLoader
+from axc_agent_engine.plugins.graph.support import InMemoryGraphStore
+from axc_agent_engine.plugins.graph.tool_handlers import GraphToolHandlers
 
 
 def test_graph_store_upsert_and_search_relation():

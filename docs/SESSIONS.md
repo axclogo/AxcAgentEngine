@@ -128,12 +128,10 @@ dispatch. `session_send` and `session_create` always subscribe by default.
 
 ### Notice module
 
-Use `axc_agent_engine.plugins.builtin.sessions` for the shared decisions:
+Use `axc_agent_engine.plugins.sessions` for the shared decisions:
 
 ```python
-from axc_agent_engine.plugins.builtin.sessions import (
-    CALLER_STATES, NOTICE_STATUSES, decide, format_notice, notice_id,
-)
+from axc_agent_engine.plugins.sessions import CALLER_STATES, NOTICE_STATUSES, decide, format_notice, notice_id
 
 message_id = notice_id(target_session_id, target_run_id)
 text = format_notice(title=..., agent_name=..., status="done", last_reply=...)
@@ -201,7 +199,7 @@ runtime:
 
 ## Fork and rewind
 
-`Agent.fork_run(run_id, checkpoint_id)` now writes the checkpoint's messages
+`Agent.fork_run(run_id, checkpoint_id)` writes the checkpoint's messages
 into the new Session history before returning. The new Session contains system,
 assistant `tool_calls`, and `tool` messages from the cut; hosts no longer need to
 reconstruct branch history from transcript text. `session_provenance` and other
@@ -217,7 +215,7 @@ that cleanup fails, the original exception is re-raised with a `ForkFailure`
 attached.
 
 ```python
-from axc_agent_engine import fork_failure_of
+from axc_agent_engine.extensions.checkpoint import fork_failure_of
 
 try:
     branch = await agent.fork_run(run_id, checkpoint_id, metadata=identity)

@@ -5,7 +5,7 @@ import time
 
 import pytest
 
-from axc_agent_engine.storage.in_memory import (
+from axc_agent_engine.adapters.storage.in_memory import (
 	InMemoryKVStore,
 	InMemoryMessageBus,
 	InMemoryMessagePersistence,

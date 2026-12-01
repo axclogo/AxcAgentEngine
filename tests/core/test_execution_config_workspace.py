@@ -4,7 +4,7 @@ from dataclasses import FrozenInstanceError
 
 import pytest
 
-from axc_agent_engine.core.context import ExecutionConfig, ExecutionContext
+from axc_agent_engine.extensions.execution import ExecutionConfig, ExecutionContext
 
 
 class TestExecutionConfigWorkspace:

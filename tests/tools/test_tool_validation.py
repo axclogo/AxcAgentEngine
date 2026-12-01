@@ -2,9 +2,9 @@
 
 import pytest
 
-from axc_agent_engine.core.schema import ToolDefinition
-from axc_agent_engine.tools.executor import ToolArgumentValidator, execute_tool
-from axc_agent_engine.tools.tool_output import ToolOutput
+from axc_agent_engine.extensions.schema import ToolDefinition
+from axc_agent_engine.extensions.tool_output import ToolOutput
+from axc_agent_engine.plugins.tool_runtime.tools.executor import ToolArgumentValidator, execute_tool
 
 
 class TestValidateArguments:

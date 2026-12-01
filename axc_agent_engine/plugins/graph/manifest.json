@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "graph",
+  "name": "知识图谱",
+  "description": "Search and edit a host-mounted entity/relation graph under configured policies.",
+  "version": "2.0.0",
+  "entrypoints": {
+    "behavior": {
+      "id": "graph",
+      "dependencies": [],
+      "provides": [],
+      "requires": []
+    }
+  }
+}

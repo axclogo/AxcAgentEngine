@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "cost_statistics",
+  "name": "成本统计",
+  "description": "Collect model token usage and tool-call counts for each run.",
+  "version": "2.0.0",
+  "entrypoints": {
+    "behavior": {
+      "id": "cost_statistics",
+      "dependencies": [],
+      "provides": [],
+      "requires": []
+    }
+  }
+}

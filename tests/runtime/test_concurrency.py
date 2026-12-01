@@ -5,14 +5,15 @@ import time
 
 import pytest
 
-from axc_agent_engine.agent import AgentDefinition, AgentResources
-from axc_agent_engine.core.context import ExecutionServices
-from axc_agent_engine.core.errors import ExecutionTimeoutError
-from axc_agent_engine.core.schema import LLMMessage, LLMResponse, LLMUsage, RuntimeConfig
-from axc_agent_engine.engine import AgentModels
-from axc_agent_engine.llm.rate_limited import RateLimitedProvider
-from axc_agent_engine.runtime.checkpoint import Checkpoint, CheckpointStatus, InMemoryCheckpointStore
-from axc_agent_engine.runtime.concurrency import ConcurrencyConfig
+from axc_agent_engine.adapters.llm.rate_limited import RateLimitedProvider
+from axc_agent_engine.adapters.storage.checkpoints import InMemoryCheckpointStore
+from axc_agent_engine.extensions.agent import AgentDefinition, AgentResources
+from axc_agent_engine.extensions.checkpoint import Checkpoint, CheckpointStatus
+from axc_agent_engine.extensions.errors import ExecutionTimeoutError
+from axc_agent_engine.extensions.execution import ExecutionServices
+from axc_agent_engine.extensions.host import ConcurrencyConfig
+from axc_agent_engine.extensions.models import AgentModels
+from axc_agent_engine.extensions.schema import LLMMessage, LLMResponse, LLMUsage, RuntimeConfig
 from tests.host import host_agent, host_engine
 
 
@@ -208,7 +209,7 @@ async def test_session_wait_failure_releases_outer_slots(tmp_path, mock_llm, can
 
 
 async def test_named_run_waits_for_reset_storage_to_finish():
-	from axc_agent_engine.runtime.concurrency import SessionExecutionGate
+	from axc_agent_engine.plugins.agent_runtime.runtime.concurrency import SessionExecutionGate
 
 	gate = SessionExecutionGate(max_per_session=0)
 	attempted, entered = asyncio.Event(), asyncio.Event()

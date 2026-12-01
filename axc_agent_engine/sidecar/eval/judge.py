@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING, Any
 
-from axc_agent_engine.core.errors import LLMError
+from axc_agent_engine.extensions.errors import LLMError
 
 if TYPE_CHECKING:
 	from axc_agent_engine.sidecar.eval.runner import EvalCase, EvalResult

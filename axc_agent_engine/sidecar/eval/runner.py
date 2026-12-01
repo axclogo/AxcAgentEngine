@@ -10,8 +10,18 @@ from copy import deepcopy
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from axc_agent_engine.core.events import EventType
-from axc_agent_engine.core.run_context import (
+from axc_agent_engine.extensions.errors import (
+	ExecutionCancelledError,
+	ExecutionError,
+	LLMTimeoutError,
+	ProviderAuthError,
+	ProviderBadRequestError,
+	ProviderContractError,
+	ProviderError,
+	ToolError,
+)
+from axc_agent_engine.extensions.events import EventType
+from axc_agent_engine.extensions.run_context import (
 	call_context_factory,
 	context_run_id,
 	dict_or_empty,
@@ -101,8 +111,10 @@ class EvalCaseExecutor:
 					output_tokens = event.metadata.get("output_tokens", 0)
 				elif event.type == EventType.ERROR:
 					error = event.content
-		except Exception as e:
-			logging.getLogger(__name__).exception("Agent execution failed")
+		except (ExecutionCancelledError, ProviderAuthError, ProviderBadRequestError, ProviderContractError):
+			raise
+		except (ExecutionError, ProviderError, LLMTimeoutError, ToolError) as e:
+			logger.exception("Agent execution failed")
 			error = str(e)
 		duration_ms = int((time.time() - start) * 1000)
 		return EvalResult(

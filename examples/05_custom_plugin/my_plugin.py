@@ -1,25 +1,28 @@
 """External statistics plugin. 外部统计插件示例。"""
 
-from axc_agent_engine import BasePlugin, ToolDefinition, ToolOutput
-from axc_agent_engine.core.context import ExecutionContext
-from axc_agent_engine.plugins import ToolDeclaration
-from axc_agent_engine.plugins.config_schema import PluginConfigField, config_schema
-from axc_agent_engine.plugins.context import PluginContext
+from pathlib import Path
+
+from axc_agent_engine.extensions import ToolDeclaration
+from axc_agent_engine.extensions.base import BasePlugin
+from axc_agent_engine.extensions.config_schema import PluginConfigField, config_schema
+from axc_agent_engine.extensions.context import PluginContext
+from axc_agent_engine.extensions.execution import ExecutionContext
+from axc_agent_engine.extensions.schema import ToolDefinition
+from axc_agent_engine.extensions.tool_output import ToolOutput
+from axc_agent_engine.kernel import load_manifest
 
 
 class StatsPlugin(BasePlugin):
 	"""Report per-run usage. 记录每次运行的工具调用次数与用量。"""
 
-	name = "stats"
-	display_name = "统计插件"
+	manifest = load_manifest(Path(__file__).with_name("manifest.json"), entrypoint="behavior")
 	priority = 50
-	version = "1.0.0"
 	tool_declarations = (ToolDeclaration("get_stats", "查看执行统计", description="Return execution statistics."),)
 	capability_declarations = ()
 
 	config_schema = config_schema(
-		name,
-		display_name,
+		manifest.id,
+		manifest.name,
 		"报告每次运行的统计信息。",
 		[PluginConfigField(key="greeting", label="前缀", type="string", description="输出前缀。", default="📊")],
 	)

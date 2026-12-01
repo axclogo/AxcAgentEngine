@@ -3,21 +3,24 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from axc_agent_engine.core.context import ExecutionConfig, ExecutionContext
-from axc_agent_engine.core.events import Event, EventType
-from axc_agent_engine.core.execution_run import StreamLLMBridge
-from axc_agent_engine.core.llm_caller import LLMCaller
-from axc_agent_engine.core.message_store import MessageStore
-from axc_agent_engine.core.plugin_manager import PluginManager
-from axc_agent_engine.core.react_loop import ReActTurnResult, ReActTurnRunner, ToolCallFlow, por_visible_event
-from axc_agent_engine.core.schema import LLMMessage, LLMResponse, ToolDefinition
-from axc_agent_engine.plugins.base import BasePlugin
-from axc_agent_engine.plugins.strategies.react import ReActLoop
-from axc_agent_engine.plugins.strategies.react_kernel import ReActKernel
-from axc_agent_engine.plugins.strategy import StrategyRuntime
-from axc_agent_engine.runtime.checkpoint import CheckpointStatus
-from axc_agent_engine.tools.registry import ToolRegistry
-from axc_agent_engine.tools.tool_output import ToolOutput
+from axc_agent_engine.extensions.base import BasePlugin
+from axc_agent_engine.extensions.checkpoint import CheckpointStatus
+from axc_agent_engine.extensions.events import Event, EventType
+from axc_agent_engine.extensions.execution import ExecutionConfig, ExecutionContext
+from axc_agent_engine.extensions.schema import LLMMessage, LLMResponse, ToolDefinition
+from axc_agent_engine.extensions.tool_output import ToolOutput
+from axc_agent_engine.plugins.agent_runtime.execution_run import StreamLLMBridge
+from axc_agent_engine.plugins.agent_runtime.plugin_manager import PluginManager
+from axc_agent_engine.plugins.agent_runtime.strategy_runtime import BoundStrategyRuntime
+from axc_agent_engine.plugins.model_runtime.caller import LLMCaller
+from axc_agent_engine.plugins.por.planning.events import por_visible_event
+from axc_agent_engine.plugins.react.kernel import ReActKernel
+from axc_agent_engine.plugins.react.plugin import ReActLoop
+from axc_agent_engine.plugins.react.turn import ReActTurnResult, ReActTurnRunner, ToolCallFlow
+from axc_agent_engine.plugins.session_runtime.messages import MessageStore
+from axc_agent_engine.plugins.tool_runtime.tools.registry import ToolRegistry
+from tests.manifests import behavior_manifest
+from tests.runtime_host import runtime_context
 
 
 class _Provider:
@@ -35,7 +38,7 @@ class _Provider:
 
 
 class _StopPlugin(BasePlugin):
-	name = "stop"
+	manifest = behavior_manifest("stop")
 
 	def __init__(self):
 		self.stop = False
@@ -86,10 +89,10 @@ def _kernel(ctx=None, messages=None, plugin_manager=None):
 
 
 def official_loop(ctx=None, plugins=None, handoff=None, checkpoint=None):
-	ctx = ctx or ExecutionContext(config=ExecutionConfig(max_rounds=2))
+	ctx = ctx or runtime_context(config=ExecutionConfig(max_rounds=2))
 	pm = plugins or PluginManager([])
 	llm = LLMCaller(_Provider([LLMResponse(message=LLMMessage(content="ok"))]), None, pm)
-	runtime = StrategyRuntime(
+	runtime = BoundStrategyRuntime(
 		llm,
 		ToolRegistry(),
 		pm,
@@ -220,13 +223,13 @@ async def test_react_turn_runner_stream_fallback_event_filter_and_tool_flow_erro
 
 
 @pytest.mark.asyncio
-async def test_tool_call_flow_can_suppress_events_and_por_event_filter():
+async def test_tool_call_flow_can_suppress_events_and_por_event_filter(exec_ctx):
 	async def execute(args, ctx):
 		return ToolOutput.text("ok")
 
 	registry = ToolRegistry()
 	registry.register(ToolDefinition(name="x", execute=execute, is_read_only=True, display_name="测试工具"))
-	flow = ToolCallFlow(registry, PluginManager([]), ExecutionContext(), MessageStore())
+	flow = ToolCallFlow(registry, PluginManager([]), exec_ctx, MessageStore())
 	result = await flow.run(
 		[
 			{

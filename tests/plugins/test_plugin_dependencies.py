@@ -1,38 +1,37 @@
 """Tests for #2 Plugin dependency declaration."""
 
-from typing import ClassVar
-
 import pytest
 
-from axc_agent_engine.core.errors import PluginInitError
-from axc_agent_engine.plugins import PluginContext
-from axc_agent_engine.plugins.base import BasePlugin
-from axc_agent_engine.plugins.loader import _validate_dependencies, load_plugins
-from axc_agent_engine.plugins.registry import PluginRegistry
+from axc_agent_engine.extensions import PluginContext
+from axc_agent_engine.extensions.base import BasePlugin
+from axc_agent_engine.extensions.errors import PluginInitError
+from axc_agent_engine.plugins.agent_runtime.loader import _validate_dependencies, load_plugins
+from axc_agent_engine.plugins.agent_runtime.registry import PluginRegistry
+from tests.manifests import behavior_manifest
 
 
 class TestPluginDependsOn:
 	def test_base_plugin_has_depends_on(self):
-		p = BasePlugin()
-		assert hasattr(p, "depends_on")
-		assert p.depends_on == []
+		class DefaultPlugin(BasePlugin):
+			manifest = behavior_manifest("defaults")
+
+		p = DefaultPlugin()
+		assert p.depends_on == ()
 
 	def test_custom_plugin_with_dependency(self):
 		class PluginA(BasePlugin):
-			name = "plugin_a"
-			depends_on: ClassVar[list[str]] = ["plugin_b"]
+			manifest = behavior_manifest("plugin_a", dependencies=["plugin_b"])
 
 		a = PluginA()
-		assert a.depends_on == ["plugin_b"]
+		assert a.depends_on == ("plugin_b",)
 
 	def test_validate_dependencies_reorders(self):
 		class PluginA(BasePlugin):
-			name = "a"
+			manifest = behavior_manifest("a", dependencies=["b"])
 			priority = 10
-			depends_on: ClassVar[list[str]] = ["b"]
 
 		class PluginB(BasePlugin):
-			name = "b"
+			manifest = behavior_manifest("b")
 			priority = 20
 
 		plugins = [PluginA(), PluginB()]
@@ -42,11 +41,11 @@ class TestPluginDependsOn:
 
 	def test_validate_dependencies_no_deps_unchanged(self):
 		class PluginA(BasePlugin):
-			name = "a"
+			manifest = behavior_manifest("a")
 			priority = 10
 
 		class PluginB(BasePlugin):
-			name = "b"
+			manifest = behavior_manifest("b")
 			priority = 20
 
 		plugins = [PluginA(), PluginB()]
@@ -56,8 +55,7 @@ class TestPluginDependsOn:
 
 	def test_validate_dependencies_missing_dep_raises(self):
 		class PluginA(BasePlugin):
-			name = "a"
-			depends_on: ClassVar[list[str]] = ["nonexistent"]
+			manifest = behavior_manifest("a", dependencies=["nonexistent"])
 
 		plugins = [PluginA()]
 		with pytest.raises(PluginInitError, match="depends on nonexistent"):
@@ -65,12 +63,11 @@ class TestPluginDependsOn:
 
 	def test_validate_dependencies_already_correct_order(self):
 		class PluginA(BasePlugin):
-			name = "a"
+			manifest = behavior_manifest("a", dependencies=["b"])
 			priority = 20
-			depends_on: ClassVar[list[str]] = ["b"]
 
 		class PluginB(BasePlugin):
-			name = "b"
+			manifest = behavior_manifest("b")
 			priority = 10
 
 		plugins = [PluginB(), PluginA()]

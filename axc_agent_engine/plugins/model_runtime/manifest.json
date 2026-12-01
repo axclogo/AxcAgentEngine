@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "id": "model_runtime",
+  "name": "Model invocation",
+  "description": "Provides `MODEL_CALLER_FACTORY`, implementing model invocation, explicit retry/fallback policy, and lifecycle hooks. Model instances and credentials remain host-owned.",
+  "version": "0.1.0",
+  "entrypoints": {
+    "runtime": {
+      "id": "model_runtime",
+      "dependencies": [],
+      "provides": [
+        "runtime.model_caller_factory",
+        "runtime.model_run",
+        "runtime.auxiliary_model"
+      ],
+      "requires": []
+    }
+  }
+}

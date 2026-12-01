@@ -5,13 +5,19 @@ import asyncio
 import pytest
 from pydantic import ValidationError
 
-from axc_agent_engine.tasks.binding import bind_task
-from axc_agent_engine.tasks.contracts import ExecutionPolicy, ReconciliationApproval, WorkspaceRecord, WorkspaceSpec
-from axc_agent_engine.tasks.errors import CorrectableTaskError, TaskError
-from axc_agent_engine.tasks.execution import AgentTaskExecutor, TaskRunIdentity
-from axc_agent_engine.tasks.observations import finish_read, start_read
-from axc_agent_engine.tasks.reconciliation_run import RootReconciler, finish_run, start_run
-from axc_agent_engine.tasks.reconciliation_tool import reconcile, reconciliation_binding
+from axc_agent_engine.plugins.task_runtime.domain.binding import bind_task
+from axc_agent_engine.plugins.task_runtime.domain.execution import AgentTaskExecutor
+from axc_agent_engine.plugins.task_runtime.domain.observations import finish_read, start_read
+from axc_agent_engine.plugins.task_runtime.domain.reconciliation_run import RootReconciler, finish_run, start_run
+from axc_agent_engine.plugins.task_runtime.domain.reconciliation_tool import reconcile, reconciliation_binding
+from axc_agent_engine.plugins.task_runtime.errors import CorrectableTaskError, TaskError
+from axc_agent_engine.plugins.task_runtime.models import (
+	ExecutionPolicy,
+	ReconciliationApproval,
+	WorkspaceRecord,
+	WorkspaceSpec,
+)
+from axc_agent_engine.plugins.task_runtime.resources import TaskRunIdentity
 from tests.task_fixtures import contract
 from tests.tasks.test_model_reconciliation import apply, block_child, observe, proposal, setup_tree
 
@@ -46,8 +52,8 @@ async def test_root_binding_is_read_only_and_fenced_after_no_conclusion(service)
 
 
 async def test_root_scope_cannot_be_extended_to_descendants(service):
-	from axc_agent_engine.tasks.contracts import ReconciliationProposal
-	from axc_agent_engine.tasks.reconciliation import check_target
+	from axc_agent_engine.plugins.task_runtime.domain.reconciliation import check_target
+	from axc_agent_engine.plugins.task_runtime.models import ReconciliationProposal
 
 	binding, lease = await setup_tree(service)
 	await block_child(service, lease)
@@ -172,7 +178,7 @@ async def test_reconciliation_requires_binding_and_trusted_approval_state(servic
 	await observe(binding)
 	args = (await proposal(service, effect)).model_dump(mode="json")
 	with bind_task(binding), pytest.raises(TypeError, match="trusted tool approval"):
-		await reconcile(args, {"reconciliation_approval": {"status": "approved"}})
+		await reconcile(args, {"approval": {"status": "approved"}})
 
 
 @pytest.mark.parametrize("cleanup_error", [False, True])

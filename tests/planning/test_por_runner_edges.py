@@ -5,36 +5,40 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from axc_agent_engine.core.context import ExecutionConfig, ExecutionContext, ExecutionServices
-from axc_agent_engine.core.events import Event, EventType
-from axc_agent_engine.core.message_store import MessageStore
-from axc_agent_engine.core.plugin_manager import PluginManager
-from axc_agent_engine.core.schema import StepStatus
-from axc_agent_engine.planning.checkpointing import plan_to_state
-from axc_agent_engine.planning.graph_state import PORGraphState
-from axc_agent_engine.planning.planner import Plan, PlanStep
-from axc_agent_engine.planning.por_runner import (
+from axc_agent_engine.adapters.storage.checkpoints import InMemoryCheckpointStore
+from axc_agent_engine.bundles.default import create_runtime_kernel
+from axc_agent_engine.extensions.checkpoint import CheckpointStatus
+from axc_agent_engine.extensions.events import Event, EventType
+from axc_agent_engine.extensions.execution import ExecutionConfig, ExecutionContext, ExecutionServices
+from axc_agent_engine.extensions.schema import StepStatus
+from axc_agent_engine.plugins.agent_runtime.plugin_manager import PluginManager
+from axc_agent_engine.plugins.por.planning.checkpointing import plan_to_state
+from axc_agent_engine.plugins.por.planning.graph_state import PORGraphState
+from axc_agent_engine.plugins.por.planning.planner import Plan, PlanStep
+from axc_agent_engine.plugins.por.planning.por_runner import (
 	PORExecutionService,
 	PORRunner,
 	StepExecutionResult,
 	StepRunner,
 	_checkpoint_step_id,
 )
-from axc_agent_engine.planning.runtime import PlanRuntime
-from axc_agent_engine.runtime.checkpoint import CheckpointStatus, InMemoryCheckpointStore
-from axc_agent_engine.tools.registry import ToolRegistry
+from axc_agent_engine.plugins.por.planning.runtime import PlanRuntime
+from axc_agent_engine.plugins.session_runtime.messages import MessageStore
+from axc_agent_engine.plugins.tool_runtime.tools.registry import ToolRegistry
 from tests.models import ObservationProvider
 
 
 def _runtime(ctx: ExecutionContext | None = None) -> PlanRuntime:
 	ctx = ctx or ExecutionContext(config=ExecutionConfig(stream=False, max_rounds=20))
 	ctx.utility_model = ObservationProvider()
+	if ctx.services.capabilities is None:
+		ctx.services.capabilities = create_runtime_kernel().scope
 	return PlanRuntime(
 		llm_caller=MagicMock(),
 		message_store=MessageStore(),
 		registry=ToolRegistry(),
 		plugin_manager=PluginManager([]),
-		ctx=ctx or ExecutionContext(config=ExecutionConfig(stream=False, max_rounds=20)),
+		ctx=ctx,
 	)
 
 
@@ -56,7 +60,7 @@ async def test_step_runner_shared_handles_round_limit_exception_and_failed_turn(
 
 	class FailedKernel:
 		async def run_step(self, **kwargs):
-			from axc_agent_engine.core.react_loop import ReActTurnResult
+			from axc_agent_engine.plugins.react.turn import ReActTurnResult
 
 			yield Event.delta("visible")
 			yield ReActTurnResult(message={"role": "assistant"}, content="failed content", failed=True)

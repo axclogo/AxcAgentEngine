@@ -2,15 +2,16 @@
 
 import pytest
 
-from axc_agent_engine.core.context import ExecutionContext
-from axc_agent_engine.core.plugin_manager import PluginManager
-from axc_agent_engine.core.schema import ToolDefinition
-from axc_agent_engine.tasks.binding import TaskBinding, bind_task
-from axc_agent_engine.tasks.errors import TaskError, TaskErrorCode
-from axc_agent_engine.tools.executor import SingleToolExecutor
-from axc_agent_engine.tools.orchestrator import ToolExecutionPipeline
-from axc_agent_engine.tools.registry import ToolRegistry
-from tests.task_fixtures import candidate_response, contract, submitted_event
+from axc_agent_engine.extensions.execution import ExecutionContext
+from axc_agent_engine.extensions.schema import ToolDefinition
+from axc_agent_engine.plugins.agent_runtime.plugin_manager import PluginManager
+from axc_agent_engine.plugins.task_runtime.contracts import TASKS
+from axc_agent_engine.plugins.task_runtime.domain.binding import TaskBinding, bind_task
+from axc_agent_engine.plugins.task_runtime.errors import TaskError, TaskErrorCode
+from axc_agent_engine.plugins.tool_runtime.tools.executor import SingleToolExecutor
+from axc_agent_engine.plugins.tool_runtime.tools.orchestrator import ToolExecutionPipeline
+from axc_agent_engine.plugins.tool_runtime.tools.registry import ToolRegistry
+from tests.task_fixtures import candidate_response, contract, submitted_event, task_scope
 
 
 async def test_invalid_write_arguments_do_not_create_an_unsettled_effect(service):
@@ -52,9 +53,9 @@ async def test_task_protocol_failures_are_not_converted_to_retryable_tool_text()
 
 @pytest.mark.parametrize("invalid", ["extra", "nested", "strict_number", "reference", "empty_checks"])
 async def test_invalid_delegation_does_not_leave_phantom_write(service, invalid):
-	from axc_agent_engine.core.context import ExecutionConfig
-	from axc_agent_engine.runtime.execution_slots import task_execution_scope
-	from axc_agent_engine.tasks.ownership import lease_for
+	from axc_agent_engine.extensions.execution import ExecutionConfig
+	from axc_agent_engine.plugins.task_runtime.domain.execution_scope import task_execution_scope
+	from axc_agent_engine.plugins.task_runtime.domain.ownership import lease_for
 	from tests.plugins.test_collaboration_plugin import plugin_runtime, proposal
 	from tests.tasks.test_store_service import candidate
 
@@ -89,15 +90,15 @@ async def test_invalid_delegation_does_not_leave_phantom_write(service, invalid)
 
 
 async def test_invalid_batch_never_registers_write_or_creates_children(service):
-	from axc_agent_engine.core.context import ExecutionConfig
-	from axc_agent_engine.plugins.builtin.swarm.plugin import SwarmPlugin
-	from axc_agent_engine.plugins.context import PluginContext
-	from axc_agent_engine.tasks.ownership import lease_for
+	from axc_agent_engine.extensions.context import PluginContext
+	from axc_agent_engine.extensions.execution import ExecutionConfig
+	from axc_agent_engine.plugins.swarm.plugin import SwarmPlugin
+	from axc_agent_engine.plugins.task_runtime.domain.ownership import lease_for
 	from tests.plugins.test_collaboration_plugin import plugin_runtime, proposal
 
 	_, runtime = await plugin_runtime(service)
 	plugin = SwarmPlugin()
-	plugin.initialize({}, PluginContext(task_runtime=runtime))
+	plugin.initialize({}, PluginContext(capabilities=task_scope(runtime)))
 	registry = ToolRegistry()
 	registry.register(plugin.get_tools()[0])
 	ctx = ExecutionContext(config=ExecutionConfig(allowed_capabilities=frozenset({"agent_call"})))
@@ -116,7 +117,7 @@ async def test_invalid_batch_never_registers_write_or_creates_children(service):
 
 
 async def test_rejected_extra_delegation_after_child_acceptance_does_not_block_root(store, tmp_path):
-	from axc_agent_engine.tasks.contracts import RequirementRevision
+	from axc_agent_engine.plugins.task_runtime.models import RequirementRevision
 	from tests.engine.test_engine_task_lifecycle import SequenceLLMProvider
 	from tests.plugins.test_collaboration_plugin import proposal
 	from tests.tasks.test_information_flow import call, load_model, make_engine
@@ -135,17 +136,17 @@ async def test_rejected_extra_delegation_after_child_acceptance_does_not_block_r
 	try:
 		load_model(engine, tmp_path / "lead.yaml", "lead", model)
 		load_model(engine, tmp_path / "worker.yaml", "worker", SequenceLLMProvider([candidate_response(response())]))
-		await engine.requirements.create(
+		await engine.capabilities.require(TASKS).requirements.create(
 			RequirementRevision(scope_id="project", requirement_id="R1", revision=1, source_text="计数必须为正整数。")
 		)
-		await engine.tasks.submit(contract().model_copy(update={"agent_name": "lead"}), "root")
-		result = await engine.tasks.execute("task")
+		await engine.capabilities.require(TASKS).submit(contract().model_copy(update={"agent_name": "lead"}), "root")
+		result = await engine.capabilities.require(TASKS).execute("task")
 		assert result.status == "accepted", result.attempts[-1].error
 		assert [(effect.tool_name, effect.status) for effect in result.attempts[-1].effects] == [
 			("delegate_task", "known"),
 			("wait_task", "known"),
 		]
-		assert len(await engine.tasks.service.list_tasks()) == 2
+		assert len(await engine.capabilities.require(TASKS).service.list_tasks()) == 2
 		assert any("at least 1 item" in message.get("content", "") for message in model.calls[-1])
 	finally:
 		await engine.close()
@@ -154,12 +155,12 @@ async def test_rejected_extra_delegation_after_child_acceptance_does_not_block_r
 async def test_wait_returns_persisted_child_failure_and_settles_only_its_own_invocation(service):
 	from types import SimpleNamespace
 
-	from axc_agent_engine.core.context import ExecutionConfig
-	from axc_agent_engine.plugins.builtin.collaboration.plugin import CollaborationPlugin
-	from axc_agent_engine.plugins.context import PluginContext
-	from axc_agent_engine.runtime.execution_slots import task_execution_scope
-	from axc_agent_engine.tasks.execution import AgentTaskExecutor
-	from axc_agent_engine.tasks.runtime import TaskRuntime
+	from axc_agent_engine.extensions.context import PluginContext
+	from axc_agent_engine.extensions.execution import ExecutionConfig
+	from axc_agent_engine.plugins.collaboration.plugin import CollaborationPlugin
+	from axc_agent_engine.plugins.task_runtime.domain.execution import AgentTaskExecutor
+	from axc_agent_engine.plugins.task_runtime.domain.execution_scope import task_execution_scope
+	from axc_agent_engine.plugins.task_runtime.domain.runtime import TaskRuntime
 	from tests.plugins.test_collaboration_plugin import proposal
 	from tests.tasks.test_runtime import resources, response
 
@@ -168,7 +169,7 @@ async def test_wait_returns_persisted_child_failure_and_settles_only_its_own_inv
 
 	runtime = TaskRuntime(resources(service.store), AgentTaskExecutor(lambda _: SimpleNamespace(stream=stream)))
 	plugin = CollaborationPlugin()
-	plugin.initialize({}, PluginContext(task_runtime=runtime))
+	plugin.initialize({}, PluginContext(capabilities=task_scope(runtime)))
 	await runtime.submit(contract(), "root")
 	lease = await runtime.service.claim("task", "worker", 1)
 	registry = ToolRegistry()
@@ -218,8 +219,8 @@ async def test_domain_preflight_error_preserves_identity_and_never_begins_write(
 
 
 async def assert_parent_cannot_accept_failed_child(runtime, lease):
-	from axc_agent_engine.tasks.contracts import VerificationRecord
-	from axc_agent_engine.tasks.verification import result_hash
+	from axc_agent_engine.plugins.task_runtime.models import VerificationRecord
+	from axc_agent_engine.plugins.task_runtime.verification import result_hash
 	from tests.tasks.test_store_service import candidate
 
 	result = await candidate(runtime.service, lease)
@@ -238,9 +239,9 @@ async def assert_parent_cannot_accept_failed_child(runtime, lease):
 
 @pytest.mark.parametrize("invalid", ["verifier", "policy", "dependency", "reused_id", "cancel_version"])
 async def test_preflight_rejections_do_not_leave_durable_write_intent(service, invalid):
-	from axc_agent_engine.core.context import ExecutionConfig
-	from axc_agent_engine.runtime.execution_slots import task_execution_scope
-	from axc_agent_engine.tasks.ownership import lease_for
+	from axc_agent_engine.extensions.execution import ExecutionConfig
+	from axc_agent_engine.plugins.task_runtime.domain.execution_scope import task_execution_scope
+	from axc_agent_engine.plugins.task_runtime.domain.ownership import lease_for
 	from tests.plugins.test_collaboration_plugin import plugin_runtime, proposal
 
 	plugin, runtime = await plugin_runtime(service)
@@ -281,9 +282,9 @@ async def test_preflight_rejections_do_not_leave_durable_write_intent(service, i
 
 
 async def test_illegal_verifier_rule_is_correctable_before_write_intent(service):
-	from axc_agent_engine.core.context import ExecutionConfig
-	from axc_agent_engine.runtime.execution_slots import task_execution_scope
-	from axc_agent_engine.tasks.ownership import lease_for
+	from axc_agent_engine.extensions.execution import ExecutionConfig
+	from axc_agent_engine.plugins.task_runtime.domain.execution_scope import task_execution_scope
+	from axc_agent_engine.plugins.task_runtime.domain.ownership import lease_for
 	from tests.plugins.test_collaboration_plugin import plugin_runtime, proposal
 
 	plugin, runtime = await plugin_runtime(service)

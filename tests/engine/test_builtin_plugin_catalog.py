@@ -5,18 +5,21 @@ import sys
 import pytest
 import yaml
 
-from axc_agent_engine import AgentModels, EventType, PluginRegistry
-from axc_agent_engine.core.context import ExecutionServices
-from axc_agent_engine.engine import EngineServices, EngineStorage
-from axc_agent_engine.plugins.builtin import (
+from axc_agent_engine.adapters.storage.in_memory import InMemoryKVStore, InMemoryMessageBus, InMemorySpanStore
+from axc_agent_engine.bundles.builtin import (
 	AVAILABLE_BUILTIN_PLUGINS,
 	OutputFormatPlugin,
 	PostProcessPlugin,
 	ReActPlugin,
 )
-from axc_agent_engine.plugins.builtin.graph.support import InMemoryGraphStore
-from axc_agent_engine.plugins.builtin.output_format.plugin import OutputContractError
-from axc_agent_engine.storage.in_memory import InMemoryKVStore, InMemoryMessageBus, InMemorySpanStore
+from axc_agent_engine.extensions.events import EventType
+from axc_agent_engine.extensions.execution import ExecutionServices
+from axc_agent_engine.extensions.host import HostServices, HostStorage
+from axc_agent_engine.extensions.models import AgentModels
+from axc_agent_engine.plugins.agent_runtime.registry import PluginRegistry
+from axc_agent_engine.plugins.graph.support import InMemoryGraphStore
+from axc_agent_engine.plugins.output_format.plugin import OutputContractError
+from axc_agent_engine.plugins.task_runtime.plugin import task_runtime_plugin
 from tests.engine.test_engine_task_lifecycle import SequenceLLMProvider, _response
 from tests.host import host_engine
 from tests.planning.test_routing_integration import PLAN_CONTENT
@@ -25,16 +28,16 @@ from tests.plugins.test_mcp_plugin import SERVER_CODE
 
 @pytest.fixture
 async def builtin_host(tmp_path):
-	from axc_agent_engine.storage.memory_tasks import InMemoryTaskStore
+	from axc_agent_engine.adapters.storage.memory_tasks import InMemoryTaskStore
 	from tests.tasks.test_runtime import resources
 
 	registry = PluginRegistry()
 	registry.register_many(AVAILABLE_BUILTIN_PLUGINS.values())
 	engine = host_engine(
-		task_resources=resources(InMemoryTaskStore()),
+		runtime_plugins=(task_runtime_plugin(resources(InMemoryTaskStore())),),
 		plugin_registry=registry,
-		services=EngineServices(
-			storage=EngineStorage(kv_store=InMemoryKVStore(), span_store=InMemorySpanStore()),
+		services=HostServices(
+			storage=HostStorage(kv_store=InMemoryKVStore(), span_store=InMemorySpanStore()),
 			execution=ExecutionServices(message_bus=InMemoryMessageBus()),
 		),
 	)

@@ -6,30 +6,31 @@ from unittest.mock import AsyncMock
 import httpx
 import pytest
 
-from axc_agent_engine.core.context import ExecutionContext, ExecutionServices
-from axc_agent_engine.core.errors import ProviderContractError
-from axc_agent_engine.core.llm_caller import LLMCaller
-from axc_agent_engine.core.plugin_manager import PluginManager
-from axc_agent_engine.core.schema import ToolDefinition
-from axc_agent_engine.llm.client import OpenAIClient
-from axc_agent_engine.llm.config import LLMConfig
-from axc_agent_engine.plugins.base import BasePlugin
-from axc_agent_engine.plugins.builtin.compress.context.boundary import KVCompressionBoundaryStore
+from axc_agent_engine.adapters.llm.client import OpenAIClient
+from axc_agent_engine.adapters.llm.config import LLMConfig
+from axc_agent_engine.adapters.storage.in_memory import InMemoryKVStore
+from axc_agent_engine.extensions.base import BasePlugin
+from axc_agent_engine.extensions.errors import ProviderContractError
+from axc_agent_engine.extensions.execution import ExecutionContext, ExecutionServices
+from axc_agent_engine.extensions.schema import ToolDefinition
+from axc_agent_engine.plugins.agent_runtime.plugin_manager import PluginManager
+from axc_agent_engine.plugins.compress.context.boundary import KVCompressionBoundaryStore
+from axc_agent_engine.plugins.model_runtime.caller import LLMCaller
+from axc_agent_engine.plugins.tool_runtime.tools.registry import ToolRegistry
 from axc_agent_engine.sidecar.multi_agent.modes import ModeRuntime, build_stop_condition_for_mode
 from axc_agent_engine.sidecar.multi_agent.persona import generate_persona
 from axc_agent_engine.sidecar.multi_agent.session import SocialFeedBuilder
 from axc_agent_engine.sidecar.multi_agent.shared_context import SharedContext
 from axc_agent_engine.sidecar.multi_agent.stop_condition.consensus import ConsensusStop
 from axc_agent_engine.sidecar.multi_agent.types import SessionMode
-from axc_agent_engine.storage.in_memory import InMemoryKVStore
-from axc_agent_engine.tools.orchestrator import execute_tool_calls
-from axc_agent_engine.tools.registry import ToolRegistry
 from tests.host import host_executor
 from tests.llm.test_stream_error_body import UnreadBody
+from tests.manifests import behavior_manifest
+from tests.tool_host import host_tool_calls as execute_tool_calls
 
 
 class ScopedPlugin(BasePlugin):
-	name = "scoped"
+	manifest = behavior_manifest("scoped")
 	requires_persisted_scope = True
 
 	def fork_scope(self, scope: str | None, source: dict, target: dict, state: dict | None) -> str | None:
@@ -121,8 +122,8 @@ async def test_compression_scope_mismatch_is_not_silently_treated_as_missing() -
 @pytest.mark.parametrize("name", ["react", "por"])
 @pytest.mark.parametrize("missing", ["strategy", "state_version"])
 def test_official_strategies_do_not_infer_missing_checkpoint_identity(name: str, missing: str) -> None:
-	from axc_agent_engine.plugins.strategies.por import PORPlugin
-	from axc_agent_engine.plugins.strategies.react import ReActPlugin
+	from axc_agent_engine.plugins.por.plugin import PORPlugin
+	from axc_agent_engine.plugins.react.plugin import ReActPlugin
 
 	strategy = ReActPlugin() if name == "react" else PORPlugin()
 	snapshot = {"strategy": name, "state_version": 1, "strategy_state": None}
@@ -132,7 +133,7 @@ def test_official_strategies_do_not_infer_missing_checkpoint_identity(name: str,
 
 
 async def test_generated_persona_without_role_is_rejected() -> None:
-	from axc_agent_engine.core.schema import LLMMessage, LLMResponse
+	from axc_agent_engine.extensions.schema import LLMMessage, LLMResponse
 
 	model = SimpleNamespace(chat=AsyncMock(return_value=LLMResponse(message=LLMMessage(content="unstructured answer"))))
 	with pytest.raises(ValueError, match="requires a role"):
@@ -143,8 +144,8 @@ async def test_mcp_close_errors_remain_visible_and_keep_failed_connection_handle
 	from types import SimpleNamespace
 	from unittest.mock import AsyncMock
 
-	from axc_agent_engine.plugins.builtin.mcp.plugin import MCPPlugin
-	from axc_agent_engine.plugins.context import PluginContext
+	from axc_agent_engine.extensions.context import PluginContext
+	from axc_agent_engine.plugins.mcp.plugin import MCPPlugin
 
 	plugin = MCPPlugin()
 	plugin.initialize({"servers": [{"name": "failed"}]}, PluginContext())

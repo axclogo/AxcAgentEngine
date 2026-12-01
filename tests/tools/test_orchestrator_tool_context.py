@@ -2,12 +2,14 @@
 
 import pytest
 
-from axc_agent_engine.core.context import ExecutionConfig, ExecutionContext, ExecutionState
-from axc_agent_engine.core.plugin_manager import PluginManager
-from axc_agent_engine.core.schema import ToolDefinition
-from axc_agent_engine.tools.orchestrator import execute_tool_calls, partition_tool_calls
-from axc_agent_engine.tools.registry import ToolRegistry
-from axc_agent_engine.tools.tool_output import ToolOutput
+from axc_agent_engine.extensions.execution import ExecutionConfig, ExecutionContext, ExecutionState
+from axc_agent_engine.extensions.schema import ToolDefinition
+from axc_agent_engine.extensions.tool_output import ToolOutput
+from axc_agent_engine.plugins.agent_runtime.plugin_manager import PluginManager
+from axc_agent_engine.plugins.tool_runtime.tools.batches import partition_tool_calls
+from axc_agent_engine.plugins.tool_runtime.tools.registry import ToolRegistry
+from tests.manifests import behavior_manifest
+from tests.tool_host import host_tool_calls as execute_tool_calls
 
 
 class TestPartitionToolCalls:
@@ -107,10 +109,10 @@ class TestExecuteToolCalls:
 	@pytest.mark.asyncio
 	async def test_plugin_rejection(self):
 		"""Plugin pre_tool_call can reject execution."""
-		from axc_agent_engine.plugins.base import BasePlugin
+		from axc_agent_engine.extensions.base import BasePlugin
 
 		class RejectPlugin(BasePlugin):
-			name = "reject"
+			manifest = behavior_manifest("reject")
 
 			async def pre_tool_call(self, exec_ctx, tool_name, arguments):
 				return False, arguments
@@ -133,11 +135,11 @@ class TestExecuteToolCalls:
 
 	@pytest.mark.asyncio
 	async def test_plugin_rejection_preserves_reason(self):
-		from axc_agent_engine.core.plugin_manager import PreToolCallDecision
-		from axc_agent_engine.plugins.base import BasePlugin
+		from axc_agent_engine.extensions.base import BasePlugin
+		from axc_agent_engine.plugins.agent_runtime.plugin_manager import PreToolCallDecision
 
 		class RejectPlugin(BasePlugin):
-			name = "reject_guard"
+			manifest = behavior_manifest("reject_guard")
 
 			async def pre_tool_call(self, exec_ctx, tool_name, arguments):
 				return PreToolCallDecision(
@@ -169,8 +171,8 @@ class TestExecuteToolCalls:
 	@pytest.mark.asyncio
 	async def test_artifact_store_accessible_via_context(self):
 		"""Verify artifact_store from services reaches the tool via context dict."""
-		from axc_agent_engine.core.context import ExecutionServices
-		from axc_agent_engine.storage.artifact_store import InMemoryArtifactStore
+		from axc_agent_engine.adapters.storage.artifact_store import InMemoryArtifactStore
+		from axc_agent_engine.extensions.execution import ExecutionServices
 
 		received_context = {}
 
@@ -280,7 +282,7 @@ async def test_tool_chunk_preserves_write_barriers():
 def test_runtime_rejects_invalid_tool_concurrency(limit):
 	from pydantic import ValidationError
 
-	from axc_agent_engine.core.schema import RuntimeConfig
+	from axc_agent_engine.extensions.schema import RuntimeConfig
 
 	with pytest.raises(ValidationError, match="max_parallel_tool_calls"):
 		RuntimeConfig(max_parallel_tool_calls=limit)
@@ -289,7 +291,7 @@ def test_runtime_rejects_invalid_tool_concurrency(limit):
 async def test_failed_tool_batch_joins_sibling_and_releases_run_slots(monkeypatch):
 	import asyncio
 
-	from axc_agent_engine.tools.orchestrator import ToolExecutionPipeline
+	from axc_agent_engine.plugins.tool_runtime.tools.orchestrator import ToolExecutionPipeline
 
 	ctx = ExecutionContext(config=ExecutionConfig(max_parallel_tool_calls=2))
 	pipeline = ToolExecutionPipeline(ToolRegistry(), PluginManager([]), ctx)
@@ -308,7 +310,9 @@ async def test_failed_tool_batch_joins_sibling_and_releases_run_slots(monkeypatc
 		finally:
 			closed.set()
 
-	monkeypatch.setattr("axc_agent_engine.tools.orchestrator._execute_single_with_timeout", execute)
+	monkeypatch.setattr(
+		"axc_agent_engine.plugins.tool_runtime.tools.orchestrator._execute_single_with_timeout", execute
+	)
 	calls = [{"name": "read", "id": str(i), "arguments": {}} for i in range(3)]
 	async with asyncio.timeout(2):
 		with pytest.raises(RuntimeError, match="fatal hook failure"):

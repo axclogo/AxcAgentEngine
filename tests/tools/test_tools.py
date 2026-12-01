@@ -4,16 +4,19 @@ import asyncio
 
 import pytest
 
-from axc_agent_engine.core.context import ExecutionConfig, ExecutionContext
-from axc_agent_engine.core.schema import ToolDefinition
-from axc_agent_engine.plugins.base import BasePlugin
-from axc_agent_engine.tools.decorator import tool
-from axc_agent_engine.tools.executor import execute_tool, is_retryable_error
-from axc_agent_engine.tools.name_mapping import ToolNameMapper, ToolNameMappingConfig, sanitize_tool_name
-from axc_agent_engine.tools.orchestrator import execute_tool_calls, partition_tool_calls
-from axc_agent_engine.tools.registry import ToolRegistry
-from axc_agent_engine.tools.tool_output import ToolOutput
-from axc_agent_engine.tools.utils import parse_arguments, parse_tool_calls
+from axc_agent_engine.extensions.base import BasePlugin
+from axc_agent_engine.extensions.execution import ExecutionConfig, ExecutionContext
+from axc_agent_engine.extensions.schema import ToolDefinition
+from axc_agent_engine.extensions.tool import tool
+from axc_agent_engine.extensions.tool_names import ToolNameMappingConfig
+from axc_agent_engine.extensions.tool_output import ToolOutput
+from axc_agent_engine.plugin_support.tool_calls import parse_arguments, parse_tool_calls
+from axc_agent_engine.plugins.tool_runtime.tools.batches import partition_tool_calls
+from axc_agent_engine.plugins.tool_runtime.tools.executor import execute_tool, is_retryable_error
+from axc_agent_engine.plugins.tool_runtime.tools.name_mapping import ToolNameMapper, sanitize_tool_name
+from axc_agent_engine.plugins.tool_runtime.tools.registry import ToolRegistry
+from tests.manifests import behavior_manifest
+from tests.tool_host import host_tool_calls as execute_tool_calls
 
 
 class TestParseToolCalls:
@@ -385,7 +388,7 @@ class TestOrchestrator:
 	@pytest.mark.asyncio
 	async def test_plugin_rejection(self, tool_registry):
 		class RejectPlugin(BasePlugin):
-			name = "reject"
+			manifest = behavior_manifest("reject")
 
 			async def pre_tool_call(self, ctx, name, args):
 				return False, args

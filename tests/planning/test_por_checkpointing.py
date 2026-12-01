@@ -1,9 +1,13 @@
 import pytest
 
-from axc_agent_engine.core.schema import StepStatus
-from axc_agent_engine.planning.checkpointing import PlanCheckpointCursor, plan_from_state, save_plan_checkpoint
-from axc_agent_engine.planning.planner import Plan, PlanStep
-from axc_agent_engine.runtime.checkpoint import InMemoryCheckpointStore
+from axc_agent_engine.adapters.storage.checkpoints import InMemoryCheckpointStore
+from axc_agent_engine.extensions.schema import StepStatus
+from axc_agent_engine.plugins.por.planning.checkpointing import (
+	PlanCheckpointCursor,
+	plan_from_state,
+	save_plan_checkpoint,
+)
+from axc_agent_engine.plugins.por.planning.planner import Plan, PlanStep
 
 
 @pytest.mark.asyncio
@@ -39,8 +43,8 @@ async def test_plan_checkpoint_roundtrip():
 	],
 )
 def test_plan_restore_rejects_malformed_step_lists(field, value):
-	from axc_agent_engine.core.errors import SchemaError
-	from axc_agent_engine.planning.checkpointing import plan_from_state
+	from axc_agent_engine.extensions.errors import SchemaError
+	from axc_agent_engine.plugins.por.planning.checkpointing import plan_from_state
 
 	step = {"step_id": 1, "description": "inspect", field: value}
 	with pytest.raises(SchemaError):

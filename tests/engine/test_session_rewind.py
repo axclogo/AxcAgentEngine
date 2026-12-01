@@ -11,23 +11,21 @@ from typing import ClassVar
 import pytest
 import yaml
 
-from axc_agent_engine import (
-	AgentModels,
-	Checkpoint,
-	InMemoryCheckpointStore,
-	PluginRegistry,
-	fork_failure_of,
-)
-from axc_agent_engine.core.context import ExecutionServices
-from axc_agent_engine.core.schema import LLMMessage, LLMResponse, LLMStreamChunk, LLMUsage, ToolDefinition
-from axc_agent_engine.engine import EngineServices, EngineStorage
-from axc_agent_engine.plugins.base import BasePlugin
-from axc_agent_engine.plugins.config_schema import config_schema
-from axc_agent_engine.plugins.strategies.react import ReActPlugin
-from axc_agent_engine.storage.in_memory import InMemoryMessagePersistence
-from axc_agent_engine.tools.name_mapping import ToolNameMappingConfig
-from axc_agent_engine.tools.tool_output import ToolOutput
+from axc_agent_engine.adapters.storage.checkpoints import InMemoryCheckpointStore
+from axc_agent_engine.adapters.storage.in_memory import InMemoryMessagePersistence
+from axc_agent_engine.extensions.base import BasePlugin
+from axc_agent_engine.extensions.checkpoint import Checkpoint, fork_failure_of
+from axc_agent_engine.extensions.config_schema import config_schema
+from axc_agent_engine.extensions.execution import ExecutionServices
+from axc_agent_engine.extensions.host import HostServices, HostStorage
+from axc_agent_engine.extensions.models import AgentModels
+from axc_agent_engine.extensions.schema import LLMMessage, LLMResponse, LLMStreamChunk, LLMUsage, ToolDefinition
+from axc_agent_engine.extensions.tool_names import ToolNameMappingConfig
+from axc_agent_engine.extensions.tool_output import ToolOutput
+from axc_agent_engine.plugins.agent_runtime.registry import PluginRegistry
+from axc_agent_engine.plugins.react.plugin import ReActPlugin
 from tests.host import host_engine
+from tests.manifests import behavior_manifest
 
 
 class ScriptedProvider:
@@ -76,7 +74,7 @@ class BlockingProvider(ScriptedProvider):
 
 
 class EchoPlugin(BasePlugin):
-	name = "echo"
+	manifest = behavior_manifest("echo")
 	config_schema = config_schema("echo", "Echo", "Echo tool for tests.", [])
 
 	def get_tools(self) -> list[ToolDefinition]:
@@ -89,7 +87,7 @@ class EchoPlugin(BasePlugin):
 
 
 class RewindProbe(BasePlugin):
-	name = "rewind_probe"
+	manifest = behavior_manifest("rewind_probe")
 	config_schema = config_schema("rewind_probe", "Rewind probe", "Records rewind calls.", [])
 	calls: ClassVar[list[tuple[str, str, str]]] = []
 
@@ -178,8 +176,8 @@ async def host(
 	path.write_text(yaml.safe_dump({"name": name, "plugins": config}), encoding="utf-8")
 	engine = host_engine(
 		plugin_registry=registry,
-		services=EngineServices(
-			storage=EngineStorage(message_persistence=persistence),
+		services=HostServices(
+			storage=HostStorage(message_persistence=persistence),
 			execution=ExecutionServices(checkpoint_store=store or InMemoryCheckpointStore()),
 		),
 	)

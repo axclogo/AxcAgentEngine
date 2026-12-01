@@ -4,11 +4,11 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from axc_agent_engine.core.context import ExecutionConfig, ExecutionContext, ExecutionState
-from axc_agent_engine.core.errors import ProviderContractError, ProviderError, RetryableProviderError
-from axc_agent_engine.core.llm_caller import LLMCaller
-from axc_agent_engine.core.plugin_manager import PluginManager
-from axc_agent_engine.core.schema import LLMMessage, LLMResponse, LLMStreamChunk, LLMUsage
+from axc_agent_engine.extensions.errors import ProviderContractError, ProviderError, RetryableProviderError
+from axc_agent_engine.extensions.execution import ExecutionConfig, ExecutionContext, ExecutionState
+from axc_agent_engine.extensions.schema import LLMMessage, LLMResponse, LLMStreamChunk, LLMUsage
+from axc_agent_engine.plugins.agent_runtime.plugin_manager import PluginManager
+from axc_agent_engine.plugins.model_runtime.caller import LLMCaller
 
 
 def _make_ctx(stream=True):

@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "id": "builtin_tools",
+  "name": "内置工具",
+  "description": "Expose selected file, command, HTTP and artifact tools with capability checks.",
+  "version": "3.0.0",
+  "entrypoints": {
+    "behavior": {
+      "id": "builtin_tools",
+      "dependencies": [],
+      "provides": [],
+      "requires": [
+        "risk.classify_shell"
+      ]
+    }
+  }
+}

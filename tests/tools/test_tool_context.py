@@ -1,8 +1,8 @@
 """Tests for #1 ToolContext standardization."""
 
-from axc_agent_engine import InteractionChannel
-from axc_agent_engine.core.context import ExecutionConfig, ExecutionContext, ExecutionState
-from axc_agent_engine.tools.context import ToolContext
+from axc_agent_engine.extensions.execution import ExecutionConfig, ExecutionContext, ExecutionState
+from axc_agent_engine.extensions.interaction import InteractionChannel
+from axc_agent_engine.extensions.tool_context import ToolContext
 
 
 class TestToolContext:
@@ -55,7 +55,7 @@ class TestToolContext:
 		d = ctx.to_dict()
 		expected_keys = {
 			"approved_file_changes",
-			"reconciliation_approval",
+			"approval",
 			"workspace",
 			"exec_ctx",
 			"session_id",

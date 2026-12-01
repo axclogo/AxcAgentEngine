@@ -5,9 +5,9 @@ from types import SimpleNamespace
 import pytest
 from pydantic import ValidationError
 
-from axc_agent_engine.tasks.binding import TaskBinding
-from axc_agent_engine.tasks.contracts import ExecutionPolicy, SettlementStatus
-from axc_agent_engine.tasks.errors import TaskError
+from axc_agent_engine.plugins.task_runtime.domain.binding import TaskBinding
+from axc_agent_engine.plugins.task_runtime.errors import TaskError
+from axc_agent_engine.plugins.task_runtime.models import ExecutionPolicy, SettlementStatus
 from tests.tasks.test_authority import parent_and_child
 from tests.tasks.test_runtime import verify_count
 from tests.tasks.test_store_service import candidate
@@ -38,7 +38,7 @@ async def test_cancel_cannot_hide_reconciliation_for_rejected_known_write(servic
 
 
 async def test_revision_cannot_supersede_rejected_write_before_reconciliation(service):
-	from axc_agent_engine.tasks.requirements import RequirementService
+	from axc_agent_engine.plugins.task_runtime.domain.requirements import RequirementService
 
 	await rejected_write(service)
 	requirements = RequirementService(service.store, "project")
@@ -61,10 +61,10 @@ async def test_child_cannot_register_write_after_parent_failure(service):
 
 
 async def test_expired_parent_revokes_model_and_delegation_authority():
-	from axc_agent_engine.storage.memory_tasks import InMemoryTaskStore
-	from axc_agent_engine.tasks.contracts import RequirementRevision
-	from axc_agent_engine.tasks.requirements import RequirementService
-	from axc_agent_engine.tasks.service import TaskService
+	from axc_agent_engine.adapters.storage.memory_tasks import InMemoryTaskStore
+	from axc_agent_engine.plugins.task_runtime.domain.requirements import RequirementService
+	from axc_agent_engine.plugins.task_runtime.domain.service import TaskService
+	from axc_agent_engine.plugins.task_runtime.models import RequirementRevision
 
 	now = [100.0]
 	store = InMemoryTaskStore(clock=lambda: now[0])
@@ -117,12 +117,12 @@ async def test_parent_failure_cancels_descendants_and_requires_child_reconciliat
 
 
 async def test_candidate_cannot_export_an_unrelated_tasks_artifact(service):
-	from axc_agent_engine.tasks.artifacts import artifact_reference
+	from axc_agent_engine.plugins.task_runtime.domain.artifacts import artifact_reference
 	from tests.tasks.test_protocol_guards import preparation
 
 	lease, manifest = await preparation(service)
 	await service.attach_context(lease, manifest)
-	from axc_agent_engine.tasks.contracts import TaskResult
+	from axc_agent_engine.plugins.task_runtime.models import TaskResult
 
 	ref = artifact_reference(lease.model_copy(update={"task_id": "unrelated"}), b"private data", "text/plain")
 	result = TaskResult(
@@ -139,9 +139,9 @@ async def test_candidate_cannot_export_an_unrelated_tasks_artifact(service):
 
 
 async def test_requirement_change_invalidates_transitive_consumers_of_accepted_results(service):
-	from axc_agent_engine.tasks.contracts import AcceptanceCheck, RequirementRef, RequirementRevision
-	from axc_agent_engine.tasks.requirements import RequirementService
-	from axc_agent_engine.tasks.runtime import TaskRuntime
+	from axc_agent_engine.plugins.task_runtime.domain.requirements import RequirementService
+	from axc_agent_engine.plugins.task_runtime.domain.runtime import TaskRuntime
+	from axc_agent_engine.plugins.task_runtime.models import AcceptanceCheck, RequirementRef, RequirementRevision
 	from tests.task_fixtures import contract
 	from tests.tasks.test_runtime import resources
 	from tests.tasks.test_runtime_boundaries import executor

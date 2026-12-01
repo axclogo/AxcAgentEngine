@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "tracing",
+  "name": "链路追踪",
+  "description": "Capture, sample, redact and export execution spans through configured sinks.",
+  "version": "3.0.0",
+  "entrypoints": {
+    "behavior": {
+      "id": "tracing",
+      "dependencies": [],
+      "provides": [],
+      "requires": []
+    }
+  }
+}

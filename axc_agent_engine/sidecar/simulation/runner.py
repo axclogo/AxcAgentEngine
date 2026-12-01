@@ -8,8 +8,8 @@ from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass
 from typing import Any
 
-from axc_agent_engine.core.run_context import call_context_factory, dict_or_empty, sync_run_id
-from axc_agent_engine.runtime.tasks import managed_stream
+from axc_agent_engine.extensions.run_context import call_context_factory, dict_or_empty, sync_run_id
+from axc_agent_engine.plugin_support.streams import managed_stream
 from axc_agent_engine.sidecar.simulation.defaults import (
 	DefaultEnvironment,
 	DefaultEvaluator,

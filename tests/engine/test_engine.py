@@ -2,25 +2,27 @@
 
 import pytest
 
-from axc_agent_engine.agent import Agent
-from axc_agent_engine.core.context import ExecutionServices
-from axc_agent_engine.core.errors import ConfigError, PluginInitError, SchemaError
-from axc_agent_engine.core.run_request import RunContext, RunRequest
-from axc_agent_engine.engine import AgentModels, EngineServices, EngineStorage
-from axc_agent_engine.llm.config import LLMConfig
-from axc_agent_engine.observability.audit import InMemoryAuditSink
-from axc_agent_engine.plugins import PluginContext
-from axc_agent_engine.plugins.base import BasePlugin
-from axc_agent_engine.plugins.builtin.compress.plugin import CompressPlugin
-from axc_agent_engine.plugins.config_schema import PluginConfigField, config_schema
-from axc_agent_engine.plugins.registry import PluginRegistry
-from axc_agent_engine.runtime.checkpoint import InMemoryCheckpointStore
-from axc_agent_engine.runtime.input import InputProviderResult
-from axc_agent_engine.runtime.resources import ResourceRegistry
-from axc_agent_engine.runtime.sandbox_local import LocalSubprocessExecutor
-from axc_agent_engine.storage.in_memory import InMemoryMessagePersistence
-from axc_agent_engine.workflow import WorkflowResumePlan, WorkflowStatus
+from axc_agent_engine.adapters.commands.local import LocalSubprocessExecutor
+from axc_agent_engine.adapters.llm.config import LLMConfig
+from axc_agent_engine.adapters.storage.audit import InMemoryAuditSink
+from axc_agent_engine.adapters.storage.checkpoints import InMemoryCheckpointStore
+from axc_agent_engine.adapters.storage.in_memory import InMemoryMessagePersistence
+from axc_agent_engine.extensions import PluginContext
+from axc_agent_engine.extensions.base import BasePlugin
+from axc_agent_engine.extensions.config_schema import PluginConfigField, config_schema
+from axc_agent_engine.extensions.errors import ConfigError, PluginInitError, SchemaError
+from axc_agent_engine.extensions.execution import ExecutionServices
+from axc_agent_engine.extensions.host import HostServices, HostStorage
+from axc_agent_engine.extensions.input import InputProviderResult
+from axc_agent_engine.extensions.models import AgentModels
+from axc_agent_engine.extensions.resources import ResourceRegistry
+from axc_agent_engine.extensions.run_request import RunContext, RunRequest
+from axc_agent_engine.plugins.agent_runtime.agent import Agent
+from axc_agent_engine.plugins.agent_runtime.registry import PluginRegistry
+from axc_agent_engine.plugins.compress.plugin import CompressPlugin
+from axc_agent_engine.plugins.workflow_runtime.workflow import WorkflowResumePlan, WorkflowStatus
 from tests.host import host_engine
+from tests.manifests import behavior_manifest
 
 
 @pytest.fixture
@@ -54,8 +56,7 @@ def compress_registry():
 
 
 class CapturePlugin(BasePlugin):
-	name = "capture"
-	display_name = "Capture"
+	manifest = behavior_manifest("capture", name="Capture")
 	config_schema = config_schema(
 		"capture",
 		"Capture",
@@ -74,14 +75,14 @@ class CapturePlugin(BasePlugin):
 
 
 class CloseErrorPlugin(BasePlugin):
-	name = "close_error"
+	manifest = behavior_manifest("close_error")
 
 	async def close(self):
 		raise RuntimeError("close down")
 
 
 class CloseTimeoutPlugin(BasePlugin):
-	name = "close_timeout"
+	manifest = behavior_manifest("close_timeout")
 
 	async def close(self):
 		import asyncio
@@ -202,7 +203,7 @@ class TestEngine:
 		command_executor = LocalSubprocessExecutor()
 		engine = host_engine(
 			plugin_registry=compress_registry,
-			services=EngineServices(
+			services=HostServices(
 				execution=ExecutionServices(
 					audit_sink=audit, checkpoint_store=checkpoints, command_executor=command_executor
 				)
@@ -423,7 +424,7 @@ plugins:
 	async def test_engine_cancel_run_emits_cancelled(self, tmp_path):
 		import asyncio
 
-		from axc_agent_engine.core.schema import LLMMessage, LLMResponse
+		from axc_agent_engine.extensions.schema import LLMMessage, LLMResponse
 
 		class SlowLLM:
 			model = "slow"
@@ -495,12 +496,12 @@ plugins:
 
 	@pytest.mark.asyncio
 	async def test_agent_input_provider_metadata_reset_and_error_paths(self, mock_llm, tmp_path):
-		from axc_agent_engine.core.errors import ProviderError
+		from axc_agent_engine.extensions.errors import ProviderError
 
 		path = tmp_path / "agent.yaml"
 		path.write_text("name: input_agent\nsystem_prompt: base\n", encoding="utf-8")
 		agent = (
-			host_engine(services=EngineServices(input_provider=MetadataInputProvider()))
+			host_engine(services=HostServices(input_provider=MetadataInputProvider()))
 			.load_agent_template(str(path))
 			.instantiate(
 				models=AgentModels(default=mock_llm),
@@ -527,7 +528,7 @@ plugins:
 		assert await agent.get_session("s2") is None
 
 		async def error_stream(**kwargs):
-			from axc_agent_engine.core.events import Event
+			from axc_agent_engine.extensions.events import Event
 
 			yield Event.error("llm down")
 
@@ -540,7 +541,7 @@ plugins:
 		path = tmp_path / "agent.yaml"
 		path.write_text("name: base\nsystem_prompt: base\n", encoding="utf-8")
 		persistence = InMemoryMessagePersistence()
-		engine = host_engine(services=EngineServices(storage=EngineStorage(message_persistence=persistence)))
+		engine = host_engine(services=HostServices(storage=HostStorage(message_persistence=persistence)))
 		template = engine.load_agent_template(str(path))
 		alpha_model = type(mock_llm)()
 		beta_model = type(mock_llm)()
@@ -578,7 +579,7 @@ plugins:
 		path = tmp_path / "agent.yaml"
 		path.write_text("name: persistent\nsystem_prompt: base\n", encoding="utf-8")
 		persistence = InMemoryMessagePersistence()
-		first_engine = host_engine(services=EngineServices(storage=EngineStorage(message_persistence=persistence)))
+		first_engine = host_engine(services=HostServices(storage=HostStorage(message_persistence=persistence)))
 		first_agent = first_engine.load_agent_template(str(path)).instantiate(
 			models=AgentModels(default=type(mock_llm)()),
 		)
@@ -586,7 +587,7 @@ plugins:
 		await first_engine.close()
 
 		second_model = type(mock_llm)()
-		second_engine = host_engine(services=EngineServices(storage=EngineStorage(message_persistence=persistence)))
+		second_engine = host_engine(services=HostServices(storage=HostStorage(message_persistence=persistence)))
 		second_agent = second_engine.load_agent_template(str(path)).instantiate(
 			models=AgentModels(default=second_model),
 		)
@@ -603,7 +604,7 @@ plugins:
 		path = tmp_path / "agent.yaml"
 		path.write_text("name: base\nsystem_prompt: base\n", encoding="utf-8")
 		persistence = InMemoryMessagePersistence()
-		engine = host_engine(services=EngineServices(storage=EngineStorage(message_persistence=persistence)))
+		engine = host_engine(services=HostServices(storage=HostStorage(message_persistence=persistence)))
 		template = engine.load_agent_template(str(path))
 		alpha_model = type(mock_llm)()
 		beta_model = type(mock_llm)()
@@ -641,7 +642,7 @@ plugins:
 		path = tmp_path / "agent.yaml"
 		path.write_text("name: base\nsystem_prompt: base\n", encoding="utf-8")
 		persistence = InMemoryMessagePersistence()
-		engine = host_engine(services=EngineServices(storage=EngineStorage(message_persistence=persistence)))
+		engine = host_engine(services=HostServices(storage=HostStorage(message_persistence=persistence)))
 		template = engine.load_agent_template(str(path))
 		alpha = template.instantiate(models=AgentModels(default=type(mock_llm)()), overrides={"name": "alpha"})
 		beta = template.instantiate(models=AgentModels(default=type(mock_llm)()), overrides={"name": "beta"})
@@ -661,7 +662,7 @@ plugins:
 	async def test_agent_resume_missing_error_and_close_failures(self, mock_llm, tmp_path, monkeypatch):
 		import asyncio
 
-		from axc_agent_engine.core.errors import ProviderError
+		from axc_agent_engine.extensions.errors import ProviderError
 
 		path = tmp_path / "agent.yaml"
 		path.write_text("name: resume_agent\nsystem_prompt: base\n", encoding="utf-8")
@@ -684,7 +685,15 @@ plugins:
 				return await immediate_wait_for(awaitable, timeout)
 			return await real_wait_for(awaitable, timeout)
 
-		monkeypatch.setattr("axc_agent_engine.plugins.loader.asyncio.wait_for", selective_wait_for)
-		agent._plugin_manager.plugins[:] = [CloseErrorPlugin(), CloseTimeoutPlugin()]
-		with pytest.raises(ExceptionGroup, match="Agent cleanup"):
-			await agent.close()
+		monkeypatch.setattr("axc_agent_engine.plugins.agent_runtime.loader.asyncio.wait_for", selective_wait_for)
+		plugin = agent._plugin_manager.plugins[0]
+		for failing in (CloseErrorPlugin(), CloseTimeoutPlugin()):
+			plugin.close = failing.close
+			with pytest.raises(ExceptionGroup, match="Scope cleanup"):
+				await agent.close()
+
+		async def restored_close():
+			pass
+
+		plugin.close = restored_close
+		await agent.close()

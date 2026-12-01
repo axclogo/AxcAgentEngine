@@ -3,13 +3,13 @@ import asyncio
 import httpx
 import pytest
 
-from axc_agent_engine.core.context import ExecutionConfig, ExecutionContext
-from axc_agent_engine.core.errors import ProviderContractError, ProviderError, RetryableProviderError
-from axc_agent_engine.core.events import EventType
-from axc_agent_engine.core.llm_caller import LLMCaller, StreamEventEmitter, StreamUsageReporter
-from axc_agent_engine.core.plugin_manager import PluginManager
-from axc_agent_engine.core.schema import LLMMessage, LLMResponse, LLMStreamChunk, LLMUsage
-from axc_agent_engine.core.stream_sink import QueueStreamSink
+from axc_agent_engine.extensions.errors import ProviderContractError, ProviderError, RetryableProviderError
+from axc_agent_engine.extensions.events import EventType
+from axc_agent_engine.extensions.execution import ExecutionConfig, ExecutionContext
+from axc_agent_engine.extensions.schema import LLMMessage, LLMResponse, LLMStreamChunk, LLMUsage
+from axc_agent_engine.extensions.stream_sink import QueueStreamSink
+from axc_agent_engine.plugins.agent_runtime.plugin_manager import PluginManager
+from axc_agent_engine.plugins.model_runtime.caller import LLMCaller, StreamEventEmitter, StreamUsageReporter
 
 
 class _Provider:
@@ -80,8 +80,8 @@ async def test_retry_sleep_and_final_no_fallback_error(monkeypatch):
 	async def fake_sleep(delay):
 		sleep_calls.append(delay)
 
-	monkeypatch.setattr("axc_agent_engine.core.llm_caller.asyncio.sleep", fake_sleep)
-	monkeypatch.setattr("axc_agent_engine.core.llm_caller.random.uniform", lambda a, b: 0)
+	monkeypatch.setattr("axc_agent_engine.plugins.model_runtime.caller.asyncio.sleep", fake_sleep)
+	monkeypatch.setattr("axc_agent_engine.plugins.model_runtime.caller.random.uniform", lambda a, b: 0)
 	primary = _Provider(chat_error=RetryableProviderError("temporary"))
 	caller = LLMCaller(primary, None, PluginManager([]))
 
@@ -94,8 +94,16 @@ async def test_retry_sleep_and_final_no_fallback_error(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_stream_partial_output_blocks_fallback_and_wraps_error():
-	primary = _Provider(chunks=[LLMStreamChunk(content_delta="partial")], stream_error=httpx.NetworkError("net"))
+@pytest.mark.parametrize(
+	"chunk",
+	[
+		LLMStreamChunk(content_delta="partial"),
+		LLMStreamChunk(thinking_delta="thinking"),
+		LLMStreamChunk(tool_call_delta={"index": 0, "id": "write", "function": {"name": "write", "arguments": "{}"}}),
+	],
+)
+async def test_stream_partial_output_blocks_fallback_and_wraps_error(chunk):
+	primary = _Provider(chunks=[chunk], stream_error=httpx.NetworkError("net"))
 	fallback = _Provider(chunks=[LLMStreamChunk(content_delta="fallback")])
 	caller = LLMCaller(primary, fallback, PluginManager([]))
 	ctx = ExecutionContext(config=ExecutionConfig(stream=True))
@@ -103,6 +111,7 @@ async def test_stream_partial_output_blocks_fallback_and_wraps_error():
 	with pytest.raises(ProviderError, match="partial output"):
 		await caller.call(ctx, [{"role": "user", "content": "hi"}], None)
 	assert fallback.stream_calls == []
+	assert len(primary.stream_calls) == 1
 
 
 @pytest.mark.asyncio

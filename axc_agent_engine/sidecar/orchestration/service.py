@@ -4,8 +4,8 @@ from typing import Self
 
 from pydantic import Field, model_validator
 
-from axc_agent_engine.tasks.contracts import Identifier, ProtocolRecord, TaskRecord, TaskSubmission
-from axc_agent_engine.tasks.runtime import TaskRuntime
+from axc_agent_engine.plugins.task_runtime.contracts import TaskRuntimePort
+from axc_agent_engine.plugins.task_runtime.models import Identifier, ProtocolRecord, TaskRecord, TaskSubmission
 
 
 class OrchestrationPlan(ProtocolRecord):
@@ -27,7 +27,7 @@ class OrchestrationPlan(ProtocolRecord):
 
 
 class OrchestrationService:
-	def __init__(self, runtime: TaskRuntime) -> None:
+	def __init__(self, runtime: TaskRuntimePort) -> None:
 		self.runtime = runtime
 
 	async def submit(self, plan: OrchestrationPlan) -> list[TaskRecord]:

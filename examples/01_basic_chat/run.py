@@ -3,10 +3,12 @@
 import asyncio
 import os
 
-from axc_agent_engine import AgentModels, Engine, LLMConfig
-from axc_agent_engine.llm.client import OpenAIClient
-from axc_agent_engine.plugins.builtin import BuiltinToolsPlugin, PORPlugin
-from axc_agent_engine.plugins.registry import PluginRegistry
+from axc_agent_engine.adapters.llm.client import OpenAIClient
+from axc_agent_engine.adapters.llm.config import LLMConfig
+from axc_agent_engine.bundles.builtin import BuiltinToolsPlugin, PORPlugin
+from axc_agent_engine.bundles.default import create_agent_host
+from axc_agent_engine.extensions.models import AgentModels
+from axc_agent_engine.plugins.agent_runtime.registry import PluginRegistry
 
 
 def _agent_models() -> AgentModels:
@@ -24,7 +26,7 @@ def _agent_models() -> AgentModels:
 async def main():
 	registry = PluginRegistry()
 	registry.register_many([PORPlugin, BuiltinToolsPlugin])
-	engine = Engine(plugin_registry=registry)
+	engine = create_agent_host(plugin_registry=registry)
 	agent = engine.load_agent_template(os.path.join(os.path.dirname(__file__), "agent.yaml")).instantiate(
 		models=_agent_models()
 	)

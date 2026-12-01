@@ -6,20 +6,21 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from axc_agent_engine.core.context import ExecutionConfig, ExecutionContext, ExecutionState
-from axc_agent_engine.core.errors import ProviderError
-from axc_agent_engine.core.events import Event, EventType
-from axc_agent_engine.core.llm_caller import LLMCaller
-from axc_agent_engine.core.plugin_manager import PluginManager
-from axc_agent_engine.core.schema import ToolDefinition
-from axc_agent_engine.plugins.base import BasePlugin
-from axc_agent_engine.tools.registry import ToolRegistry
-from axc_agent_engine.tools.tool_output import ToolOutput
+from axc_agent_engine.extensions.base import BasePlugin
+from axc_agent_engine.extensions.errors import ProviderError
+from axc_agent_engine.extensions.events import Event, EventType
+from axc_agent_engine.extensions.execution import ExecutionConfig, ExecutionContext, ExecutionState
+from axc_agent_engine.extensions.schema import ToolDefinition
+from axc_agent_engine.extensions.tool_output import ToolOutput
+from axc_agent_engine.plugins.agent_runtime.plugin_manager import PluginManager
+from axc_agent_engine.plugins.model_runtime.caller import LLMCaller
+from axc_agent_engine.plugins.tool_runtime.tools.registry import ToolRegistry
 from tests.host import host_executor
+from tests.manifests import behavior_manifest
 
 
 class EventSinkToolPlugin(BasePlugin):
-	name = "event_sink_tool"
+	manifest = behavior_manifest("event_sink_tool")
 
 	def __init__(self, events: list) -> None:
 		self.events = events
@@ -49,7 +50,7 @@ async def _run_executor(executor, message: str) -> str:
 
 def _mock_llm_provider(responses):
 	"""Create a mock LLM provider that returns predefined LLMResponse."""
-	from axc_agent_engine.core.schema import LLMMessage, LLMResponse, LLMUsage
+	from axc_agent_engine.extensions.schema import LLMMessage, LLMResponse, LLMUsage
 
 	provider = MagicMock()
 	call_count = [0]
@@ -286,7 +287,7 @@ class TestPluginHooksInFlow:
 		"""Plugin can stop execution via should_stop."""
 
 		class StopPlugin(BasePlugin):
-			name = "stopper"
+			manifest = behavior_manifest("stopper")
 
 			def should_stop(self, exec_ctx):
 				return True, "Stopped by plugin"
@@ -308,7 +309,7 @@ class TestPluginHooksInFlow:
 		"""Plugin inject_context adds to system prompt."""
 
 		class ContextPlugin(BasePlugin):
-			name = "ctx_injector"
+			manifest = behavior_manifest("ctx_injector")
 
 			def inject_context(self, exec_ctx, topic=""):
 				return "Extra context here"
@@ -365,7 +366,7 @@ class TestPluginHooksInFlow:
 		"""Executor stops on total timeout."""
 
 		async def slow_chat(messages, tools=None, **kwargs):
-			from axc_agent_engine.core.schema import LLMMessage, LLMResponse, LLMUsage
+			from axc_agent_engine.extensions.schema import LLMMessage, LLMResponse, LLMUsage
 
 			await asyncio.sleep(0.1)
 			return LLMResponse(

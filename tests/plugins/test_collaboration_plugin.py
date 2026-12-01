@@ -5,14 +5,14 @@ from types import SimpleNamespace
 import pytest
 from pydantic import ValidationError
 
-from axc_agent_engine.plugins.builtin.collaboration.plugin import CollaborationPlugin
-from axc_agent_engine.plugins.context import PluginContext
-from axc_agent_engine.runtime.execution_slots import task_execution_scope
-from axc_agent_engine.tasks.contracts import Constraint, TaskStatus
-from axc_agent_engine.tasks.errors import TaskError
-from axc_agent_engine.tasks.execution import AgentTaskExecutor
-from axc_agent_engine.tasks.runtime import TaskRuntime
-from tests.task_fixtures import contract, submitted_event
+from axc_agent_engine.extensions.context import PluginContext
+from axc_agent_engine.plugins.collaboration.plugin import CollaborationPlugin
+from axc_agent_engine.plugins.task_runtime.domain.execution import AgentTaskExecutor
+from axc_agent_engine.plugins.task_runtime.domain.execution_scope import task_execution_scope
+from axc_agent_engine.plugins.task_runtime.domain.runtime import TaskRuntime
+from axc_agent_engine.plugins.task_runtime.errors import TaskError
+from axc_agent_engine.plugins.task_runtime.models import Constraint, TaskStatus
+from tests.task_fixtures import contract, submitted_event, task_scope
 from tests.tasks.test_runtime import resources, response
 
 
@@ -36,7 +36,7 @@ async def plugin_runtime(service, config=None, root=None):
 	agent = SimpleNamespace(name="worker", description="测试智能体", stream=stream)
 	runtime = TaskRuntime(resources(service.store), AgentTaskExecutor(lambda name: agent if name == "worker" else None))
 	plugin = CollaborationPlugin()
-	plugin.initialize(config or {}, PluginContext(task_runtime=runtime, agent_lister=lambda: [agent]))
+	plugin.initialize(config or {}, PluginContext(capabilities=task_scope(runtime), agent_lister=lambda: [agent]))
 	await runtime.submit(root or contract(), "root")
 	await runtime.service.claim("task", "host", 1)
 	return plugin, runtime

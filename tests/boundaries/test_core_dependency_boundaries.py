@@ -39,7 +39,12 @@ def test_large_agent_frameworks_are_not_dependencies():
 
 def test_pydantic_graph_is_only_planning_runtime_dependency():
 	offenders = _source_contains(
-		[ROOT / "axc_agent_engine/core", ROOT / "axc_agent_engine/tools", ROOT / "axc_agent_engine/llm"],
+		[
+			ROOT / "axc_agent_engine/kernel",
+			ROOT / "axc_agent_engine/extensions",
+			ROOT / "axc_agent_engine/plugins/tool_runtime",
+			ROOT / "axc_agent_engine/plugins/model_runtime",
+		],
 		("pydantic_graph", "pydantic-graph"),
 	)
 	assert offenders == []
@@ -47,14 +52,18 @@ def test_pydantic_graph_is_only_planning_runtime_dependency():
 
 def test_burr_is_only_workflow_adapter_dependency():
 	offenders = _source_contains(
-		[ROOT / "axc_agent_engine/core", ROOT / "axc_agent_engine/tools", ROOT / "axc_agent_engine/planning"],
+		[
+			ROOT / "axc_agent_engine/kernel",
+			ROOT / "axc_agent_engine/plugins/tool_runtime",
+			ROOT / "axc_agent_engine/plugins/por",
+		],
 		("burr",),
 	)
 	assert offenders == []
 
 
 def test_react_kernel_does_not_depend_on_planning_or_workflow():
-	path = ROOT / "axc_agent_engine/plugins/strategies/react_kernel.py"
+	path = ROOT / "axc_agent_engine/plugins/react/kernel.py"
 	text = path.read_text(encoding="utf-8")
-	assert "axc_agent_engine.planning" not in text
-	assert "axc_agent_engine.workflow" not in text
+	assert "axc_agent_engine.plugins.por.planning" not in text
+	assert "axc_agent_engine.plugins.workflow_runtime.workflow" not in text

@@ -1,6 +1,6 @@
 """Text scripts used by test hosts implement the typed model protocol. 测试宿主将文本脚本装配为类型化模型。"""
 
-from axc_agent_engine.core.schema import LLMMessage, LLMResponse
+from axc_agent_engine.extensions.schema import LLMMessage, LLMResponse
 
 
 class TextProvider:

@@ -2,20 +2,21 @@
 
 import pytest
 
-from axc_agent_engine import (
+from axc_agent_engine.extensions.agent import AgentDefinition, AgentResources
+from axc_agent_engine.extensions.base import BasePlugin
+from axc_agent_engine.extensions.input import InputProviderResult
+from axc_agent_engine.extensions.models import AgentModels
+from axc_agent_engine.extensions.resources import (
 	DuplicateResourceError,
-	InputProviderResult,
-	PassthroughInputProvider,
 	ResourceNotFoundError,
 	ResourceRegistry,
 	ResourceTypeError,
 )
-from axc_agent_engine.agent import AgentDefinition, AgentResources
-from axc_agent_engine.core.input_messages import extract_last_user_message
-from axc_agent_engine.core.schema import LLMMessage, LLMResponse, RuntimeConfig
-from axc_agent_engine.llm.models import AgentModels
-from axc_agent_engine.plugins.base import BasePlugin
+from axc_agent_engine.extensions.schema import LLMMessage, LLMResponse, RuntimeConfig
+from axc_agent_engine.plugin_support.messages import extract_last_user_message
+from axc_agent_engine.plugins.agent_runtime.input import PassthroughInputProvider
 from tests.host import host_agent
+from tests.manifests import behavior_manifest
 
 
 class CaptureLLM:
@@ -178,12 +179,12 @@ class TestInputProvider:
 
 	@pytest.mark.asyncio
 	async def test_agent_maps_interaction_channel_and_stream_idle_timeout_from_run_options(self):
-		from axc_agent_engine import InteractionChannel
+		from axc_agent_engine.extensions.interaction import InteractionChannel
 
 		captured_ctx = []
 
 		class CapturePlugin(BasePlugin):
-			name = "capture"
+			manifest = behavior_manifest("capture")
 
 			async def on_execution_start(self, exec_ctx):
 				captured_ctx.append(exec_ctx)

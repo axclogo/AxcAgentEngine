@@ -1,4 +1,5 @@
-from axc_agent_engine.core.events import Event
+from axc_agent_engine.extensions.errors import ExecutionError
+from axc_agent_engine.extensions.events import Event
 from axc_agent_engine.sidecar.eval import (
 	AnnotationMatcher,
 	AnnotationReply,
@@ -20,7 +21,7 @@ class FakeAgent:
 
 	async def stream(self, message, **kwargs):
 		self.calls.append({"message": message, **kwargs})
-		from axc_agent_engine.core.events import Event
+		from axc_agent_engine.extensions.events import Event
 
 		yield Event.done(f"answer:{message}")
 
@@ -298,7 +299,7 @@ async def test_eval_case_executor_records_tools_usage_and_errors():
 
 	class RaisingAgent:
 		async def stream(self, message):
-			raise RuntimeError("boom")
+			raise ExecutionError("boom")
 			yield
 
 	result = await EvalCaseExecutor().run(RaisingAgent(), EvalCase(input="q"), "c2")

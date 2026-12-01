@@ -5,13 +5,15 @@ from dataclasses import replace
 
 import pytest
 
-from axc_agent_engine import InteractionChannel, InteractionRequestClosedError
-from axc_agent_engine.agent import AgentDefinition
-from axc_agent_engine.core.schema import RuntimeConfig
-from axc_agent_engine.llm.models import AgentModels
-from axc_agent_engine.plugins.base import BasePlugin
+from axc_agent_engine.extensions.agent import AgentDefinition
+from axc_agent_engine.extensions.base import BasePlugin
+from axc_agent_engine.extensions.interaction import InteractionChannel, InteractionRequestClosedError
+from axc_agent_engine.extensions.models import AgentModels
+from axc_agent_engine.extensions.schema import RuntimeConfig
+from axc_agent_engine.plugins.task_runtime.contracts import TASKS
 from tests.engine.test_engine_task_lifecycle import SequenceLLMProvider, _response
 from tests.host import host_agent
+from tests.manifests import behavior_manifest
 
 
 @pytest.mark.parametrize("exit_kind", ["finish", "cancel", "error"])
@@ -20,7 +22,7 @@ async def test_agent_closes_outstanding_requests_and_then_channel(exit_kind):
 	entered = asyncio.Event()
 
 	class Requests(BasePlugin):
-		name = "requests"
+		manifest = behavior_manifest("requests")
 
 		async def on_execution_start(self, ctx):
 			channel = ctx.runtime.interaction_channel
@@ -84,7 +86,7 @@ async def test_early_stream_close_terminates_pending_question():
 	pending = []
 
 	class Questions(BasePlugin):
-		name = "questions"
+		manifest = behavior_manifest("questions")
 
 		async def on_execution_start(self, ctx):
 			pending.append(asyncio.create_task(ctx.runtime.interaction_channel.request("question", {}, 10)))
@@ -109,7 +111,7 @@ async def test_early_stream_close_terminates_pending_question():
 
 
 async def test_completed_resume_closes_fresh_channel_without_rerunning_model(tmp_path):
-	from axc_agent_engine import InMemoryCheckpointStore
+	from axc_agent_engine.adapters.storage.checkpoints import InMemoryCheckpointStore
 	from tests.engine.test_live_input import PausedModel, collect, host
 
 	model = PausedModel()
@@ -125,7 +127,7 @@ async def test_completed_resume_closes_fresh_channel_without_rerunning_model(tmp
 
 
 async def test_task_run_identity_includes_root_across_multiple_delegations(service, tmp_path):
-	from axc_agent_engine.tasks import VerifierRegistry
+	from axc_agent_engine.plugins.task_runtime.verification import VerifierRegistry
 	from tests.tasks.test_information_flow import load_model, make_engine, models, verify, work
 	from tests.tasks.test_runtime import resources
 
@@ -143,8 +145,8 @@ async def test_task_run_identity_includes_root_across_multiple_delegations(servi
 	for name, model in models().items():
 		load_model(engine, tmp_path / f"{name}.yaml", name, model)
 	try:
-		await engine.tasks.submit(work("lead"), "root")
-		assert (await engine.tasks.execute("lead")).status == "accepted"
+		await engine.capabilities.require(TASKS).submit(work("lead"), "root")
+		assert (await engine.capabilities.require(TASKS).execute("lead")).status == "accepted"
 		assert {item.task_id for item in identities} == {"lead", "planner", "coder", "auditor"}
 		assert all(item.root_task_id == "lead" for item in identities)
 		for channel in channels:

@@ -3,14 +3,15 @@
 import json
 from typing import ClassVar
 
-from axc_agent_engine.core.events import EventType
-from axc_agent_engine.core.schema import LLMStreamChunk, LLMUsage, ToolDefinition
-from axc_agent_engine.engine import AgentModels
-from axc_agent_engine.plugins.base import BasePlugin
-from axc_agent_engine.plugins.config_schema import config_schema
-from axc_agent_engine.plugins.registry import PluginRegistry
-from axc_agent_engine.tools.tool_output import ToolOutput
+from axc_agent_engine.extensions.base import BasePlugin
+from axc_agent_engine.extensions.config_schema import config_schema
+from axc_agent_engine.extensions.events import EventType
+from axc_agent_engine.extensions.models import AgentModels
+from axc_agent_engine.extensions.schema import LLMStreamChunk, LLMUsage, ToolDefinition
+from axc_agent_engine.extensions.tool_output import ToolOutput
+from axc_agent_engine.plugins.agent_runtime.registry import PluginRegistry
 from tests.host import host_engine
+from tests.manifests import behavior_manifest
 
 PLAN_CONTENT = json.dumps(
 	{
@@ -59,7 +60,7 @@ class RoutingProvider:
 
 
 class RoutingToolPlugin(BasePlugin):
-	name = "routing_tool"
+	manifest = behavior_manifest("routing_tool")
 	config_schema = config_schema("routing_tool", "Routing Tool", "Routing precedence test tool.", [])
 	invocations: ClassVar[list[dict]] = []
 
@@ -85,8 +86,8 @@ class RoutingToolPlugin(BasePlugin):
 def _agent(tmp_path, provider, routing_mode: str, with_tool: bool = False):
 	import yaml
 
-	from axc_agent_engine.plugins.strategies.por import PORPlugin
-	from axc_agent_engine.plugins.strategies.react import ReActPlugin
+	from axc_agent_engine.plugins.por.plugin import PORPlugin
+	from axc_agent_engine.plugins.react.plugin import ReActPlugin
 
 	strategy = ReActPlugin if routing_mode == "react_only" else PORPlugin
 	registry = PluginRegistry()

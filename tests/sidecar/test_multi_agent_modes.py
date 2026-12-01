@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from axc_agent_engine.core.schema import LLMMessage, LLMResponse
+from axc_agent_engine.extensions.schema import LLMMessage, LLMResponse
 from axc_agent_engine.sidecar.multi_agent.modes import (
 	MODE_PROFILES,
 	ModeRuntime,

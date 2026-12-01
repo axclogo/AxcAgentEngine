@@ -1,12 +1,14 @@
 import pytest
 
-from axc_agent_engine.plugins import PluginContext
-from axc_agent_engine.plugins.builtin.knowledge.plugin import (
+pytestmark = pytest.mark.usefixtures("auxiliary_services")
+
+from axc_agent_engine.extensions import PluginContext
+from axc_agent_engine.plugins.knowledge.plugin import (
 	KnowledgePlugin,
 	_merge_filters,
 	_tool_filters,
 )
-from axc_agent_engine.plugins.builtin.knowledge.support import (
+from axc_agent_engine.plugins.knowledge.support import (
 	CascadeReranker,
 	HashEmbeddingClient,
 	HybridRetriever,
@@ -21,12 +23,12 @@ from axc_agent_engine.plugins.builtin.knowledge.support import (
 	ScoreReranker,
 	SemanticChunker,
 )
-from axc_agent_engine.plugins.builtin.knowledge.support.ingestion import (
+from axc_agent_engine.plugins.knowledge.support.ingestion import (
 	PdfDocumentParser,
 	SourceDocument,
 	TextDocumentParser,
 )
-from axc_agent_engine.plugins.builtin.knowledge.support.retrieval import (
+from axc_agent_engine.plugins.knowledge.support.retrieval import (
 	BM25Index,
 	NoopQueryRewriter,
 	_cosine,
@@ -365,8 +367,8 @@ def test_text_and_pdf_parsers(tmp_path, monkeypatch):
 
 
 def test_shared_bm25_ranking_filters_before_limit_and_rebuilds_cleanly():
-	from axc_agent_engine.plugins.builtin.memory.support.retrieval import BM25Index as MemoryIndex
-	from axc_agent_engine.plugins.builtin.memory.support.retrieval import MemoryDocument
+	from axc_agent_engine.plugins.memory.support.retrieval import BM25Index as MemoryIndex
+	from axc_agent_engine.plugins.memory.support.retrieval import MemoryDocument
 
 	knowledge = BM25Index(
 		[
@@ -414,7 +416,7 @@ async def test_index_filters_and_host_supplied_embeddings():
 
 
 async def test_retrieval_empty_results_and_reranking_policy():
-	from axc_agent_engine.plugins.builtin.knowledge.support import KnowledgeSearchResponse, RetrievalTrace
+	from axc_agent_engine.plugins.knowledge.support import KnowledgeSearchResponse, RetrievalTrace
 
 	assert KnowledgeSearchResponse([]).to_dict() == {"results": []}
 	trace = RetrievalTrace(query="absent")

@@ -5,17 +5,17 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from axc_agent_engine.core.constants import PLUGIN_CONTEXT_TAG
-from axc_agent_engine.core.context import ExecutionConfig, ExecutionContext
-from axc_agent_engine.core.errors import ProviderError, RetryableProviderError
-from axc_agent_engine.core.events import EventType
-from axc_agent_engine.core.llm_caller import LLMCaller
-from axc_agent_engine.core.message_store import MessageStore
-from axc_agent_engine.core.plugin_manager import PluginManager
-from axc_agent_engine.core.schema import LLMMessage, LLMResponse, LLMUsage
-from axc_agent_engine.core.session import Session
-from axc_agent_engine.core.session_manager import SessionManager
-from axc_agent_engine.plugins import model_info_from_models
+from axc_agent_engine.extensions import model_info_from_models
+from axc_agent_engine.extensions.constants import PLUGIN_CONTEXT_TAG
+from axc_agent_engine.extensions.errors import ProviderError, RetryableProviderError
+from axc_agent_engine.extensions.events import EventType
+from axc_agent_engine.extensions.execution import ExecutionConfig, ExecutionContext
+from axc_agent_engine.extensions.schema import LLMMessage, LLMResponse, LLMUsage
+from axc_agent_engine.extensions.session import Session
+from axc_agent_engine.plugins.agent_runtime.plugin_manager import PluginManager
+from axc_agent_engine.plugins.model_runtime.caller import LLMCaller
+from axc_agent_engine.plugins.session_runtime.manager import SessionManager
+from axc_agent_engine.plugins.session_runtime.messages import MessageStore
 from tests.host import host_executor
 
 
@@ -81,8 +81,8 @@ class TestMessageStore:
 
 	def test_append_tool_results(self):
 		ms = MessageStore()
-		from axc_agent_engine.tools.executor import ToolResult
-		from axc_agent_engine.tools.tool_output import ToolOutput
+		from axc_agent_engine.extensions.tool_output import ToolOutput
+		from axc_agent_engine.extensions.tool_result import ToolResult
 
 		results = [
 			ToolResult(tool_call_id="1", tool_name="echo", arguments={}, output=ToolOutput.text("ok"), success=True),
@@ -172,7 +172,9 @@ class TestSessionManager:
 	async def test_ttl_positive_evicts_expired_session(self, monkeypatch):
 		sm = SessionManager("agent", ttl=1)
 		times = [100.0, 100.0, 102.0, 102.0]
-		monkeypatch.setattr("axc_agent_engine.core.session_manager.time.time", lambda: times.pop(0) if times else 102.0)
+		monkeypatch.setattr(
+			"axc_agent_engine.plugins.session_runtime.manager.time.time", lambda: times.pop(0) if times else 102.0
+		)
 		await sm.get_or_create("s1")
 		await sm.get_or_create("s2")
 		assert sm.count == 1
@@ -296,7 +298,7 @@ class TestLLMCaller:
 
 	@pytest.mark.asyncio
 	async def test_stream_aggregation(self, mock_llm):
-		from axc_agent_engine.core.schema import LLMStreamChunk, LLMUsage
+		from axc_agent_engine.extensions.schema import LLMStreamChunk, LLMUsage
 
 		chunks = [
 			LLMStreamChunk(content_delta="hel"),
@@ -320,7 +322,7 @@ class TestLLMCaller:
 
 	@pytest.mark.asyncio
 	async def test_stream_thinking(self, mock_llm):
-		from axc_agent_engine.core.schema import LLMStreamChunk
+		from axc_agent_engine.extensions.schema import LLMStreamChunk
 
 		chunks = [
 			LLMStreamChunk(thinking_delta="let me think"),
@@ -341,7 +343,7 @@ class TestLLMCaller:
 
 	@pytest.mark.asyncio
 	async def test_stream_tool_calls(self, mock_llm):
-		from axc_agent_engine.core.schema import LLMStreamChunk
+		from axc_agent_engine.extensions.schema import LLMStreamChunk
 
 		chunks = [
 			LLMStreamChunk(tool_call_delta={"index": 0, "id": "tc1", "function": {"name": "echo", "arguments": ""}}),
@@ -368,7 +370,7 @@ class TestLLMCaller:
 
 async def _run_executor(executor, message: str) -> str:
 	"""Helper: collect DONE event from executor stream."""
-	from axc_agent_engine.core.errors import ProviderError
+	from axc_agent_engine.extensions.errors import ProviderError
 
 	result = ""
 	async for event in executor.run_stream(message):

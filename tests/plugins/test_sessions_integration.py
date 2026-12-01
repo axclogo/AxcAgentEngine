@@ -8,12 +8,14 @@ from pathlib import Path
 import pytest
 import yaml
 
-from axc_agent_engine import AgentModels, EventType, PluginRegistry
-from axc_agent_engine.core.errors import ConfigValueError
-from axc_agent_engine.core.schema import LLMMessage, LLMResponse, LLMStreamChunk, LLMUsage
-from axc_agent_engine.plugins.builtin.sessions import SessionsPlugin
-from axc_agent_engine.plugins.strategies.react import ReActPlugin
-from axc_agent_engine.tools.name_mapping import ToolNameMappingConfig
+from axc_agent_engine.extensions.errors import ConfigValueError
+from axc_agent_engine.extensions.events import EventType
+from axc_agent_engine.extensions.models import AgentModels
+from axc_agent_engine.extensions.schema import LLMMessage, LLMResponse, LLMStreamChunk, LLMUsage
+from axc_agent_engine.extensions.tool_names import ToolNameMappingConfig
+from axc_agent_engine.plugins.agent_runtime.registry import PluginRegistry
+from axc_agent_engine.plugins.react.plugin import ReActPlugin
+from axc_agent_engine.plugins.sessions import SessionsPlugin
 from tests.host import host_engine
 from tests.plugins.sessions_fake import FakeSessionService
 

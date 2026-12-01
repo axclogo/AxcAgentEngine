@@ -7,22 +7,26 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from axc_agent_engine.core.context import ExecutionServices
-from axc_agent_engine.core.schema import LLMMessage, LLMResponse, LLMStreamChunk, LLMUsage, ToolDefinition
-from axc_agent_engine.engine import AgentModels, EngineServices
-from axc_agent_engine.plugins.base import BasePlugin
-from axc_agent_engine.plugins.builtin.collaboration.plugin import CollaborationPlugin
-from axc_agent_engine.plugins.config_schema import config_schema
-from axc_agent_engine.plugins.registry import PluginRegistry
-from axc_agent_engine.storage.in_memory import InMemoryMessageBus
-from axc_agent_engine.tools.name_mapping import ToolNameMappingConfig
-from axc_agent_engine.tools.tool_output import ToolOutput
+from axc_agent_engine.adapters.storage.in_memory import InMemoryMessageBus
+from axc_agent_engine.extensions.base import BasePlugin
+from axc_agent_engine.extensions.config_schema import config_schema
+from axc_agent_engine.extensions.execution import ExecutionServices
+from axc_agent_engine.extensions.host import HostServices
+from axc_agent_engine.extensions.models import AgentModels
+from axc_agent_engine.extensions.schema import LLMMessage, LLMResponse, LLMStreamChunk, LLMUsage, ToolDefinition
+from axc_agent_engine.extensions.tool_names import ToolNameMappingConfig
+from axc_agent_engine.extensions.tool_output import ToolOutput
+from axc_agent_engine.plugins.agent_runtime.registry import PluginRegistry
+from axc_agent_engine.plugins.collaboration.plugin import CollaborationPlugin
+from axc_agent_engine.plugins.task_runtime.contracts import TASKS
+from axc_agent_engine.plugins.task_runtime.plugin import task_runtime_plugin
 from tests.host import host_engine
+from tests.manifests import behavior_manifest
 from tests.task_fixtures import candidate_response
 
 
 def _make_mock_llm():
-	from axc_agent_engine.core.schema import LLMMessage, LLMResponse, LLMUsage
+	from axc_agent_engine.extensions.schema import LLMMessage, LLMResponse, LLMUsage
 
 	class MockLLMProvider:
 		model = "test"
@@ -96,7 +100,7 @@ def _response(content: str = "", tool_calls: list[dict] | None = None) -> LLMRes
 
 
 class ChildToolPlugin(BasePlugin):
-	name = "child_tools"
+	manifest = behavior_manifest("child_tools")
 	config_schema = config_schema("child_tools", "Child Tools", "Test child tools.", [])
 
 	def get_tools(self):
@@ -112,9 +116,9 @@ async def test_real_engine_nested_tools_work_with_one_execution_slot(tmp_path):
 	import json
 	from dataclasses import replace
 
-	from axc_agent_engine.runtime.concurrency import ConcurrencyConfig
-	from axc_agent_engine.storage.memory_tasks import InMemoryTaskStore
-	from axc_agent_engine.tasks.contracts import RequirementRevision, TaskStatus
+	from axc_agent_engine.adapters.storage.memory_tasks import InMemoryTaskStore
+	from axc_agent_engine.extensions.host import ConcurrencyConfig
+	from axc_agent_engine.plugins.task_runtime.models import RequirementRevision, TaskStatus
 	from tests.plugins.test_collaboration_plugin import proposal
 	from tests.task_fixtures import contract
 	from tests.tasks.test_runtime import resources, response
@@ -122,7 +126,7 @@ async def test_real_engine_nested_tools_work_with_one_execution_slot(tmp_path):
 	registry = PluginRegistry()
 	registry.register(CollaborationPlugin)
 	engine = host_engine(
-		task_resources=replace(resources(InMemoryTaskStore()), max_concurrent=1),
+		runtime_plugins=(task_runtime_plugin(replace(resources(InMemoryTaskStore()), max_concurrent=1)),),
 		plugin_registry=registry,
 		concurrency=ConcurrencyConfig(max_engine_concurrent_runs=1),
 	)
@@ -154,7 +158,7 @@ plugins:
 	engine.load_agent_template(_write_agent_yaml(str(tmp_path), "worker")).instantiate(
 		models=AgentModels(default=child_model)
 	)
-	await engine.requirements.create(
+	await engine.capabilities.require(TASKS).requirements.create(
 		RequirementRevision(
 			scope_id="project",
 			requirement_id="R1",
@@ -162,10 +166,10 @@ plugins:
 			source_text="计数必须为正整数。",
 		)
 	)
-	await engine.tasks.submit(contract().model_copy(update={"agent_name": "parent"}), "root")
-	result = await asyncio.wait_for(engine.tasks.execute("task"), timeout=5)
+	await engine.capabilities.require(TASKS).submit(contract().model_copy(update={"agent_name": "parent"}), "root")
+	result = await asyncio.wait_for(engine.capabilities.require(TASKS).execute("task"), timeout=5)
 	assert result.status == TaskStatus.ACCEPTED
-	child = await engine.tasks.get("child")
+	child = await engine.capabilities.require(TASKS).get("child")
 	assert child.status == TaskStatus.ACCEPTED
 	assert child.attempts[-1].manifest.requirements == result.attempts[-1].manifest.requirements
 	assert child.attempts[-1].run_id != result.attempts[-1].run_id
@@ -183,30 +187,32 @@ async def test_engine_without_task_resources_fails_when_loading_collaboration(tm
 	engine = host_engine(plugin_registry=registry)
 	path = tmp_path / "caller.yaml"
 	path.write_text("name: caller\nplugins:\n  collaboration:\n    enabled: true\n")
-	with pytest.raises(Exception, match="TaskResources"):
+	with pytest.raises(ValueError, match="collaboration"):
 		engine.load_agent_template(str(path)).instantiate(models=AgentModels(default=_make_mock_llm()))
 	await engine.close()
 
 
 def test_engine_has_no_implicit_bus_consumer():
-	engine = host_engine(services=EngineServices(execution=ExecutionServices(message_bus=InMemoryMessageBus())))
+	engine = host_engine(services=HostServices(execution=ExecutionServices(message_bus=InMemoryMessageBus())))
 	assert not hasattr(engine, "_dispatcher")
 
 
 async def test_task_por_plan_uses_contracts_and_independent_child_verification(tmp_path):
 	import json
 
-	from axc_agent_engine.plugins.registry import PluginRegistry
-	from axc_agent_engine.plugins.strategies.por import PORPlugin
-	from axc_agent_engine.storage.memory_tasks import InMemoryTaskStore
-	from axc_agent_engine.tasks.contracts import RequirementRevision, TaskStatus
+	from axc_agent_engine.adapters.storage.memory_tasks import InMemoryTaskStore
+	from axc_agent_engine.plugins.agent_runtime.registry import PluginRegistry
+	from axc_agent_engine.plugins.por.plugin import PORPlugin
+	from axc_agent_engine.plugins.task_runtime.models import RequirementRevision, TaskStatus
 	from tests.plugins.test_collaboration_plugin import proposal
 	from tests.task_fixtures import contract
 	from tests.tasks.test_runtime import resources, response
 
 	registry = PluginRegistry()
 	registry.register(PORPlugin)
-	engine = host_engine(task_resources=resources(InMemoryTaskStore()), plugin_registry=registry)
+	engine = host_engine(
+		runtime_plugins=(task_runtime_plugin(resources(InMemoryTaskStore())),), plugin_registry=registry
+	)
 	parent_path = tmp_path / "planner.yaml"
 	parent_path.write_text("""name: planner
 runtime:
@@ -220,7 +226,7 @@ plugins:
 	engine.load_agent_template(_write_agent_yaml(str(tmp_path), "worker")).instantiate(
 		models=AgentModels(default=SequenceLLMProvider([candidate_response(response())])),
 	)
-	await engine.requirements.create(
+	await engine.capabilities.require(TASKS).requirements.create(
 		RequirementRevision(
 			scope_id="project",
 			requirement_id="R1",
@@ -228,10 +234,10 @@ plugins:
 			source_text="计数必须为正整数。",
 		)
 	)
-	await engine.tasks.submit(contract().model_copy(update={"agent_name": "planner"}), "root")
-	result = await asyncio.wait_for(engine.tasks.execute("task"), 5)
+	await engine.capabilities.require(TASKS).submit(contract().model_copy(update={"agent_name": "planner"}), "root")
+	result = await asyncio.wait_for(engine.capabilities.require(TASKS).execute("task"), 5)
 	assert result.status == TaskStatus.ACCEPTED
-	assert (await engine.tasks.get("child")).status == TaskStatus.ACCEPTED
+	assert (await engine.capabilities.require(TASKS).get("child")).status == TaskStatus.ACCEPTED
 	assert any("原始需求 ID" in str(message) for message in model.calls[0])
 	assert "worker_id" not in str(model.calls)
 	assert "lease_until" not in str(model.calls)

@@ -2,10 +2,12 @@
 
 from collections.abc import AsyncGenerator
 from contextlib import aclosing
+from pathlib import Path
 
-from axc_agent_engine import Event
-from axc_agent_engine.plugins.config_schema import config_schema
-from axc_agent_engine.plugins.strategy import ExecutionStrategyPlugin, StrategyRuntime
+from axc_agent_engine.extensions.config_schema import config_schema
+from axc_agent_engine.extensions.events import Event
+from axc_agent_engine.extensions.strategy import ExecutionStrategyPlugin, StrategyRuntime
+from axc_agent_engine.kernel import load_manifest
 
 
 class SingleReplyLoop:
@@ -27,9 +29,8 @@ class SingleReplyLoop:
 
 
 class SingleReplyPlugin(ExecutionStrategyPlugin):
-	name = "single_reply"
-	display_name = "Single reply"
-	config_schema = config_schema(name, display_name, "单次调用模型并返回回复。", [])
+	manifest = load_manifest(Path(__file__).with_name("manifest.json"), entrypoint="behavior")
+	config_schema = config_schema(manifest.id, manifest.name, "单次调用模型并返回回复。", [])
 
 	def create_loop(self, runtime: StrategyRuntime) -> SingleReplyLoop:
 		return SingleReplyLoop(runtime)

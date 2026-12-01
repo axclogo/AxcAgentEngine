@@ -10,33 +10,36 @@ from unittest.mock import AsyncMock
 import pytest
 import yaml
 
-from axc_agent_engine.core.context import ExecutionConfig, ExecutionContext
-from axc_agent_engine.core.context_budget import message_tokens
-from axc_agent_engine.core.llm_caller import LLMCaller
-from axc_agent_engine.core.message_store import MessageStore
-from axc_agent_engine.core.plugin_manager import PluginManager
-from axc_agent_engine.core.schema import LLMResponse, ToolDefinition
-from axc_agent_engine.engine import AgentModels, Engine
-from axc_agent_engine.plugins.builtin.compress.plugin import CompressPlugin
-from axc_agent_engine.plugins.context import PluginContext
-from axc_agent_engine.tasks.artifacts import artifact_reference
-from axc_agent_engine.tasks.binding import current_binding
-from axc_agent_engine.tasks.context import TASK_PROMPT_PREFIX
-from axc_agent_engine.tasks.context_encoding import decode_context
-from axc_agent_engine.tasks.contracts import RequirementRevision, VerificationRecord
-from axc_agent_engine.tasks.errors import TaskError
-from axc_agent_engine.tasks.ports import TaskStore
-from axc_agent_engine.tasks.schema import canonical_json
-from axc_agent_engine.tasks.tool_context import PERSISTENT_TOOL_RESULTS_PREFIX
-from axc_agent_engine.tasks.verification import VerificationInput, VerifierRegistry, result_hash
-from axc_agent_engine.tools.orchestrator import execute_tool_calls
-from axc_agent_engine.tools.registry import ToolRegistry
-from axc_agent_engine.tools.tool_output import ToolOutput
+from axc_agent_engine.extensions.context import PluginContext
+from axc_agent_engine.extensions.execution import ExecutionConfig, ExecutionContext
+from axc_agent_engine.extensions.models import AgentModels
+from axc_agent_engine.extensions.schema import LLMResponse, ToolDefinition
+from axc_agent_engine.extensions.tool_output import ToolOutput
+from axc_agent_engine.plugin_support.context_budget import message_tokens
+from axc_agent_engine.plugins.agent_runtime.host import AgentHost
+from axc_agent_engine.plugins.agent_runtime.plugin_manager import PluginManager
+from axc_agent_engine.plugins.compress.plugin import CompressPlugin
+from axc_agent_engine.plugins.model_runtime.caller import LLMCaller
+from axc_agent_engine.plugins.session_runtime.messages import MessageStore
+from axc_agent_engine.plugins.task_runtime.contracts import TASKS
+from axc_agent_engine.plugins.task_runtime.domain.artifacts import artifact_reference
+from axc_agent_engine.plugins.task_runtime.domain.binding import current_binding
+from axc_agent_engine.plugins.task_runtime.domain.context import TASK_PROMPT_PREFIX
+from axc_agent_engine.plugins.task_runtime.domain.context_encoding import decode_context
+from axc_agent_engine.plugins.task_runtime.domain.tool_context import PERSISTENT_TOOL_RESULTS_PREFIX
+from axc_agent_engine.plugins.task_runtime.errors import TaskError
+from axc_agent_engine.plugins.task_runtime.models import RequirementRevision, VerificationRecord
+from axc_agent_engine.plugins.task_runtime.ports import TaskStore
+from axc_agent_engine.plugins.task_runtime.schema import canonical_json
+from axc_agent_engine.plugins.task_runtime.verification import VerificationInput, VerifierRegistry, result_hash
+from axc_agent_engine.plugins.tool_runtime.tools.registry import ToolRegistry
 from tests.engine.test_engine_task_lifecycle import SequenceLLMProvider, _response
+from tests.manifests import behavior_manifest
 from tests.models import TextProvider
 from tests.task_fixtures import candidate_response
 from tests.tasks.test_information_flow import call, delegate, done, make_engine, work
 from tests.tasks.test_runtime import resources
+from tests.tool_host import host_tool_calls as execute_tool_calls
 
 COMPRESS = {
 	"recent_window": {"rounds": 1},
@@ -113,7 +116,7 @@ async def verify_artifacts(request: VerificationInput) -> VerificationRecord:
 
 
 def load_compressed(
-	engine: Engine, path: Path, name: str, provider: SequenceLLMProvider, utility: SequenceLLMProvider
+	engine: AgentHost, path: Path, name: str, provider: SequenceLLMProvider, utility: SequenceLLMProvider
 ) -> None:
 	path.write_text(
 		yaml.safe_dump(
@@ -155,11 +158,11 @@ async def test_many_artifacts_survive_summaries_and_parent_forwarding(store: Tas
 	try:
 		for name, provider in providers.items():
 			load_compressed(engine, tmp_path / f"{name}.yaml", name, provider, utility)
-		await engine.requirements.create(
+		await engine.capabilities.require(TASKS).requirements.create(
 			RequirementRevision(scope_id="project", requirement_id="R1", revision=1, source_text="计数必须为 1。")
 		)
-		await engine.tasks.submit(work("lead"), "root")
-		root = await engine.tasks.execute("lead")
+		await engine.capabilities.require(TASKS).submit(work("lead"), "root")
+		root = await engine.capabilities.require(TASKS).execute("lead")
 		assert root.status == "accepted"
 		assert [ref.model_dump(mode="json") for ref in root.attempts[-1].result.artifacts] == providers[
 			"coder"
@@ -169,7 +172,7 @@ async def test_many_artifacts_survive_summaries_and_parent_forwarding(store: Tas
 		await engine.close()
 
 
-async def test_old_required_receipt_survives_window_eviction_and_checkpoint_restore() -> None:
+async def test_old_required_receipt_survives_window_eviction_and_checkpoint_restore(auxiliary_services) -> None:
 	plugin = CompressPlugin()
 	utility = SequenceLLMProvider([_response("done")])
 	plugin.initialize(COMPRESS, PluginContext(utility_model=TextProvider(utility.ask)))
@@ -213,7 +216,7 @@ async def test_final_provider_boundary_rejects_receipt_corruption(mutation: str)
 	else:
 		actual.append({"role": "user", "content": "x" * 20000})
 	provider = SequenceLLMProvider([done()])
-	with pytest.raises(TaskError):
+	with pytest.raises(ValueError):
 		await LLMCaller(provider, None, manager).call(ctx, actual, None)
 	assert provider.calls == []
 
@@ -223,7 +226,7 @@ async def test_required_receipts_over_budget_fail_without_summarizing() -> None:
 	plugin.initialize(COMPRESS, PluginContext())
 	ctx = ExecutionContext()
 	ctx.runtime.required_tool_context["ref"] = "publish_task_artifact: " + canonical_json({"content": "x" * 20000})
-	with pytest.raises(TaskError, match="budget"):
+	with pytest.raises(ValueError, match="budget"):
 		(await plugin.transform_messages([{"role": "user", "content": "deliver"}], ctx))
 
 
@@ -240,24 +243,26 @@ async def test_published_receipts_count_toward_task_utf8_budget(store: TaskStore
 	utility = SequenceLLMProvider([done()])
 	try:
 		load_compressed(engine, tmp_path / "coder.yaml", "coder", provider, utility)
-		await engine.requirements.create(
+		await engine.capabilities.require(TASKS).requirements.create(
 			RequirementRevision(scope_id="project", requirement_id="R1", revision=1, source_text="计数必须为 1。")
 		)
 		item = work("coder")
 		item = item.model_copy(update={"policy": item.policy.model_copy(update={"required_input_bytes": 5000})})
-		await engine.tasks.submit(item, "root")
+		await engine.capabilities.require(TASKS).submit(item, "root")
 		with pytest.raises(TaskError, match="UTF-8 byte budget"):
-			await engine.tasks.execute("coder")
+			await engine.capabilities.require(TASKS).execute("coder")
 		assert 1 < len(provider.calls) < 15
-		assert (await engine.tasks.get("coder")).status == "blocked"
+		assert (await engine.capabilities.require(TASKS).get("coder")).status == "blocked"
 	finally:
 		await engine.close()
 
 
 async def test_post_tool_hooks_cannot_mutate_required_records() -> None:
-	from axc_agent_engine.plugins.base import BasePlugin
+	from axc_agent_engine.extensions.base import BasePlugin
 
 	class MutatingHook(BasePlugin):
+		manifest = behavior_manifest("mutatinghook")
+
 		async def post_tool_call(
 			self, ctx: ExecutionContext, name: str, arguments: dict, result: ToolOutput, duration_ms: int
 		) -> ToolOutput:
@@ -284,25 +289,27 @@ def test_tool_output_roundtrip_preserves_detached_protocol_records() -> None:
 
 
 @pytest.mark.parametrize("rounds", [0, 1])
-async def test_original_task_context_survives_moving_out_of_recent_window(rounds: int) -> None:
+async def test_original_task_context_survives_moving_out_of_recent_window(rounds: int, task_hooks) -> None:
 	plugin = CompressPlugin()
 	plugin.initialize({**COMPRESS, "recent_window": {"rounds": rounds}}, PluginContext())
 	manager = PluginManager([plugin])
 	ctx = ExecutionContext(config=ExecutionConfig(stream=False))
-	ctx.runtime.required_task_context = TASK_PROMPT_PREFIX + "不可变的原始需求、版本和验收依据。" * 40
+	ctx.runtime.extension_state["tasks.required_prompt"] = (
+		TASK_PROMPT_PREFIX + "不可变的原始需求、版本和验收依据。" * 40
+	)
 	messages = [
-		{"role": "user", "content": ctx.runtime.required_task_context},
+		{"role": "user", "content": ctx.runtime.extension_state["tasks.required_prompt"]},
 		{"role": "assistant", "content": "old history"},
 		{"role": "user", "content": "new turn"},
 	]
 	actual = await manager.transform_messages(messages, ctx, "new turn")
 	provider = SequenceLLMProvider([done()])
 	await LLMCaller(provider, None, manager).call(ctx, actual, None)
-	assert {"role": "user", "content": ctx.runtime.required_task_context} in provider.calls[0]
+	assert {"role": "user", "content": ctx.runtime.extension_state["tasks.required_prompt"]} in provider.calls[0]
 
 
 async def test_required_protocol_is_not_replaced_by_generic_artifact_pointer() -> None:
-	from axc_agent_engine.plugins.builtin.compress.context.tool_result import externalize_large_tool_output
+	from axc_agent_engine.plugins.compress.context.tool_result import externalize_large_tool_output
 
 	value = {"candidate": "full result " * 2000, "verifications": [{"passed": False, "detail": "not accepted"}]}
 	output = ToolOutput(content=value, context_records={"task:child": value})

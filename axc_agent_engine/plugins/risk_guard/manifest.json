@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "id": "risk_guard",
+  "name": "风险分级",
+  "description": "Apply configured risk rules before tool execution.",
+  "version": "1.0.0",
+  "entrypoints": {
+    "behavior": {
+      "id": "risk_guard",
+      "dependencies": [],
+      "provides": [],
+      "requires": []
+    },
+    "runtime": {
+      "id": "risk_services",
+      "dependencies": [],
+      "provides": [
+        "risk.classify_tool",
+        "risk.classify_shell"
+      ],
+      "requires": []
+    }
+  }
+}

@@ -5,23 +5,31 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from axc_agent_engine.core.context import ExecutionConfig, ExecutionContext
-from axc_agent_engine.core.errors import SchemaError
-from axc_agent_engine.core.events import EventType
-from axc_agent_engine.core.llm_caller import LLMCaller
-from axc_agent_engine.core.message_store import MessageStore
-from axc_agent_engine.core.plugin_manager import PluginManager
-from axc_agent_engine.core.schema import LLMMessage, LLMResponse, LLMUsage, StepStatus, ToolDefinition
-from axc_agent_engine.planning.observer import StepOutcome, observe_step
-from axc_agent_engine.planning.planner import Plan, PlanStep, create_plan, validate_plan
-from axc_agent_engine.planning.planning_service import PlanningService
-from axc_agent_engine.planning.por_runner import PORRunner
-from axc_agent_engine.planning.replanner import replan, should_replan
-from axc_agent_engine.planning.runtime import PlanRuntime
-from axc_agent_engine.planning.scheduler import get_next_steps, get_remaining_count, mark_step_done, mark_step_failed
-from axc_agent_engine.planning.step_executor import build_step_prompt
-from axc_agent_engine.tools.registry import ToolRegistry
-from axc_agent_engine.tools.tool_output import ToolOutput
+pytestmark = pytest.mark.usefixtures("auxiliary_services")
+
+from axc_agent_engine.bundles.default import create_runtime_kernel
+from axc_agent_engine.extensions.errors import SchemaError
+from axc_agent_engine.extensions.events import EventType
+from axc_agent_engine.extensions.execution import ExecutionConfig, ExecutionContext, ExecutionServices
+from axc_agent_engine.extensions.schema import LLMMessage, LLMResponse, LLMUsage, StepStatus, ToolDefinition
+from axc_agent_engine.extensions.tool_output import ToolOutput
+from axc_agent_engine.plugins.agent_runtime.plugin_manager import PluginManager
+from axc_agent_engine.plugins.model_runtime.caller import LLMCaller
+from axc_agent_engine.plugins.por.planning.observer import StepOutcome, observe_step
+from axc_agent_engine.plugins.por.planning.planner import Plan, PlanStep, create_plan, validate_plan
+from axc_agent_engine.plugins.por.planning.planning_service import PlanningService
+from axc_agent_engine.plugins.por.planning.por_runner import PORRunner
+from axc_agent_engine.plugins.por.planning.replanner import replan, should_replan
+from axc_agent_engine.plugins.por.planning.runtime import PlanRuntime
+from axc_agent_engine.plugins.por.planning.scheduler import (
+	get_next_steps,
+	get_remaining_count,
+	mark_step_done,
+	mark_step_failed,
+)
+from axc_agent_engine.plugins.por.planning.step_executor import build_step_prompt
+from axc_agent_engine.plugins.session_runtime.messages import MessageStore
+from axc_agent_engine.plugins.tool_runtime.tools.registry import ToolRegistry
 from tests.models import ObservationProvider, TextProvider
 
 
@@ -291,6 +299,7 @@ class TestPORRunner:
 		ms = MessageStore()
 		reg = ToolRegistry()
 		ctx.utility_model = ObservationProvider()
+		ctx.services.capabilities = create_runtime_kernel().scope
 		runtime = PlanRuntime(llm_caller=caller, message_store=ms, registry=reg, plugin_manager=pm, ctx=ctx)
 		runner = PORRunner(runtime=runtime)
 		plan = create_plan("test", [])
@@ -334,6 +343,7 @@ class TestPORRunner:
 		ms = MessageStore()
 		reg = ToolRegistry()
 		ctx.utility_model = ObservationProvider()
+		ctx.services.capabilities = create_runtime_kernel().scope
 		runtime = PlanRuntime(llm_caller=caller, message_store=ms, registry=reg, plugin_manager=pm, ctx=ctx)
 		runner = PORRunner(runtime=runtime)
 		plan = Plan(
@@ -390,7 +400,10 @@ class TestPORRunner:
 
 		pm = PluginManager([])
 		caller = LLMCaller(primary=ToolLoopProvider(), fallback=None, plugin_manager=pm)
-		ctx = ExecutionContext(config=ExecutionConfig(stream=False, max_rounds=5))
+		ctx = ExecutionContext(
+			config=ExecutionConfig(stream=False, max_rounds=5),
+			services=ExecutionServices(capabilities=create_runtime_kernel().scope),
+		)
 		ms = MessageStore()
 		reg = ToolRegistry()
 		reg.register(
@@ -399,6 +412,7 @@ class TestPORRunner:
 			)
 		)
 		ctx.utility_model = ObservationProvider()
+		ctx.services.capabilities = create_runtime_kernel().scope
 		runtime = PlanRuntime(llm_caller=caller, message_store=ms, registry=reg, plugin_manager=pm, ctx=ctx)
 		runner = PORRunner(runtime=runtime)
 		plan = Plan(goal="looping plan", steps=[PlanStep(step_id=1, description="Looping step")], replan_count=3)
@@ -453,7 +467,10 @@ class TestPORRunner:
 		provider = ToolThenFinalProvider()
 		pm = PluginManager([])
 		caller = LLMCaller(primary=provider, fallback=None, plugin_manager=pm)
-		ctx = ExecutionContext(config=ExecutionConfig(stream=False, max_rounds=10))
+		ctx = ExecutionContext(
+			config=ExecutionConfig(stream=False, max_rounds=10),
+			services=ExecutionServices(capabilities=create_runtime_kernel().scope),
+		)
 		ms = MessageStore()
 		reg = ToolRegistry()
 		reg.register(
@@ -462,6 +479,7 @@ class TestPORRunner:
 			)
 		)
 		ctx.utility_model = ObservationProvider()
+		ctx.services.capabilities = create_runtime_kernel().scope
 		runtime = PlanRuntime(llm_caller=caller, message_store=ms, registry=reg, plugin_manager=pm, ctx=ctx)
 		runner = PORRunner(runtime=runtime)
 		plan = Plan(goal="tool plan", steps=[PlanStep(step_id=1, description="Use a tool")])
@@ -477,7 +495,7 @@ class TestPORRunner:
 
 
 def _response(content: str):
-	from axc_agent_engine.core.schema import LLMMessage, LLMResponse, LLMUsage
+	from axc_agent_engine.extensions.schema import LLMMessage, LLMResponse, LLMUsage
 
 	return LLMResponse(message=LLMMessage(content=content), usage=LLMUsage(input_tokens=1, output_tokens=1))
 

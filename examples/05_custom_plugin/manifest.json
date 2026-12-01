@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "stats",
+  "name": "统计插件",
+  "description": "External statistics plugin. 外部统计插件示例。",
+  "version": "1.0.0",
+  "entrypoints": {
+    "behavior": {
+      "id": "stats",
+      "dependencies": [],
+      "provides": [],
+      "requires": []
+    }
+  }
+}

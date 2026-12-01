@@ -6,13 +6,21 @@ from types import SimpleNamespace
 
 import pytest
 
-from axc_agent_engine.core.events import Event
-from axc_agent_engine.engine import AgentModels
-from axc_agent_engine.storage.task_artifacts import InMemoryTaskArtifactStore
-from axc_agent_engine.tasks.contracts import ExecutionPolicy, RequirementRevision, TaskStatus, VerificationRecord
-from axc_agent_engine.tasks.execution import AgentTaskExecutor
-from axc_agent_engine.tasks.runtime import TaskResources, TaskRuntime
-from axc_agent_engine.tasks.verification import VerifierRegistry, result_hash
+from axc_agent_engine.adapters.storage.task_artifacts import InMemoryTaskArtifactStore
+from axc_agent_engine.extensions.events import Event
+from axc_agent_engine.extensions.models import AgentModels
+from axc_agent_engine.plugins.task_runtime.contracts import TASKS
+from axc_agent_engine.plugins.task_runtime.domain.execution import AgentTaskExecutor
+from axc_agent_engine.plugins.task_runtime.domain.runtime import TaskRuntime
+from axc_agent_engine.plugins.task_runtime.models import (
+	ExecutionPolicy,
+	RequirementRevision,
+	TaskStatus,
+	VerificationRecord,
+)
+from axc_agent_engine.plugins.task_runtime.plugin import task_runtime_plugin
+from axc_agent_engine.plugins.task_runtime.resources import TaskResources
+from axc_agent_engine.plugins.task_runtime.verification import VerifierRegistry, result_hash
 from tests.engine.test_engine_task_lifecycle import SequenceLLMProvider, _write_agent_yaml
 from tests.host import host_engine
 from tests.task_fixtures import candidate_response, contract, submitted_event
@@ -47,11 +55,11 @@ def response(count=1):
 
 
 async def test_engine_executes_registered_agent_and_independent_verifier(store, tmp_path):
-	engine = host_engine(task_resources=resources(store))
+	engine = host_engine(runtime_plugins=(task_runtime_plugin(resources(store)),))
 	model = SequenceLLMProvider([candidate_response(response())])
 	path = _write_agent_yaml(str(tmp_path), "worker")
 	engine.load_agent_template(path).instantiate(models=AgentModels(default=model))
-	await engine.requirements.create(
+	await engine.capabilities.require(TASKS).requirements.create(
 		RequirementRevision(
 			scope_id="project",
 			requirement_id="R1",
@@ -59,8 +67,8 @@ async def test_engine_executes_registered_agent_and_independent_verifier(store, 
 			source_text="计数必须为正整数。",
 		)
 	)
-	await engine.tasks.submit(contract(), "key")
-	result = await engine.tasks.execute("task")
+	await engine.capabilities.require(TASKS).submit(contract(), "key")
+	result = await engine.capabilities.require(TASKS).execute("task")
 	assert result.status == TaskStatus.ACCEPTED
 	assert result.attempts[-1].result.output == {"count": 1}
 	assert result.attempts[-1].manifest.requirements[0].source_text == "计数必须为正整数。"
@@ -145,8 +153,8 @@ async def test_cancelled_agent_is_not_an_empty_success(service):
 
 
 def test_engine_does_not_create_implicit_task_resources():
-	with pytest.raises(ValueError, match="explicitly injected"):
-		_ = host_engine().tasks
+	with pytest.raises(LookupError, match="tasks.runtime"):
+		_ = host_engine().capabilities.require(TASKS)
 
 
 async def test_rejected_attempt_can_execute_again_without_cached_result(service):
@@ -168,7 +176,7 @@ async def test_rejected_attempt_can_execute_again_without_cached_result(service)
 async def test_nested_same_agent_executes_with_single_capacity(service):
 	from dataclasses import replace
 
-	from axc_agent_engine.runtime.concurrency import ExecutionLimiter
+	from axc_agent_engine.plugin_support.concurrency import ExecutionLimiter
 
 	engine_limit = ExecutionLimiter(1)
 	agent_limit = ExecutionLimiter(1)
@@ -199,7 +207,7 @@ async def test_nested_same_agent_executes_with_single_capacity(service):
 
 
 async def test_structured_terminal_artifacts_are_preserved_and_bound_into_dependency_context(service):
-	from axc_agent_engine.tasks.binding import current_binding
+	from axc_agent_engine.plugins.task_runtime.domain.binding import current_binding
 
 	prompts = []
 
@@ -231,7 +239,7 @@ async def test_structured_terminal_artifacts_are_preserved_and_bound_into_depend
 
 
 async def test_required_context_overflow_is_a_known_failure_before_agent_runs(service):
-	from axc_agent_engine.tasks.errors import TaskError
+	from axc_agent_engine.plugins.task_runtime.errors import TaskError
 
 	async def stream(*args, **kwargs):
 		raise AssertionError("must not run")
@@ -273,7 +281,7 @@ async def test_execution_deadline_stops_worker_and_requires_effect_reconciliatio
 
 @pytest.mark.parametrize("terminal", ["missing", "error"])
 async def test_agent_terminal_protocol_failures_are_not_accepted(service, terminal):
-	from axc_agent_engine.tasks.errors import TaskError
+	from axc_agent_engine.plugins.task_runtime.errors import TaskError
 
 	async def stream(*args, **kwargs):
 		if terminal == "error":

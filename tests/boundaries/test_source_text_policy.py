@@ -100,9 +100,9 @@ def test_comments_and_docstrings_are_english_first_bilingual():
 def _uses_english_protocol(path: Path) -> bool:
 	relative = path.relative_to(SOURCE_ROOT)
 	return (
-		relative.parts[0] == "tasks"
-		or relative.as_posix().startswith("plugins/builtin/collaboration/")
-		or relative.as_posix() == "plugins/builtin/declarations.py"
+		relative.as_posix().startswith("plugins/task_runtime/")
+		or (relative.as_posix().startswith("plugins/collaboration/") and relative.name != "config_schema.py")
+		or (relative.parts[0] == "plugins" and relative.name == "declarations.py")
 	)
 
 

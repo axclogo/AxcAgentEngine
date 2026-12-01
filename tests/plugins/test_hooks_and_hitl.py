@@ -3,12 +3,13 @@ import asyncio
 import pytest
 from pydantic import ValidationError
 
-from axc_agent_engine import InteractionRequestClosedError
-from axc_agent_engine.core.context import ExecutionContext
-from axc_agent_engine.plugins.builtin.hooks.plugin import HooksPlugin, _safe_eval_condition
-from axc_agent_engine.plugins.builtin.human_in_the_loop.plugin import HumanInTheLoopPlugin, _risk_level
-from axc_agent_engine.tools.tool_output import ToolOutput
+from axc_agent_engine.extensions.execution import ExecutionContext
+from axc_agent_engine.extensions.interaction import InteractionRequestClosedError
+from axc_agent_engine.extensions.tool_output import ToolOutput
+from axc_agent_engine.plugins.hooks.plugin import HooksPlugin, _safe_eval_condition
+from axc_agent_engine.plugins.human_in_the_loop.plugin import HumanInTheLoopPlugin, _risk_level
 from tests.interaction_fixtures import interaction_channel
+from tests.runtime_host import runtime_context
 
 
 async def test_hooks_pre_tool_transform_reject_and_llm_filters():
@@ -34,13 +35,13 @@ async def test_hooks_pre_tool_transform_reject_and_llm_filters():
 		},
 		None,
 	)
-	allowed, args = await plugin.pre_tool_call(ExecutionContext(), "write", {"x": 1})
+	allowed, args = await plugin.pre_tool_call(runtime_context(), "write", {"x": 1})
 	assert allowed is True
 	assert args["safe"] is True
-	decision = await plugin.pre_tool_call(ExecutionContext(), "read", {"block": True})
+	decision = await plugin.pre_tool_call(runtime_context(), "read", {"block": True})
 	assert not decision.allowed
 	messages, tools = plugin.pre_llm_call(
-		ExecutionContext(),
+		runtime_context(),
 		[{"role": "user", "content": "hi"}],
 		[{"function": {"name": "keep"}}, {"function": {"name": "drop"}}],
 	)
@@ -62,10 +63,10 @@ async def test_hooks_notify_error_plan_step_and_post_tool():
 		},
 		None,
 	)
-	await plugin.on_error(ExecutionContext(), RuntimeError("boom"))
-	await plugin.on_plan_created(ExecutionContext(), {"goal": "g"})
-	await plugin.on_step_completed(ExecutionContext(), {"step_id": 1})
-	out = await plugin.post_tool_call(ExecutionContext(), "t", {}, ToolOutput("ok result"), 3)
+	await plugin.on_error(runtime_context(), RuntimeError("boom"))
+	await plugin.on_plan_created(runtime_context(), {"goal": "g"})
+	await plugin.on_step_completed(runtime_context(), {"step_id": 1})
+	out = await plugin.post_tool_call(runtime_context(), "t", {}, ToolOutput("ok result"), 3)
 	assert out.content == "ok result"
 	assert [p["event"] for p in payloads] == ["on_error", "on_plan_created", "on_step_completed"]
 
@@ -84,18 +85,17 @@ async def test_hooks_fail_fast_notify_and_condition_edges():
 		},
 		None,
 	)
-	messages, tools = plugin.pre_llm_call(ExecutionContext(), [{"role": "user", "content": "x"}], [])
+	messages, tools = plugin.pre_llm_call(runtime_context(), [{"role": "user", "content": "x"}], [])
 	assert messages == [{"role": "user", "content": "x"}]
 	assert tools == []
-	await plugin.on_error(ExecutionContext(), RuntimeError("boom"))
-	await plugin.on_plan_created(ExecutionContext(), {})
-	await plugin.on_step_completed(ExecutionContext(), {})
-	assert await plugin.post_tool_call(ExecutionContext(), "tool", {}, ToolOutput.text("ok"), 1)
+	await plugin.on_error(runtime_context(), RuntimeError("boom"))
+	await plugin.on_plan_created(runtime_context(), {})
+	await plugin.on_step_completed(runtime_context(), {})
+	assert await plugin.post_tool_call(runtime_context(), "tool", {}, ToolOutput.text("ok"), 1)
 
 	bad = HooksPlugin()
-	bad.initialize({"rules": [{"event": "on_error", "action": "notify"}]}, None)
 	with pytest.raises(ValueError, match="requires params.callback"):
-		await bad.on_error(ExecutionContext(), RuntimeError("boom"))
+		bad.initialize({"rules": [{"event": "on_error", "action": "notify"}]}, None)
 	for rule in [
 		"bad(",
 		"eval('x')",
@@ -116,7 +116,8 @@ def test_safe_eval_condition_supported_and_rejected_paths():
 		_safe_eval_condition("x" * 501, {})
 	with pytest.raises(ValueError, match="evaluation failed"):
 		_safe_eval_condition("bad(", {})
-	assert not _safe_eval_condition("obj == 1", {"obj": object()})
+	with pytest.raises(TypeError, match="unsupported type"):
+		_safe_eval_condition("obj == 1", {"obj": object()})
 
 
 async def test_hitl_tools_auto_approval_reject_and_ask_human():
@@ -125,10 +126,10 @@ async def test_hitl_tools_auto_approval_reject_and_ask_human():
 	assert plugin.get_tools() == []
 
 	plugin.initialize({"auto_approve": ["safe_tool"], "timeout": 0.01}, None)
-	allowed, _ = await _hitl_call(plugin, ExecutionContext(), "safe_tool", {})
+	allowed, _ = await _hitl_call(plugin, runtime_context(), "safe_tool", {})
 	assert allowed is True
 
-	ctx = ExecutionContext()
+	ctx = runtime_context()
 	decision = await _hitl_call(plugin, ctx, "shell_command", {"command": "rm -rf /"})
 	assert not decision.allowed
 
@@ -152,7 +153,7 @@ async def test_hitl_tools_auto_approval_reject_and_ask_human():
 async def test_hitl_channel_approval_response():
 	plugin = HumanInTheLoopPlugin()
 	plugin.initialize({"timeout": 1}, None)
-	ctx = ExecutionContext()
+	ctx = runtime_context()
 	ctx.runtime.interaction_channel = interaction_channel()
 	task = asyncio.create_task(_hitl_call(plugin, ctx, "shell_command", {"command": "rm file"}))
 	request = await anext(ctx.runtime.interaction_channel)
@@ -167,7 +168,7 @@ async def test_hitl_channel_approval_response():
 async def test_hitl_rejection_and_timeout_close_requests():
 	plugin = HumanInTheLoopPlugin()
 	plugin.initialize({"timeout": 0.01}, None)
-	ctx = ExecutionContext()
+	ctx = runtime_context()
 	ctx.runtime.interaction_channel = interaction_channel()
 	decision = await _hitl_call(plugin, ctx, "shell_command", {"command": "rm -rf /"})
 	assert not decision.allowed and decision.code == "tool.rejected_by_human_in_the_loop"
@@ -201,7 +202,7 @@ async def test_hitl_ask_human_timeout():
 async def test_approval_rejects_text_false_at_host_boundary():
 	plugin = HumanInTheLoopPlugin()
 	plugin.initialize({"timeout": 1}, None)
-	ctx = ExecutionContext()
+	ctx = runtime_context()
 	ctx.runtime.interaction_channel = interaction_channel()
 	task = asyncio.create_task(_hitl_call(plugin, ctx, "shell_command", {"command": "rm file"}))
 	request = await anext(ctx.runtime.interaction_channel)
@@ -213,8 +214,9 @@ async def test_approval_rejects_text_false_at_host_boundary():
 
 
 async def _hitl_call(plugin: HumanInTheLoopPlugin, ctx: ExecutionContext, name: str, args: dict) -> object:
-	from axc_agent_engine.core.schema import ToolDefinition
-	from axc_agent_engine.tools.runtime import ToolCallRuntime, pop_current_tool_runtime, push_current_tool_runtime
+	from axc_agent_engine.extensions.schema import ToolDefinition
+	from axc_agent_engine.extensions.tool_call import ToolCallRuntime
+	from axc_agent_engine.plugins.tool_runtime.tools.runtime import pop_current_tool_runtime, push_current_tool_runtime
 
 	runtime = ToolCallRuntime(name, args, "call", "actor", "session", ToolDefinition(name=name, display_name=name))
 	key = push_current_tool_runtime(ctx, runtime)

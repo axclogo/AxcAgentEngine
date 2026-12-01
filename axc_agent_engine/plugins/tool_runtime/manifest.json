@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "id": "tool_runtime",
+  "name": "Tool registration and execution",
+  "description": "Provides `TOOL_REGISTRY_FACTORY` and `TOOL_EXECUTOR`. Tool execution applies policy, concurrency, hooks, receipts, and write settlement. The host supplies tools and external execution resources.",
+  "version": "0.1.0",
+  "entrypoints": {
+    "runtime": {
+      "id": "tool_runtime",
+      "dependencies": [],
+      "provides": [
+        "runtime.tool_registry_factory",
+        "runtime.tool_executor",
+        "runtime.tool_policy",
+        "runtime.tool_policy_factory",
+        "tools.preview"
+      ],
+      "requires": []
+    }
+  }
+}

@@ -2,11 +2,11 @@ from __future__ import annotations
 
 import pytest
 
-from axc_agent_engine.core.context import ExecutionContext, ExecutionServices
-from axc_agent_engine.observability.audit import InMemoryAuditSink
-from axc_agent_engine.plugins import PluginContext
-from axc_agent_engine.runtime.sandbox_models import CommandResult
-from axc_agent_engine.storage.artifact_store import InMemoryArtifactStore
+from axc_agent_engine.adapters.storage.artifact_store import InMemoryArtifactStore
+from axc_agent_engine.adapters.storage.audit import InMemoryAuditSink
+from axc_agent_engine.extensions import PluginContext
+from axc_agent_engine.extensions.commands import CommandResult
+from axc_agent_engine.extensions.execution import ExecutionContext, ExecutionServices
 
 
 def _create_skill(root, name: str = "demo", body: str = "body"):
@@ -22,7 +22,7 @@ def _create_skill(root, name: str = "demo", body: str = "body"):
 
 
 def test_skill_tools_expose_governance_capabilities(tmp_path):
-	from axc_agent_engine.plugins.builtin.skill.plugin import SkillPlugin
+	from axc_agent_engine.plugins.skill.plugin import SkillPlugin
 
 	_create_skill(tmp_path)
 	plugin = SkillPlugin()
@@ -37,7 +37,7 @@ def test_skill_tools_expose_governance_capabilities(tmp_path):
 
 
 def test_allowed_and_denied_skills_control_loaded_surface(tmp_path):
-	from axc_agent_engine.plugins.builtin.skill.plugin import SkillPlugin
+	from axc_agent_engine.plugins.skill.plugin import SkillPlugin
 
 	_create_skill(tmp_path, "demo")
 	_create_skill(tmp_path, "secret")
@@ -50,7 +50,7 @@ def test_allowed_and_denied_skills_control_loaded_surface(tmp_path):
 
 
 def test_skill_plugin_loads_mounted_catalog_resource():
-	from axc_agent_engine.plugins.builtin.skill.plugin import SkillPlugin
+	from axc_agent_engine.plugins.skill.plugin import SkillPlugin
 
 	catalog = {
 		"skills": [
@@ -72,7 +72,7 @@ def test_skill_plugin_loads_mounted_catalog_resource():
 
 @pytest.mark.asyncio
 async def test_run_skill_script_can_be_disabled(tmp_path):
-	from axc_agent_engine.plugins.builtin.skill.plugin import SkillPlugin
+	from axc_agent_engine.plugins.skill.plugin import SkillPlugin
 
 	_create_skill(tmp_path)
 	plugin = SkillPlugin()
@@ -86,7 +86,7 @@ async def test_run_skill_script_can_be_disabled(tmp_path):
 
 @pytest.mark.asyncio
 async def test_run_skill_script_respects_allowed_script_names(tmp_path):
-	from axc_agent_engine.plugins.builtin.skill.plugin import SkillPlugin
+	from axc_agent_engine.plugins.skill.plugin import SkillPlugin
 
 	_create_skill(tmp_path)
 	plugin = SkillPlugin()
@@ -100,7 +100,7 @@ async def test_run_skill_script_respects_allowed_script_names(tmp_path):
 
 @pytest.mark.asyncio
 async def test_run_skill_script_uses_limits_metadata_and_audit(tmp_path):
-	from axc_agent_engine.plugins.builtin.skill.plugin import SkillPlugin
+	from axc_agent_engine.plugins.skill.plugin import SkillPlugin
 
 	class FakeExecutor:
 		def __init__(self):
@@ -133,7 +133,7 @@ async def test_run_skill_script_uses_limits_metadata_and_audit(tmp_path):
 
 @pytest.mark.asyncio
 async def test_load_skill_large_content_externalized(tmp_path):
-	from axc_agent_engine.plugins.builtin.skill.plugin import SkillPlugin
+	from axc_agent_engine.plugins.skill.plugin import SkillPlugin
 
 	_create_skill(tmp_path, body="x" * 64)
 	store = InMemoryArtifactStore()
@@ -150,7 +150,7 @@ async def test_load_skill_large_content_externalized(tmp_path):
 
 @pytest.mark.asyncio
 async def test_script_large_stdout_externalized(tmp_path):
-	from axc_agent_engine.plugins.builtin.skill.plugin import SkillPlugin
+	from axc_agent_engine.plugins.skill.plugin import SkillPlugin
 
 	class FakeExecutor:
 		async def run(self, spec):
@@ -173,9 +173,9 @@ async def test_script_large_stdout_externalized(tmp_path):
 
 
 async def test_skill_disk_output_uses_readable_artifact(tmp_path, artifact_store, monkeypatch):
-	from axc_agent_engine.plugins.builtin import SkillPlugin
+	from axc_agent_engine.bundles.builtin import SkillPlugin
 
-	monkeypatch.setattr("axc_agent_engine.runtime.sandbox_local.INLINE_OUTPUT_BYTES", 2)
+	monkeypatch.setattr("axc_agent_engine.adapters.commands.local.INLINE_OUTPUT_BYTES", 2)
 	_create_skill(tmp_path)
 	plugin = SkillPlugin()
 	plugin.initialize({"paths": [str(tmp_path)]}, PluginContext(artifact_store=artifact_store))
@@ -188,7 +188,7 @@ async def test_skill_disk_output_uses_readable_artifact(tmp_path, artifact_store
 
 
 def test_skill_initialize_raises_on_missing_directory(tmp_path):
-	from axc_agent_engine.plugins.builtin.skill.plugin import SkillPlugin
+	from axc_agent_engine.plugins.skill.plugin import SkillPlugin
 
 	plugin = SkillPlugin()
 	with pytest.raises(FileNotFoundError, match="Skill directory not found"):
@@ -196,7 +196,7 @@ def test_skill_initialize_raises_on_missing_directory(tmp_path):
 
 
 def test_duplicate_skill_policy_error_reports_conflict(tmp_path):
-	from axc_agent_engine.plugins.builtin.skill.plugin import SkillPlugin
+	from axc_agent_engine.plugins.skill.plugin import SkillPlugin
 
 	_create_skill(tmp_path / "first", "demo")
 	_create_skill(tmp_path / "second", "demo")
@@ -207,7 +207,7 @@ def test_duplicate_skill_policy_error_reports_conflict(tmp_path):
 
 
 def test_skill_catalog_rejects_invalid_items():
-	from axc_agent_engine.plugins.builtin.skill.plugin import SkillPlugin
+	from axc_agent_engine.plugins.skill.plugin import SkillPlugin
 
 	class Catalog:
 		def list_skills(self):
@@ -227,7 +227,7 @@ def test_skill_catalog_rejects_invalid_items():
 
 
 def test_skill_catalog_duplicate_policy_replace_and_skip():
-	from axc_agent_engine.plugins.builtin.skill.plugin import SkillPlugin
+	from axc_agent_engine.plugins.skill.plugin import SkillPlugin
 
 	catalog = {
 		"skills": {
@@ -246,7 +246,7 @@ def test_skill_catalog_duplicate_policy_replace_and_skip():
 
 
 def test_skill_frontmatter_parse_and_extension_normalization(tmp_path):
-	from axc_agent_engine.plugins.builtin.skill.plugin import SkillPlugin, _normalize_extensions, _parse_frontmatter
+	from axc_agent_engine.plugins.skill.plugin import SkillPlugin, _normalize_extensions, _parse_frontmatter
 
 	with pytest.raises(ValueError, match="frontmatter YAML"):
 		_parse_frontmatter("---\n: bad yaml\n---\nbody")
@@ -267,7 +267,7 @@ def test_skill_frontmatter_parse_and_extension_normalization(tmp_path):
 
 @pytest.mark.asyncio
 async def test_skill_fail_fast_and_catalog_edges(tmp_path):
-	from axc_agent_engine.plugins.builtin.skill.plugin import SkillPlugin, _catalog_skills, _parse_frontmatter
+	from axc_agent_engine.plugins.skill.plugin import SkillPlugin, _catalog_skills, _parse_frontmatter
 
 	with pytest.raises(ValueError, match="requires paths"):
 		SkillPlugin().initialize({}, PluginContext())
@@ -302,7 +302,7 @@ async def test_skill_fail_fast_and_catalog_edges(tmp_path):
 
 @pytest.mark.asyncio
 async def test_list_load_skill_filter_not_found_and_metadata(tmp_path):
-	from axc_agent_engine.plugins.builtin.skill.plugin import SkillPlugin
+	from axc_agent_engine.plugins.skill.plugin import SkillPlugin
 
 	_create_skill(tmp_path, "demo")
 	plugin = SkillPlugin()
@@ -321,7 +321,7 @@ async def test_list_load_skill_filter_not_found_and_metadata(tmp_path):
 
 @pytest.mark.asyncio
 async def test_run_skill_script_rejects_missing_no_scripts_extension_and_path_escape(tmp_path):
-	from axc_agent_engine.plugins.builtin.skill.plugin import SkillPlugin
+	from axc_agent_engine.plugins.skill.plugin import SkillPlugin
 
 	_create_skill(tmp_path, "demo")
 	(tmp_path / "demo" / "scripts" / "note.txt").write_text("x", encoding="utf-8")
@@ -337,7 +337,7 @@ async def test_run_skill_script_rejects_missing_no_scripts_extension_and_path_es
 
 @pytest.mark.asyncio
 async def test_run_skill_script_bad_args_execution_error_and_failed_exit(tmp_path):
-	from axc_agent_engine.plugins.builtin.skill.plugin import SkillPlugin
+	from axc_agent_engine.plugins.skill.plugin import SkillPlugin
 
 	class BadArgsExecutor:
 		async def run(self, spec):
@@ -381,7 +381,7 @@ async def test_run_skill_script_bad_args_execution_error_and_failed_exit(tmp_pat
 def test_bad_metadata_rejected_at_skill_ingress(tmp_path, field, value, source):
 	import yaml
 
-	from axc_agent_engine.plugins.builtin.skill.plugin import SkillPlugin
+	from axc_agent_engine.plugins.skill.plugin import SkillPlugin
 
 	data = {"name": "test", field: value}
 	if source == "catalog":
@@ -398,7 +398,7 @@ def test_bad_metadata_rejected_at_skill_ingress(tmp_path, field, value, source):
 
 
 async def test_reload_publishes_only_a_complete_catalog(tmp_path):
-	from axc_agent_engine.plugins.builtin.skill.plugin import SkillPlugin
+	from axc_agent_engine.plugins.skill.plugin import SkillPlugin
 
 	demo = _create_skill(tmp_path)
 	catalog = [{"name": "external"}, {"name": "hidden"}]

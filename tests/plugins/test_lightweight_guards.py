@@ -1,20 +1,22 @@
 import pytest
 
-from axc_agent_engine.core.context import ExecutionContext
-from axc_agent_engine.core.schema import RiskLevel
-from axc_agent_engine.plugins.builtin.common import artifact_store_from_context, externalize_text
-from axc_agent_engine.plugins.builtin.post_process.plugin import PostProcessPlugin
-from axc_agent_engine.plugins.builtin.reflexion.plugin import ReflexionPlugin
-from axc_agent_engine.plugins.builtin.repetition_guard.plugin import (
+from axc_agent_engine.adapters.storage.artifact_store import InMemoryArtifactStore
+from axc_agent_engine.extensions.execution import ExecutionContext
+from axc_agent_engine.extensions.schema import RiskLevel
+from axc_agent_engine.extensions.tool_output import ToolOutput
+from axc_agent_engine.plugin_support.common import artifact_store_from_context, externalize_text
+from axc_agent_engine.plugins.post_process.plugin import PostProcessPlugin
+from axc_agent_engine.plugins.reflexion.plugin import ReflexionPlugin
+from axc_agent_engine.plugins.repetition_guard.plugin import (
 	RepetitionGuardPlugin,
 	_count_consecutive_tail,
 	_hash_args,
 )
-from axc_agent_engine.plugins.builtin.risk_guard.plugin import RiskGuardPlugin, classify_risk
-from axc_agent_engine.plugins.builtin.safety.plugin import SafetyPlugin, _detect_injection, _mask_pii, sanitize_input
-from axc_agent_engine.storage.artifact_store import InMemoryArtifactStore
-from axc_agent_engine.tools.tool_output import ToolOutput
+from axc_agent_engine.plugins.risk_guard.plugin import RiskGuardPlugin, classify_risk
+from axc_agent_engine.plugins.safety.plugin import SafetyPlugin, _detect_injection, _mask_pii, sanitize_input
 from tests.models import scripted_text_model
+
+pytestmark = pytest.mark.usefixtures("auxiliary_services")
 
 
 @scripted_text_model
@@ -192,7 +194,7 @@ async def test_safety_disabled_paths_and_truncation():
 
 
 async def test_repetition_and_reflections_are_run_local():
-	from axc_agent_engine.core.plugin_manager import PluginManager
+	from axc_agent_engine.plugins.agent_runtime.plugin_manager import PluginManager
 
 	a, b = ExecutionContext(), ExecutionContext()
 	guard = RepetitionGuardPlugin()

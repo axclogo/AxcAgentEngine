@@ -6,8 +6,8 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
-from axc_agent_engine.plugins.builtin import AVAILABLE_BUILTIN_PLUGINS
-from axc_agent_engine.plugins.registry import PluginRegistry
+from axc_agent_engine.bundles.builtin import AVAILABLE_BUILTIN_PLUGINS
+from axc_agent_engine.plugins.agent_runtime.registry import PluginRegistry
 
 ROOT = next(path for path in Path(__file__).resolve().parents if (path / "pyproject.toml").exists())
 PLUGIN_ROOT = ROOT / "axc_agent_engine" / "plugins"

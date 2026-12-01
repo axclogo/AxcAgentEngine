@@ -6,12 +6,12 @@ from types import SimpleNamespace
 
 import pytest
 
-from axc_agent_engine.runtime.execution_slots import task_execution_scope
-from axc_agent_engine.tasks.contracts import ExecutionPolicy, SettlementStatus, WorkspaceSpec
-from axc_agent_engine.tasks.errors import TaskError
-from axc_agent_engine.tasks.execution import AgentTaskExecutor
-from axc_agent_engine.tasks.runtime import TaskRuntime
-from axc_agent_engine.tasks.verification import VerifierRegistry
+from axc_agent_engine.plugins.task_runtime.domain.execution import AgentTaskExecutor
+from axc_agent_engine.plugins.task_runtime.domain.execution_scope import task_execution_scope
+from axc_agent_engine.plugins.task_runtime.domain.runtime import TaskRuntime
+from axc_agent_engine.plugins.task_runtime.errors import TaskError
+from axc_agent_engine.plugins.task_runtime.models import ExecutionPolicy, SettlementStatus, WorkspaceSpec
+from axc_agent_engine.plugins.task_runtime.verification import VerifierRegistry
 from tests.task_fixtures import contract, submitted_event
 from tests.tasks.test_runtime import resources, response, verify_count
 from tests.tasks.test_store_service import candidate
@@ -85,8 +85,8 @@ async def test_missing_or_invalid_verifier_never_fakes_acceptance(service):
 
 
 async def test_verification_evidence_must_exist_and_be_content_verified(service):
-	from axc_agent_engine.tasks.artifacts import artifact_reference
-	from axc_agent_engine.tasks.ownership import lease_for
+	from axc_agent_engine.plugins.task_runtime.domain.artifacts import artifact_reference
+	from axc_agent_engine.plugins.task_runtime.domain.ownership import lease_for
 
 	base = resources(service.store)
 	registry = VerifierRegistry()
@@ -157,7 +157,7 @@ async def test_competing_claim_returns_actual_owner_without_duplicate_execution(
 
 
 async def test_heartbeat_reports_external_cancellation_and_fences_expired_owner(service):
-	from axc_agent_engine.tasks.execution import TaskExecutionCancelled
+	from axc_agent_engine.plugins.task_runtime.domain.execution import TaskExecutionCancelled
 
 	runtime = TaskRuntime(resources(service.store), executor())
 	await service.submit(contract(policy=ExecutionPolicy(lease_seconds=1)), "root")

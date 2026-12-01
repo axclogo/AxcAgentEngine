@@ -4,22 +4,20 @@ import asyncio
 import tempfile
 from pathlib import Path
 
-from axc_agent_engine.storage.sqlite_tasks import SQLiteTaskStore
-from axc_agent_engine.storage.task_artifacts import FileTaskArtifactStore
-from axc_agent_engine.tasks import (
+from axc_agent_engine.adapters.storage.sqlite_tasks import SQLiteTaskStore
+from axc_agent_engine.adapters.storage.task_artifacts import FileTaskArtifactStore
+from axc_agent_engine.plugins.task_runtime.domain.execution import TaskExecution
+from axc_agent_engine.plugins.task_runtime.domain.runtime import TaskRuntime
+from axc_agent_engine.plugins.task_runtime.models import (
 	AcceptanceCheck,
 	RequirementRef,
 	RequirementRevision,
 	TaskContract,
-	TaskResources,
 	TaskResult,
-	TaskRuntime,
-	VerificationInput,
 	VerificationRecord,
-	VerifierRegistry,
 )
-from axc_agent_engine.tasks.execution import TaskExecution
-from axc_agent_engine.tasks.verification import result_hash
+from axc_agent_engine.plugins.task_runtime.resources import TaskResources
+from axc_agent_engine.plugins.task_runtime.verification import VerificationInput, VerifierRegistry, result_hash
 
 
 class ArithmeticExecutor:

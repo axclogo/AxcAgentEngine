@@ -2,13 +2,17 @@
 
 import pytest
 
-from axc_agent_engine.core.context import ExecutionConfig, ExecutionContext
-from axc_agent_engine.core.llm_caller import LLMCaller
-from axc_agent_engine.core.plugin_manager import PluginManager
-from axc_agent_engine.tasks.context import TASK_PROMPT_PREFIX, ContextBuilder, assert_required_context
-from axc_agent_engine.tasks.contracts import Constraint, ExecutionPolicy, RequirementRevision
-from axc_agent_engine.tasks.errors import TaskError
-from axc_agent_engine.tasks.requirements import RequirementService
+from axc_agent_engine.extensions.execution import ExecutionConfig, ExecutionContext
+from axc_agent_engine.plugins.agent_runtime.plugin_manager import PluginManager
+from axc_agent_engine.plugins.model_runtime.caller import LLMCaller
+from axc_agent_engine.plugins.task_runtime.domain.context import (
+	TASK_PROMPT_PREFIX,
+	ContextBuilder,
+	assert_required_context,
+)
+from axc_agent_engine.plugins.task_runtime.domain.requirements import RequirementService
+from axc_agent_engine.plugins.task_runtime.errors import TaskError
+from axc_agent_engine.plugins.task_runtime.models import Constraint, ExecutionPolicy, RequirementRevision
 from tests.task_fixtures import contract
 from tests.tasks.test_runtime import resources
 
@@ -24,7 +28,7 @@ async def test_missing_inherited_constraint_cannot_be_submitted(service):
 			constraints=(Constraint(constraint_id="C1", text="禁止物理删除"),),
 		)
 	)
-	from axc_agent_engine.tasks.contracts import AcceptanceCheck, RequirementRef
+	from axc_agent_engine.plugins.task_runtime.models import AcceptanceCheck, RequirementRef
 
 	data = contract().model_copy(
 		update={
@@ -59,23 +63,23 @@ def test_changing_role_or_text_invalidates_required_context():
 			assert_required_context(messages, TASK_PROMPT_PREFIX + "原始契约")
 
 
-async def test_pre_llm_hook_cannot_remove_requirement_before_provider_call():
+async def test_pre_llm_hook_cannot_remove_requirement_before_provider_call(task_hooks):
 	class Manager:
 		def apply_pre_llm_call(self, ctx, messages, tools):
 			return [{"role": "user", "content": "被插件改写的任务"}], tools
 
 	ctx = ExecutionContext()
-	ctx.runtime.required_task_context = TASK_PROMPT_PREFIX + "原始契约"
+	ctx.runtime.extension_state["tasks.required_prompt"] = TASK_PROMPT_PREFIX + "原始契约"
 	caller = LLMCaller(primary=None, fallback=None, plugin_manager=Manager())
 	with pytest.raises(TaskError, match="removed or changed"):
 		await caller.call(ctx, [{"role": "user", "content": TASK_PROMPT_PREFIX + "原始契约"}], None)
 
 
-async def test_model_protocol_is_english_and_original_chinese_is_verbatim(service):
+async def test_model_protocol_is_english_and_original_chinese_is_verbatim(service, task_hooks):
 	import json
 	import re
 
-	from axc_agent_engine.tasks.context_encoding import decode_context
+	from axc_agent_engine.plugins.task_runtime.domain.context_encoding import decode_context
 	from tests.engine.test_engine_task_lifecycle import SequenceLLMProvider
 	from tests.tasks.test_information_flow import done
 
@@ -86,7 +90,7 @@ async def test_model_protocol_is_english_and_original_chinese_is_verbatim(servic
 		await service.get("task"), lease
 	)
 	ctx = ExecutionContext(config=ExecutionConfig(stream=False))
-	ctx.runtime.required_task_context = prepared.prompt
+	ctx.runtime.extension_state["tasks.required_prompt"] = prepared.prompt
 	provider = SequenceLLMProvider([done()])
 	await LLMCaller(provider, None, PluginManager([])).call(ctx, [{"role": "user", "content": prepared.prompt}], None)
 	prompt = provider.calls[0][0]["content"]
@@ -102,7 +106,7 @@ async def test_model_protocol_is_english_and_original_chinese_is_verbatim(servic
 async def test_prompt_hash_changes_without_changing_contract_digest(service, monkeypatch):
 	import hashlib
 
-	from axc_agent_engine.tasks import context, tool_context
+	from axc_agent_engine.plugins.task_runtime.domain import context, tool_context
 
 	assert tool_context.TASK_PROMPT_PREFIX is context.TASK_PROMPT_PREFIX
 	await service.submit(contract(), "key")

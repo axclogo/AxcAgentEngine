@@ -5,10 +5,10 @@ from types import SimpleNamespace
 import pytest
 from pydantic import ValidationError
 
+from axc_agent_engine.plugins.task_runtime.domain.execution import AgentTaskExecutor
+from axc_agent_engine.plugins.task_runtime.domain.runtime import TaskRuntime
+from axc_agent_engine.plugins.task_runtime.models import TaskStatus, TaskSubmission
 from axc_agent_engine.sidecar import OrchestrationPlan, OrchestrationService
-from axc_agent_engine.tasks.contracts import TaskStatus, TaskSubmission
-from axc_agent_engine.tasks.execution import AgentTaskExecutor
-from axc_agent_engine.tasks.runtime import TaskRuntime
 from tests.task_fixtures import contract, submitted_event
 from tests.tasks.test_runtime import resources, response
 

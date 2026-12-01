@@ -1,6 +1,6 @@
 import pytest
 
-from axc_agent_engine.core.input_messages import (
+from axc_agent_engine.plugin_support.messages import (
 	extract_last_user_message,
 	normalize_multimodal_messages,
 )

@@ -2,17 +2,19 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from axc_agent_engine.core.context import ExecutionConfig, ExecutionContext
-from axc_agent_engine.engine import EngineServices, EngineStorage
-from axc_agent_engine.plugins import PluginContext
-from axc_agent_engine.plugins.builtin.compress.context.boundary import (
+pytestmark = pytest.mark.usefixtures("auxiliary_services")
+
+from axc_agent_engine.extensions import PluginContext
+from axc_agent_engine.extensions.execution import ExecutionConfig, ExecutionContext
+from axc_agent_engine.extensions.host import HostServices, HostStorage
+from axc_agent_engine.extensions.resources import ResourceRegistry
+from axc_agent_engine.extensions.tool_output import ToolOutput
+from axc_agent_engine.plugins.compress.context.boundary import (
 	CompressionBoundary,
 	InMemoryCompressionBoundaryStore,
 	KVCompressionBoundaryStore,
 )
-from axc_agent_engine.plugins.builtin.compress.plugin import CompressPlugin
-from axc_agent_engine.runtime.resources import ResourceRegistry
-from axc_agent_engine.tools.tool_output import ToolOutput
+from axc_agent_engine.plugins.compress.plugin import CompressPlugin
 from tests.host import host_engine
 from tests.models import TextProvider, scripted_text_model
 
@@ -206,7 +208,7 @@ async def test_kv_boundary_store_requires_resources_and_uses_one_key_format():
 
 
 async def test_kv_clear_removes_encoded_records_only_for_agent():
-	from axc_agent_engine.storage.in_memory import InMemoryKVStore
+	from axc_agent_engine.adapters.storage.in_memory import InMemoryKVStore
 
 	kv = InMemoryKVStore()
 	store = KVCompressionBoundaryStore(kv)
@@ -226,9 +228,11 @@ async def test_reset_excludes_stale_summary_from_next_model_input(tmp_path):
 
 	import yaml
 
-	from axc_agent_engine import AgentModels, LLMMessage, LLMResponse, PluginRegistry
-	from axc_agent_engine.plugins.builtin import ReActPlugin
-	from axc_agent_engine.storage.in_memory import InMemoryKVStore
+	from axc_agent_engine.adapters.storage.in_memory import InMemoryKVStore
+	from axc_agent_engine.bundles.builtin import ReActPlugin
+	from axc_agent_engine.extensions.models import AgentModels
+	from axc_agent_engine.extensions.schema import LLMMessage, LLMResponse
+	from axc_agent_engine.plugins.agent_runtime.registry import PluginRegistry
 
 	class Model:
 		model = "offline"
@@ -251,7 +255,7 @@ async def test_reset_excludes_stale_summary_from_next_model_input(tmp_path):
 	registry = PluginRegistry()
 	registry.register_many([ReActPlugin, CompressPlugin])
 	engine = host_engine(
-		plugin_registry=registry, services=EngineServices(storage=EngineStorage(kv_store=InMemoryKVStore()))
+		plugin_registry=registry, services=HostServices(storage=HostStorage(kv_store=InMemoryKVStore()))
 	)
 	model = Model()
 
@@ -316,8 +320,8 @@ async def test_in_memory_boundary_clear_leaves_other_agents():
 
 @pytest.mark.parametrize("mounted", [False, True])
 def test_named_boundary_store_fails_if_missing_or_incomplete(mounted):
-	from axc_agent_engine.runtime.resources import ResourceNotFoundError, ResourceTypeError
-	from axc_agent_engine.storage.in_memory import InMemoryKVStore
+	from axc_agent_engine.adapters.storage.in_memory import InMemoryKVStore
+	from axc_agent_engine.extensions.resources import ResourceNotFoundError, ResourceTypeError
 
 	ctx = PluginContext(kv_store=InMemoryKVStore(), resources=ResourceRegistry({"named": object()} if mounted else {}))
 	with pytest.raises(ResourceTypeError if mounted else ResourceNotFoundError):
@@ -338,7 +342,7 @@ def test_named_boundary_store_fails_if_missing_or_incomplete(mounted):
 	],
 )
 async def test_corrupt_stored_boundary_stops_restore(key, value):
-	from axc_agent_engine.storage.in_memory import InMemoryKVStore
+	from axc_agent_engine.adapters.storage.in_memory import InMemoryKVStore
 
 	kv = InMemoryKVStore()
 	await kv.set("v2:compress:boundary:a:s", {"agent_name": "a", "session_id": "s", key: value})

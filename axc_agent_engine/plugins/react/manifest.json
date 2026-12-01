@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "id": "react",
+  "name": "ReAct",
+  "description": "Drive repeated model/tool rounds until completion or an explicit stop.",
+  "version": "0.1.0",
+  "entrypoints": {
+    "behavior": {
+      "id": "react",
+      "dependencies": [],
+      "provides": [],
+      "requires": [
+        "runtime.model_turn"
+      ]
+    },
+    "runtime": {
+      "id": "react_runtime",
+      "dependencies": [],
+      "provides": [
+        "runtime.model_turn",
+        "runtime.react_loop_factory",
+        "runtime.react_step_factory"
+      ],
+      "requires": [
+        "runtime.tool_executor"
+      ]
+    }
+  }
+}

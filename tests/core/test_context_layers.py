@@ -2,27 +2,29 @@
 
 import pytest
 
-from axc_agent_engine.plugins.builtin.compress.context.normalizer import normalize_messages, public_message
-from axc_agent_engine.plugins.builtin.compress.context.packer import pack_context
-from axc_agent_engine.plugins.builtin.compress.context.recall import (
+pytestmark = pytest.mark.usefixtures("auxiliary_services")
+
+from axc_agent_engine.adapters.storage.artifact_store import InMemoryArtifactStore
+from axc_agent_engine.extensions.tool_output import ToolOutput
+from axc_agent_engine.plugins.compress.context.normalizer import normalize_messages, public_message
+from axc_agent_engine.plugins.compress.context.packer import pack_context
+from axc_agent_engine.plugins.compress.context.recall import (
 	local_recall,
 	read_recall_resource,
 	write_recall_resource,
 )
-from axc_agent_engine.plugins.builtin.compress.context.recent_window import select_recent_window
-from axc_agent_engine.plugins.builtin.compress.context.scoring import keyword_score
-from axc_agent_engine.plugins.builtin.compress.context.summarizer import SessionSummarizer, summary_message
-from axc_agent_engine.plugins.builtin.compress.context.tool_result import (
+from axc_agent_engine.plugins.compress.context.recent_window import select_recent_window
+from axc_agent_engine.plugins.compress.context.scoring import keyword_score
+from axc_agent_engine.plugins.compress.context.summarizer import SessionSummarizer, summary_message
+from axc_agent_engine.plugins.compress.context.tool_result import (
 	externalize_large_tool_output,
 )
-from axc_agent_engine.plugins.builtin.compress.context.tool_summary import (
+from axc_agent_engine.plugins.compress.context.tool_summary import (
 	ToolObservation,
 	ToolSummaryService,
 	observation_from_output,
 	tool_summaries_message,
 )
-from axc_agent_engine.storage.artifact_store import InMemoryArtifactStore
-from axc_agent_engine.tools.tool_output import ToolOutput
 from tests.models import TextProvider, scripted_text_model
 
 
@@ -156,17 +158,14 @@ class TestPacker:
 		assert result.estimated_tokens <= 25
 
 	def test_required_context_over_budget_fails_explicitly(self):
-		from axc_agent_engine.tasks.errors import TaskError, TaskErrorCode
-
 		messages = normalize_messages(
 			[
 				{"role": "system", "content": "s" * 100},
 				{"role": "user", "content": "u" * 100},
 			]
 		)
-		with pytest.raises(TaskError) as caught:
+		with pytest.raises(ValueError, match="budget"):
 			pack_context(messages, max_input_tokens=20, reserve_output_tokens=5)
-		assert caught.value.code == TaskErrorCode.REQUIRED_INPUT_OVERFLOW
 
 
 class TestRecall:

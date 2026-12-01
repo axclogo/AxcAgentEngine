@@ -5,12 +5,12 @@ from __future__ import annotations
 import asyncio
 import sys
 
-from axc_agent_engine.plugins import PluginContext
-from axc_agent_engine.plugins.builtin.mcp.plugin import MCPPlugin
-from axc_agent_engine.plugins.builtin.mcp.support import MCPConnection
-from axc_agent_engine.plugins.builtin.mcp.support.normalization import normalize_call_result
-from axc_agent_engine.storage.artifact_store import InMemoryArtifactStore
-from axc_agent_engine.tools.registry import ToolRegistry
+from axc_agent_engine.adapters.storage.artifact_store import InMemoryArtifactStore
+from axc_agent_engine.extensions import PluginContext
+from axc_agent_engine.plugins.mcp.plugin import MCPPlugin
+from axc_agent_engine.plugins.mcp.support import MCPConnection
+from axc_agent_engine.plugins.mcp.support.normalization import normalize_call_result
+from axc_agent_engine.plugins.tool_runtime.tools.registry import ToolRegistry
 
 SERVER_CODE = r"""
 import json

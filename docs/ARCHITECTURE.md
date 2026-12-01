@@ -1,31 +1,97 @@
 # Architecture
 
+## Plugin foundation and ownership
+
+`kernel/` is the plugin foundation: registration, declared service dependencies, scoped injection,
+events, activation, rollback and cleanup. It imports only the standard library and its own modules.
+Importing it does not load Agent, models, tasks, planning or concrete plugins.
+
+The package root exports only `Kernel`, `Plugin`, `PluginManifest`, `Scope`, `ServiceKey`, the manifest parsers and the version. It does not
+export or instantiate an Agent application. Public execution DTOs, protocols and service keys live in
+`extensions/`; importing those contracts does not import a concrete plugin, even for type annotations.
+
+Every plugin folder has a required `manifest.json`, an entry point and English/Chinese README files.
+The shared parser validates package identity, display metadata, version, entrypoint IDs, plugin dependencies
+and provided/required interface IDs. Runtime and behavior registration use that same parsed manifest.
+Hard plugin dependencies refer to registration IDs within one Kernel; service dependencies permit interchangeable
+providers. Typed `ServiceKey` bindings must match the declared interface set exactly. No manifest imports code.
+Plugin versions do not negotiate interface compatibility; a breaking interface uses a new service ID.
+
+`bundles.default.create_agent_host()` is the explicit official composition entry point. It mounts the
+selected runtime plugins and obtains the host factory through a service key. Supplying a parent kernel
+selects that composition; missing services fail. The `AgentHost` and `Agent` implementations live in
+`plugins/agent_runtime/` and never choose default bundles themselves.
+
+| Directory | Responsibility |
+| --- | --- |
+| `kernel/` | Generic registration, service graph, scopes, events and lifecycle |
+| `extensions/` | Public DTOs, protocols, typed service keys and dispatch contracts |
+| `bundles/` | Explicit official compositions and optional behavior catalog |
+| `plugins/agent_runtime/` | Agent host, Agent execution and per-Agent hook dispatch |
+| `plugins/model_runtime/` | Model invocation, streaming aggregation and usage accounting |
+| `plugins/tool_runtime/` | Tool registration, orchestration and policy execution |
+| `plugins/session_runtime/` | Session and message history implementations |
+| `plugins/workflow_runtime/` | Workflow execution and checkpoint restoration |
+| `plugins/task_runtime/` | Public task contracts plus private task domain implementation |
+| `plugins/por/` | POR strategy and planning implementation |
+| `plugins/<name>/` | Other optional capabilities, manifest, configuration and bilingual guides |
+| `plugin_support/` | Shared pure helpers without implementation selection |
+| `adapters/` | Explicit host-selected model clients, stores, command executors, HTTP API and CLI |
+| `sidecar/` | Host-driven orchestration, evaluation and simulation applications |
+
+Runtime capabilities are provided by registered plugins. ReAct and risk assessment publish explicit runtime
+services; behavior instances are selected separately in Agent YAML. Every behavior instance is adapted to
+an independently owned Kernel plugin scope. The loader uses Kernel dependency validation and rollback;
+Agent shutdown does not run a second independent cleanup algorithm.
+
+Plugins cooperate through public ports and declared service keys. Agent/model/tool/session factories return
+Protocols, so replacements need not inherit official classes. Task delegation uses its public gateway without
+accessing internal stores or bindings. Human approval obtains risk classification and preview through services.
+Auxiliary model calls require a bound service scope; standalone hosts use `bind_model_services(scope)` explicitly.
+
+The kernel has no knowledge of Agent capabilities. Credentials, external clients and stores remain host-owned.
+Command tools require an injected `CommandExecutor`; missing resources fail before creating environments or
+running commands. Registering a service does not implicitly transfer ownership of injected host resources.
+
+Async `Kernel.mount` awaits transactional rollback. `mount_sync` withdraws failed publications immediately
+but retains deferred cleanup for an explicit awaited close. Missing providers, duplicate publication,
+cycles and incompatible service types fail. `Scope.before_close` registers work stoppage before resource
+release: close first quiesces plugins, then closes consumer scopes, then destroys providers in reverse order.
+Failed cleanup remains retryable. Long-lived consumers resolve services through their own child scopes;
+those borrows prevent provider unloading until the consumer scope closes. A root host lookup is a temporary
+lookup and does not pin its own providers indefinitely. Events support serial dispatch,
+parallel dispatch and value transformation through scope-owned subscriptions.
+
+See the [kernel contract](../axc_agent_engine/kernel/README.md) and
+[Chinese kernel guide](../axc_agent_engine/kernel/README.zh-CN.md).
+
 ## Ordinary Agent Data Flow
 
 ```
-Engine.__init__(services=EngineServices(...), resources, concurrency, plugin_registry, task_resources)
-  → create TaskRuntime only when TaskResources are explicitly supplied
+create_agent_host(services=HostServices(...), resources, concurrency, plugin_registry, runtime_plugins)
+  → create the default runtime composition or a child of the explicitly supplied kernel
+  → publish the Agent lookup service and mount explicitly supplied runtime plugins
   → receive explicit PluginRegistry (empty by default)
-  → create ExecutionServices(artifact_store, message_bus, task_runtime,
+  → create ExecutionServices(artifact_store, message_bus, capabilities,
       audit_sink, checkpoint_store, command_executor, policy_evaluator)
 
-Engine.load_agent_template(yaml)
+AgentHost.load_agent_template(yaml)
   → parse YAML → AgentConfig
   → return AgentTemplate
 
 AgentTemplate.instantiate(models=AgentModels(...), mounts=..., metadata=..., overrides=...)
   → materialize AgentConfig with overrides
   → bind Agent-level model objects
-  → create PluginContext (agent-level LLM, stores, task_runtime)
+  → create PluginContext (agent-level LLM, stores, capability scope)
   → validate plugin schemas and dependency graph → initialize dependencies first
   → create Agent with an internally scoped SessionManager
   → select the strategy, register plugin tools, then freeze the tool registry
-  → register Agent for typed task execution (no bus consumer)
+  → make the Agent available through the host Agent lookup service
   → return Agent
 
 Agent.chat/stream(message, session_id, llm_options)
   → _execution_context(request)
-      → clone Engine-provided ExecutionServices into ExecutionContext
+      → clone AgentHost-provided ExecutionServices into ExecutionContext
       → write agent_name/session_id metadata
   → _create_executor(ctx) binds the selected strategy and its run-scoped runtime
   → restore session context
@@ -59,20 +125,20 @@ Agent.chat/stream(message, session_id, llm_options)
 
 ## Typed Assembly and Function Boundaries
 
-`EngineServices` groups host persistence (`EngineStorage`), execution ports (`ExecutionPorts`),
+`HostServices` groups host persistence (`HostStorage`), execution ports (`ExecutionPorts`),
 input acquisition and the workflow factory. These are Python runtime objects, never YAML configuration.
 `AgentDefinition` holds identity and behavior; `AgentModels` binds providers;
 `AgentResources` binds sessions, tools and execution ports, with `AgentScheduling` owning admission/workflow ports.
-The engine depends only on these contracts and plugin abstractions, not concrete builtin implementations.
+Only the bundle selects default implementations; the host and execution components depend on public service contracts.
 
 `RunContext` carries model options, run options and attribution into request normalization.
 `RunRequest.create` still validates and snapshots dictionaries and messages per run.
 `ArtifactLifetime` makes run ownership, durability and expiration consistent across text, bytes and file references.
 Typed option objects replace wide signatures; no catch-all keyword adapters preserve the old interfaces.
 
-`ExecutionServices` extends host ports with engine-owned run control, task runtime and event delivery.
-Supplying these internal fields through `EngineServices` fails immediately. Tool orchestration deadlines
-are declared by each tool through `orchestration_timeout`; the kernel never selects a protocol by tool name.
+`ExecutionServices` extends host ports with run control, the capability scope and event delivery.
+Supplying these internal fields through `HostServices` fails immediately. Tool orchestration deadlines
+are declared by each tool through `orchestration_timeout`; generic tool orchestration never selects a protocol by tool name.
 Unexpected tool exceptions propagate independently of effect tracking. Recoverable business rejections
 use `ToolOutput.error`; only actual engine deadline expiry becomes an execution timeout result.
 
@@ -128,17 +194,17 @@ In auto mode the router hands a detected plan to PORRunner. In por_first mode th
 
 ## Multi-Agent Collaboration
 
-Engineering collaboration uses a single durable task kernel:
+Engineering collaboration explicitly mounts the durable task runtime plugin:
 
 ```
 Host requirement revision → immutable TaskContract → transactional submission
   → claim with lease / fence → build required context manifest
-  → task-bound Agent run with protected context and per-run kernel tools
+  → task-bound Agent run with protected context and per-run task tools
   → submit_task_result → staged immutable TaskResult + artifact references
   → independent host verifiers → accepted / failed / blocked
 ```
 
-- collaboration and swarm use `PluginContext.task_runtime`; no dispatcher or reply strings.
+- Collaboration and swarm resolve `TASKS` through `PluginContext.capabilities`; the task plugin owns this public key. Missing task services fail. There is no dispatcher or reply-string protocol.
 - `serve()` scans persisted ready rows. Submission does not depend on worker subscription timing.
 - Task-mode POR uses `ContractPORLoop`: `por_first` plans strict delegated contracts; `auto` stays in ReAct without guessing a task graph from text. Local dialogue POR steps carry no delivery acceptance authority.
 - Model candidates only enter through `submit_task_result`; bounded validation errors return to the same attempt. Terminal text is not parsed as a candidate. Trusted host `TaskExecutor` implementations return typed `TaskResult`.
@@ -160,20 +226,20 @@ See [Task runtime](TASK_RUNTIME.md) for contracts, resources, recovery and the b
 Dependencies are projected into `DependencyContext`, separating authoritative status and verifier evidence
 from candidate claims without exposing worker credentials or internal workspace roots. Publication and task
 observations carry protected `ToolOutput.context_records`. Exact value/reference encoding removes repetition;
-ordinary history summaries cannot replace these records. After plugin hooks, `LLMCaller` checks their presence
+ordinary history summaries cannot replace these records. After plugin hooks, the active task execution extension checks their presence
 and the configured estimated input budget including tool schemas. Required UTF-8 byte limits are also enforced.
 `prompt_hash` audits input bytes and does not participate in the contract digest.
 
 Task execution uses a per-run tool registry overlay for result/disposition tools; the shared Agent registry
 is not mutated. The overlay still sees late plugin registrations, such as MCP tools. Custom execution strategies
-used for tasks must execute the kernel submission tool and stop on its accepted proposal; a plain text reply loop
+used for tasks must execute the task submission tool and stop on its accepted proposal; a plain text reply loop
 alone cannot deliver a task result.
 
 ### File changes and compaction operations
 
 File write/append/edit tools return `FileChange` metadata; HITL dry-run previews check the original hash again
 before execution. Compress maintains rolling summary boundaries and emits success/failure events. Hosts query
-or trigger compaction through `Engine.get_compaction_state` / `compact_session`; these are not model tools.
+or trigger compaction through `AgentHost.get_compaction_state` / `compact_session`; these are not model tools.
 See [plugin declarations](PLUGIN_DECLARATIONS.md) for receipt fields, budgets, event channels and concurrency errors.
 
 ## Plugin Hook Lifecycle
@@ -248,9 +314,10 @@ engine for `save`, `load`, `delete`, and `clear`. Persistence implementations
 store the scope as part of the key and do not derive it from the Agent's public
 name at call time.
 
-Engine injects stores, message bus, audit sink, checkpoint store, custom policy,
+AgentHost injects stores, message bus, audit sink, checkpoint store, custom policy,
 and command executor services into every Agent-created ExecutionContext.
 
+Session loading uses only the requested `(scope_id, session_id)` key; it does not fall back to unscoped records or infer their ownership.
 
 ## Resume and cleanup
 

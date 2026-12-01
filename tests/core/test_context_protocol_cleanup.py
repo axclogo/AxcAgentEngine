@@ -2,12 +2,12 @@
 
 import pytest
 
-from axc_agent_engine.core.context import ExecutionContext
-from axc_agent_engine.core.llm_caller import LLMCaller
-from axc_agent_engine.core.plugin_manager import PluginManager
-from axc_agent_engine.plugins.builtin.compress.plugin import CompressPlugin
-from axc_agent_engine.plugins.context import PluginContext
-from axc_agent_engine.tools.tool_output import ToolOutput
+from axc_agent_engine.extensions.context import PluginContext
+from axc_agent_engine.extensions.execution import ExecutionContext
+from axc_agent_engine.extensions.tool_output import ToolOutput
+from axc_agent_engine.plugins.agent_runtime.plugin_manager import PluginManager
+from axc_agent_engine.plugins.compress.plugin import CompressPlugin
+from axc_agent_engine.plugins.model_runtime.caller import LLMCaller
 from tests.engine.test_engine_task_lifecycle import SequenceLLMProvider, _response
 
 
@@ -55,7 +55,7 @@ def test_removed_truncation_argument_is_not_silently_ignored(method):
 
 
 def test_non_mapping_message_is_not_silently_discarded():
-	from axc_agent_engine.plugins.builtin.compress.context.normalizer import normalize_messages
+	from axc_agent_engine.plugins.compress.context.normalizer import normalize_messages
 
 	with pytest.raises(TypeError, match="mapping"):
 		normalize_messages([None])

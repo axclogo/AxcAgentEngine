@@ -4,8 +4,11 @@ import asyncio
 
 import pytest
 
-from axc_agent_engine.storage.memory_tasks import InMemoryTaskStore
-from axc_agent_engine.tasks.contracts import (
+from axc_agent_engine.adapters.storage.memory_tasks import InMemoryTaskStore
+from axc_agent_engine.plugins.task_runtime.domain.requirements import RequirementService
+from axc_agent_engine.plugins.task_runtime.domain.service import TaskService
+from axc_agent_engine.plugins.task_runtime.errors import TaskError, TaskErrorCode
+from axc_agent_engine.plugins.task_runtime.models import (
 	ContextManifest,
 	ExecutionPolicy,
 	RequirementRevision,
@@ -14,10 +17,7 @@ from axc_agent_engine.tasks.contracts import (
 	TaskStatus,
 	VerificationRecord,
 )
-from axc_agent_engine.tasks.errors import TaskError, TaskErrorCode
-from axc_agent_engine.tasks.requirements import RequirementService
-from axc_agent_engine.tasks.service import TaskService
-from axc_agent_engine.tasks.verification import result_hash
+from axc_agent_engine.plugins.task_runtime.verification import result_hash
 from tests.task_fixtures import contract
 
 

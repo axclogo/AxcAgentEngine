@@ -2,20 +2,20 @@
 
 import pytest
 
-from axc_agent_engine.core.context import (
+from axc_agent_engine.adapters.storage.artifact_store import InMemoryArtifactStore
+from axc_agent_engine.extensions.execution import (
 	ExecutionConfig,
 	ExecutionContext,
 	ExecutionServices,
 	ExecutionState,
 )
-from axc_agent_engine.core.plugin_manager import PluginManager
-from axc_agent_engine.core.schema import ToolDefinition
-from axc_agent_engine.storage.artifact_store import InMemoryArtifactStore
-from axc_agent_engine.tools.context import ToolContext
-from axc_agent_engine.tools.executor import execute_tool
-from axc_agent_engine.tools.orchestrator import execute_tool_calls
-from axc_agent_engine.tools.registry import ToolRegistry
-from axc_agent_engine.tools.tool_output import ToolOutput
+from axc_agent_engine.extensions.schema import ToolDefinition
+from axc_agent_engine.extensions.tool_context import ToolContext
+from axc_agent_engine.extensions.tool_output import ToolOutput
+from axc_agent_engine.plugins.agent_runtime.plugin_manager import PluginManager
+from axc_agent_engine.plugins.tool_runtime.tools.executor import execute_tool
+from axc_agent_engine.plugins.tool_runtime.tools.registry import ToolRegistry
+from tests.tool_host import host_tool_calls as execute_tool_calls
 
 
 class TestExecutionServices:
@@ -221,20 +221,20 @@ class TestExecutorToolOutputEnforcement:
 
 class TestToolResultContextView:
 	def test_result_property_returns_context_view(self):
-		from axc_agent_engine.tools.executor import ToolResult
+		from axc_agent_engine.extensions.tool_result import ToolResult
 
 		output = ToolOutput.text("hello world")
 		tr = ToolResult(tool_call_id="1", tool_name="t", arguments={}, output=output, success=True)
 		assert tr.context_view() == "hello world"
 
 	def test_result_property_none_output(self):
-		from axc_agent_engine.tools.executor import ToolResult
+		from axc_agent_engine.extensions.tool_result import ToolResult
 
 		tr = ToolResult(tool_call_id="1", tool_name="t", arguments={}, success=False, error="err")
 		assert tr.context_view() == ""
 
 	def test_context_view_long_content(self):
-		from axc_agent_engine.tools.executor import ToolResult
+		from axc_agent_engine.extensions.tool_result import ToolResult
 
 		output = ToolOutput.text("x" * 5000)
 		tr = ToolResult(tool_call_id="1", tool_name="t", arguments={}, output=output, success=True)

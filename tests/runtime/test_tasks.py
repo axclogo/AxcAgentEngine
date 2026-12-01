@@ -2,7 +2,7 @@ import asyncio
 
 import pytest
 
-from axc_agent_engine.runtime.tasks import cancel_and_wait
+from axc_agent_engine.plugin_support.streams import cancel_and_wait
 
 
 @pytest.mark.asyncio

@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "id": "swarm",
+  "name": "并行调度",
+  "description": "Submit batches of dependent contract tasks; host resources control concurrency.",
+  "version": "4.0.0",
+  "entrypoints": {
+    "behavior": {
+      "id": "swarm",
+      "dependencies": [],
+      "provides": [],
+      "requires": [
+        "tasks.runtime"
+      ]
+    }
+  }
+}

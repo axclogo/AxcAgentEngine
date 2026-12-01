@@ -4,22 +4,26 @@ from dataclasses import replace
 import pytest
 import yaml
 
-from axc_agent_engine import AgentModels, Event, EventType, InMemoryCheckpointStore, PluginRegistry
-from axc_agent_engine.core.context import ExecutionServices
-from axc_agent_engine.core.errors import PluginInitError
-from axc_agent_engine.core.run_request import RunRequest
-from axc_agent_engine.engine import EngineServices
-from axc_agent_engine.plugins.builtin import PORPlugin, ReActPlugin
-from axc_agent_engine.plugins.config_schema import config_schema
-from axc_agent_engine.plugins.strategy import ExecutionStrategyPlugin
-from axc_agent_engine.runtime.checkpoint import CheckpointStatus
+from axc_agent_engine.adapters.storage.checkpoints import InMemoryCheckpointStore
+from axc_agent_engine.bundles.builtin import PORPlugin, ReActPlugin
+from axc_agent_engine.extensions.checkpoint import CheckpointStatus
+from axc_agent_engine.extensions.config_schema import config_schema
+from axc_agent_engine.extensions.errors import PluginInitError
+from axc_agent_engine.extensions.events import Event, EventType
+from axc_agent_engine.extensions.execution import ExecutionServices
+from axc_agent_engine.extensions.host import HostServices
+from axc_agent_engine.extensions.models import AgentModels
+from axc_agent_engine.extensions.run_request import RunRequest
+from axc_agent_engine.extensions.strategy import ExecutionStrategyPlugin
+from axc_agent_engine.plugins.agent_runtime.registry import PluginRegistry
 from tests.host import host_engine
+from tests.manifests import behavior_manifest
 from tests.planning.test_routing_integration import PLAN_CONTENT, RoutingProvider
 
 
 class CountPlugin(ExecutionStrategyPlugin):
-	name = "count"
-	config_schema = config_schema(name, "Count", "Count steps", [])
+	manifest = behavior_manifest("count")
+	config_schema = config_schema(manifest.id, "Count", "Count steps", [])
 
 	def create_loop(self, runtime):
 		class Counter:
@@ -43,7 +47,7 @@ def template(tmp_path, plugins, strategy="", store=None, *, audit=None):
 	registry.register_many([ReActPlugin, PORPlugin, CountPlugin])
 	engine = host_engine(
 		plugin_registry=registry,
-		services=EngineServices(execution=ExecutionServices(checkpoint_store=store, audit_sink=audit)),
+		services=HostServices(execution=ExecutionServices(checkpoint_store=store, audit_sink=audit)),
 	)
 	path = tmp_path / "agent.yaml"
 	path.write_text(yaml.safe_dump({"name": "test", "plugins": plugins, "runtime": {"strategy": strategy}}))
@@ -210,8 +214,9 @@ async def test_loop_must_finish_and_closes_at_first_terminal(tmp_path, mock_llm,
 
 
 async def test_strategy_runtime_applies_tool_policy_and_preserves_terminal_metadata(tmp_path, mock_llm, monkeypatch):
-	from axc_agent_engine import InMemoryAuditSink, ToolDefinition
-	from axc_agent_engine.plugins.testing import assert_tool_denied
+	from axc_agent_engine.adapters.storage.audit import InMemoryAuditSink
+	from axc_agent_engine.extensions.schema import ToolDefinition
+	from axc_agent_engine.plugin_support.testing import assert_tool_denied
 
 	audit = InMemoryAuditSink()
 
@@ -258,7 +263,7 @@ async def test_strategy_runtime_applies_tool_policy_and_preserves_terminal_metad
 
 
 async def test_external_contract_checks_and_early_stream_close(tmp_path, mock_llm, monkeypatch):
-	from axc_agent_engine.plugins.testing import (
+	from axc_agent_engine.plugin_support.testing import (
 		assert_cancellable_run,
 		assert_isolated_runs,
 		assert_stream_closes,
@@ -309,7 +314,7 @@ async def test_external_contract_checks_and_early_stream_close(tmp_path, mock_ll
 
 @pytest.mark.parametrize("scenario", ["round_budget", "time_budget", "cancel"])
 async def test_external_runtime_enforces_run_budgets(tmp_path, mock_llm, monkeypatch, scenario):
-	from axc_agent_engine.core.errors import ExecutionTimeoutError, MaxRoundsError
+	from axc_agent_engine.extensions.errors import ExecutionTimeoutError, MaxRoundsError
 
 	class Driver:
 		def __init__(self, runtime):
@@ -329,7 +334,7 @@ async def test_external_runtime_enforces_run_budgets(tmp_path, mock_llm, monkeyp
 	try:
 		agent = spec.instantiate(models=AgentModels(default=mock_llm), overrides={"runtime.max_rounds": 1})
 		if scenario == "cancel":
-			from axc_agent_engine.plugins.testing import assert_stream_contract
+			from axc_agent_engine.plugin_support.testing import assert_stream_contract
 
 			await assert_stream_contract(agent.stream("hi"), EventType.CANCELLED, "cancelled by host")
 		else:
@@ -349,7 +354,7 @@ async def test_external_runtime_enforces_run_budgets(tmp_path, mock_llm, monkeyp
 	],
 )
 async def test_contract_detects_invalid_streams(items, expected, error):
-	from axc_agent_engine.plugins.testing import assert_stream_contract
+	from axc_agent_engine.plugin_support.testing import assert_stream_contract
 
 	async def invalid():
 		for item in items:
@@ -372,8 +377,8 @@ async def test_resume_requires_checkpoint_before_model_call(tmp_path, mock_llm):
 
 @pytest.mark.parametrize("strategy", ["react", "por"])
 async def test_closing_official_stream_releases_active_model_call(tmp_path, strategy):
-	from axc_agent_engine import LLMStreamChunk
-	from axc_agent_engine.plugins.testing import assert_stream_closes
+	from axc_agent_engine.extensions.schema import LLMStreamChunk
+	from axc_agent_engine.plugin_support.testing import assert_stream_closes
 
 	released = asyncio.Event()
 
@@ -397,7 +402,7 @@ async def test_closing_official_stream_releases_active_model_call(tmp_path, stra
 
 
 async def test_resume_reports_cancellation_to_text_caller(tmp_path, mock_llm, monkeypatch):
-	from axc_agent_engine.core.errors import CancelledError
+	from axc_agent_engine.extensions.errors import CancelledError
 
 	store = InMemoryCheckpointStore()
 	engine, spec = template(tmp_path, {"count": {"enabled": True}}, store=store)
@@ -420,7 +425,7 @@ async def test_resume_reports_cancellation_to_text_caller(tmp_path, mock_llm, mo
 
 
 async def test_inspection_of_deferred_tool_never_executes_custom_policy(tmp_path, mock_llm, monkeypatch):
-	from axc_agent_engine import ToolDefinition
+	from axc_agent_engine.extensions.schema import ToolDefinition
 
 	class Policy:
 		def evaluate(self, request):
@@ -429,7 +434,7 @@ async def test_inspection_of_deferred_tool_never_executes_custom_policy(tmp_path
 	registry = PluginRegistry()
 	registry.register(CountPlugin)
 	engine = host_engine(
-		plugin_registry=registry, services=EngineServices(execution=ExecutionServices(policy_evaluator=Policy()))
+		plugin_registry=registry, services=HostServices(execution=ExecutionServices(policy_evaluator=Policy()))
 	)
 	path = tmp_path / "agent.yaml"
 	path.write_text("name: inspector\nplugins: {count: {enabled: true}}")
@@ -479,8 +484,8 @@ async def test_total_timeout_closes_blocked_custom_loop(tmp_path, mock_llm, monk
 
 @pytest.mark.parametrize("parallel,limit,peak_expected", [(False, 4, 1), (True, 2, 2)])
 async def test_custom_loop_respects_host_tool_limits(tmp_path, mock_llm, monkeypatch, parallel, limit, peak_expected):
-	from axc_agent_engine import ToolDefinition
-	from axc_agent_engine.tools.tool_output import ToolOutput
+	from axc_agent_engine.extensions.schema import ToolDefinition
+	from axc_agent_engine.extensions.tool_output import ToolOutput
 
 	active = peak = 0
 

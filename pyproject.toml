@@ -68,7 +68,7 @@ Repository = "https://github.com/axclogo/AxcAgentEngine"
 Issues = "https://github.com/axclogo/AxcAgentEngine/issues"
 
 [project.scripts]
-axc = "axc_agent_engine.cli:main"
+axc = "axc_agent_engine.adapters.cli:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["axc_agent_engine"]

@@ -4,7 +4,8 @@ import time
 
 import pytest
 
-from axc_agent_engine import ArtifactLifetime, InMemoryArtifactStore
+from axc_agent_engine.adapters.storage.artifact_store import InMemoryArtifactStore
+from axc_agent_engine.extensions.artifacts import ArtifactLifetime
 
 
 @pytest.mark.parametrize("kind", ["text", "bytes", "file_ref"])

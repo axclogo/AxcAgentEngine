@@ -2,8 +2,8 @@
 
 import pytest
 
-from axc_agent_engine.tools.decorator import ToolOptions, tool
-from axc_agent_engine.tools.tool_output import ToolOutput
+from axc_agent_engine.extensions.tool import ToolOptions, tool
+from axc_agent_engine.extensions.tool_output import ToolOutput
 
 
 class TestDecoratorToolOutputEnforcement:

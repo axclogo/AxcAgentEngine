@@ -1,0 +1,40 @@
+{
+  "schema_version": 1,
+  "id": "agent_runtime",
+  "name": "Agent runtime",
+  "description": "This plugin implements `AgentHost`, Agent execution, request driving, behavior-plugin loading, and run lifecycle management. These implementations live in this directory; the kernel contains no Agent behavior.",
+  "version": "0.1.0",
+  "entrypoints": {
+    "runtime": {
+      "id": "agent_runtime",
+      "dependencies": [],
+      "provides": [
+        "runtime.agent_factory",
+        "runtime.agent_host_factory",
+        "runtime.executor_factory"
+      ],
+      "requires": [
+        "runtime.model_caller_factory",
+        "runtime.session_factory",
+        "runtime.tool_registry_factory",
+        "runtime.tool_executor",
+        "runtime.workflow_factory",
+        "runtime.tool_policy_factory",
+        "runtime.message_store_factory",
+        "runtime.model_run"
+      ]
+    },
+    "host": {
+      "id": "agent_host",
+      "dependencies": [],
+      "provides": [
+        "runtime.agent_lookup"
+      ],
+      "requires": [
+        "runtime.agent_factory",
+        "runtime.session_factory",
+        "runtime.tool_registry_factory"
+      ]
+    }
+  }
+}

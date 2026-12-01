@@ -7,15 +7,16 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from axc_agent_engine.adapters.storage.task_artifacts import InMemoryTaskArtifactStore
+from axc_agent_engine.plugins.task_runtime.domain.execution import AgentTaskExecutor
+from axc_agent_engine.plugins.task_runtime.domain.runtime import TaskRuntime
+from axc_agent_engine.plugins.task_runtime.errors import TaskError
+from axc_agent_engine.plugins.task_runtime.models import TaskSubmission, VerificationRecord
+from axc_agent_engine.plugins.task_runtime.resources import TaskResources
+from axc_agent_engine.plugins.task_runtime.verification import VerifierRegistry, result_hash
 from axc_agent_engine.sidecar.multi_agent.session import MultiAgentEventSink, MultiAgentSession, SessionConfig
 from axc_agent_engine.sidecar.multi_agent.types import MultiAgentEventType, SessionMode
-from axc_agent_engine.storage.task_artifacts import InMemoryTaskArtifactStore
-from axc_agent_engine.tasks.contracts import TaskSubmission, VerificationRecord
-from axc_agent_engine.tasks.errors import TaskError
-from axc_agent_engine.tasks.execution import AgentTaskExecutor
-from axc_agent_engine.tasks.runtime import TaskResources, TaskRuntime
-from axc_agent_engine.tasks.verification import VerifierRegistry, result_hash
-from tests.task_fixtures import contract, submitted_event
+from tests.task_fixtures import contract, submitted_event, task_scope
 
 
 def session_resources(service, replies):
@@ -171,7 +172,7 @@ async def test_debate_example_injects_model_for_semantic_stop(service, monkeypat
 		name = "pro" if path.endswith("agent_pro.yaml") else "con"
 		return SimpleNamespace(instantiate=lambda **kwargs: SimpleNamespace(name=name))
 
-	engine = SimpleNamespace(tasks=runtime, load_agent_template=template, close=runtime.close)
+	engine = SimpleNamespace(capabilities=task_scope(runtime), load_agent_template=template, close=runtime.close)
 	monkeypatch.setattr(example, "discussion_host", AsyncMock(return_value=(engine, factory)))
 	monkeypatch.setattr(example, "_agent_models", lambda: SimpleNamespace(default=utility))
 	await example.main()

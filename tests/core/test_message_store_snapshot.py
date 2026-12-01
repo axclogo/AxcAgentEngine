@@ -1,6 +1,6 @@
 """Tests for #3 MessageStore snapshot/rollback."""
 
-from axc_agent_engine.core.message_store import MessageStore
+from axc_agent_engine.plugins.session_runtime.messages import MessageStore
 
 
 class TestMessageStoreSnapshot:
@@ -86,7 +86,7 @@ class TestMessageStoreSnapshot:
 	def test_error_message_format(self):
 		"""Verify tool error messages use Chinese format."""
 		ms = MessageStore()
-		from axc_agent_engine.tools.executor import ToolResult
+		from axc_agent_engine.extensions.tool_result import ToolResult
 
 		results = [ToolResult(tool_call_id="t1", tool_name="test", arguments={}, error="fail", success=False)]
 		ms.append_tool_results(results)

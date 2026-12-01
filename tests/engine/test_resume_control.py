@@ -5,11 +5,13 @@ import runpy
 
 import pytest
 
-from axc_agent_engine import Event, EventType, InMemoryCheckpointStore, ToolDefinition
-from axc_agent_engine.planning.checkpointing import plan_to_state
-from axc_agent_engine.planning.planner import Plan, PlanStep
-from axc_agent_engine.runtime.checkpoint import Checkpoint
-from axc_agent_engine.tools.tool_output import ToolOutput
+from axc_agent_engine.adapters.storage.checkpoints import InMemoryCheckpointStore
+from axc_agent_engine.extensions.checkpoint import Checkpoint
+from axc_agent_engine.extensions.events import Event, EventType
+from axc_agent_engine.extensions.schema import ToolDefinition
+from axc_agent_engine.extensions.tool_output import ToolOutput
+from axc_agent_engine.plugins.por.planning.checkpointing import plan_to_state
+from axc_agent_engine.plugins.por.planning.planner import Plan, PlanStep
 from tests.engine.test_live_input import EXAMPLES, CountPlugin, PausedModel, collect, host
 
 
@@ -240,7 +242,7 @@ async def test_resume_checks_each_tool_result_before_processing_input(tmp_path, 
 
 
 async def test_por_drains_input_received_while_revising_before_dispatch(tmp_path, monkeypatch):
-	from axc_agent_engine.planning.planning_service import PlanningService
+	from axc_agent_engine.plugins.por.planning.planning_service import PlanningService
 
 	entered, release = asyncio.Event(), asyncio.Event()
 	revisions = []
@@ -277,7 +279,7 @@ async def test_por_drains_input_received_while_revising_before_dispatch(tmp_path
 
 @pytest.mark.parametrize("phase", ["step_failed", "replan", "step_done"])
 async def test_resume_failed_por_step_preserves_outcome(tmp_path, monkeypatch, phase):
-	from axc_agent_engine.core.schema import StepStatus
+	from axc_agent_engine.extensions.schema import StepStatus
 
 	failed = PlanStep(1, "original write", status=StepStatus.FAILED)
 	plan = Plan("finish", [failed, PlanStep(2, "build")])
@@ -294,7 +296,7 @@ async def test_resume_failed_por_step_preserves_outcome(tmp_path, monkeypatch, p
 		plan.steps[1].description = "replacement"
 		return plan
 
-	monkeypatch.setattr("axc_agent_engine.planning.por_runner.replan", revise)
+	monkeypatch.setattr("axc_agent_engine.plugins.por.planning.por_runner.replan", revise)
 	model = runpy.run_path(str(EXAMPLES / "09_live_input/run.py"))["DemoModel"]()
 	model.release.set()
 	store = InMemoryCheckpointStore()
@@ -374,8 +376,8 @@ async def test_invalid_por_resume_phase_stops_before_dispatch(tmp_path, phase):
 
 
 async def test_exhausted_replan_budget_keeps_failed_step_terminal(tmp_path):
-	from axc_agent_engine.core.constants import MAX_REPLAN_COUNT
-	from axc_agent_engine.core.schema import StepStatus
+	from axc_agent_engine.extensions.constants import MAX_REPLAN_COUNT
+	from axc_agent_engine.extensions.schema import StepStatus
 
 	plan = Plan("goal", [PlanStep(1, "external write", status=StepStatus.FAILED)], replan_count=MAX_REPLAN_COUNT)
 	state = plan_to_state(plan, 1, "step_failed")
@@ -410,7 +412,7 @@ async def test_invalid_checkpoint_stops_before_model_or_new_write(tmp_path, fiel
 
 @pytest.mark.parametrize("complete", [True, False])
 async def test_por_resume_at_round_limit_only_summarizes_completed_work(tmp_path, complete):
-	from axc_agent_engine.core.schema import RuntimeConfig, StepStatus
+	from axc_agent_engine.extensions.schema import RuntimeConfig, StepStatus
 
 	step = PlanStep(
 		1, "write", status=StepStatus.DONE if complete else StepStatus.PENDING, result="saved" if complete else ""

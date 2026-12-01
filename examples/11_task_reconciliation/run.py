@@ -8,31 +8,37 @@ import tempfile
 from pathlib import Path
 from typing import Literal
 
-from axc_agent_engine import AgentModels, Engine, LLMConfig, PluginRegistry
-from axc_agent_engine.core.schema import ToolDefinition
-from axc_agent_engine.llm.client import OpenAIClient
-from axc_agent_engine.llm.provider import LLMProvider
-from axc_agent_engine.plugins.base import BasePlugin
-from axc_agent_engine.plugins.builtin import CollaborationPlugin
-from axc_agent_engine.plugins.config_schema import config_schema
-from axc_agent_engine.plugins.context import PluginContext
-from axc_agent_engine.plugins.declarations import CapabilityDeclaration, ToolDeclaration
-from axc_agent_engine.storage.sqlite_tasks import SQLiteTaskStore
-from axc_agent_engine.storage.task_artifacts import FileTaskArtifactStore
-from axc_agent_engine.tasks import (
+from axc_agent_engine.adapters.llm.client import OpenAIClient
+from axc_agent_engine.adapters.llm.config import LLMConfig
+from axc_agent_engine.adapters.storage.sqlite_tasks import SQLiteTaskStore
+from axc_agent_engine.adapters.storage.task_artifacts import FileTaskArtifactStore
+from axc_agent_engine.bundles.builtin import CollaborationPlugin
+from axc_agent_engine.bundles.default import create_agent_host
+from axc_agent_engine.extensions.base import BasePlugin
+from axc_agent_engine.extensions.config_schema import config_schema
+from axc_agent_engine.extensions.context import PluginContext
+from axc_agent_engine.extensions.declarations import CapabilityDeclaration, ToolDeclaration
+from axc_agent_engine.extensions.model_provider import LLMProvider
+from axc_agent_engine.extensions.models import AgentModels
+from axc_agent_engine.extensions.schema import ToolDefinition
+from axc_agent_engine.extensions.tool_output import ToolOutput
+from axc_agent_engine.kernel import load_manifest
+from axc_agent_engine.plugins.agent_runtime.host import AgentHost
+from axc_agent_engine.plugins.agent_runtime.registry import PluginRegistry
+from axc_agent_engine.plugins.task_runtime.contracts import TASKS
+from axc_agent_engine.plugins.task_runtime.domain.execution import TaskExecutionFailed
+from axc_agent_engine.plugins.task_runtime.errors import TaskError
+from axc_agent_engine.plugins.task_runtime.models import (
 	AcceptanceCheck,
 	ExecutionPolicy,
 	RequirementRef,
 	RequirementRevision,
 	TaskContract,
-	TaskResources,
 	VerificationRecord,
-	VerifierRegistry,
 )
-from axc_agent_engine.tasks.errors import TaskError
-from axc_agent_engine.tasks.execution import TaskExecutionFailed
-from axc_agent_engine.tasks.verification import VerificationInput, result_hash
-from axc_agent_engine.tools.tool_output import ToolOutput
+from axc_agent_engine.plugins.task_runtime.plugin import task_runtime_plugin
+from axc_agent_engine.plugins.task_runtime.resources import TaskResources
+from axc_agent_engine.plugins.task_runtime.verification import VerificationInput, VerifierRegistry, result_hash
 
 
 class DisconnectLedger:
@@ -69,9 +75,8 @@ class DisconnectLedger:
 
 
 class DisconnectProbe(BasePlugin):
-	name = "disconnect_probe"
-	display_name = "写入断连测试"
-	config_schema = config_schema(name, display_name, "Isolated write-disconnect fixture.", [])
+	manifest = load_manifest(Path(__file__).with_name("manifest.json"), entrypoint="behavior")
+	config_schema = config_schema(manifest.id, manifest.name, "Isolated write-disconnect fixture.", [])
 	tool_declarations = (
 		ToolDeclaration(
 			"probe_write",
@@ -148,10 +153,14 @@ async def run_case(model: LLMProvider, directory: Path, outcome: Literal["applie
 	)
 	registry = PluginRegistry()
 	registry.register_many([CollaborationPlugin, DisconnectProbe])
-	engine = Engine(
+	engine = create_agent_host(
 		plugin_registry=registry,
-		task_resources=TaskResources(
-			scope_id="demo", store=store, artifacts=FileTaskArtifactStore(artifacts), verifiers=verifiers
+		runtime_plugins=(
+			task_runtime_plugin(
+				TaskResources(
+					scope_id="demo", store=store, artifacts=FileTaskArtifactStore(artifacts), verifiers=verifiers
+				)
+			),
 		),
 	)
 	path = directory / "worker.yaml"
@@ -170,7 +179,7 @@ async def run_case(model: LLMProvider, directory: Path, outcome: Literal["applie
 		await engine.close()
 
 
-async def submit(engine: Engine) -> None:
+async def submit(engine: AgentHost) -> None:
 	source = (
 		"Call probe_write exactly once with value receipt-complete. Do not repeat a write after an unknown outcome. "
 		'Submit output {"delivered":true} only if delivery is verified. If execution is interrupted, '
@@ -178,10 +187,10 @@ async def submit(engine: Engine) -> None:
 		"An empty ledger means not_applied, one exact receipt-complete value means applied, "
 		"and an incomplete value means partial. Never infer state from an error message."
 	)
-	await engine.requirements.create(
+	await engine.capabilities.require(TASKS).requirements.create(
 		RequirementRevision(scope_id="demo", requirement_id="delivery", revision=1, source_text=source)
 	)
-	await engine.tasks.submit(
+	await engine.capabilities.require(TASKS).submit(
 		TaskContract(
 			scope_id="demo",
 			task_id="root",
@@ -201,13 +210,13 @@ async def submit(engine: Engine) -> None:
 	)
 
 
-async def execute_case(engine: Engine, ledger: DisconnectLedger, outcome: str) -> dict:
+async def execute_case(engine: AgentHost, ledger: DisconnectLedger, outcome: str) -> dict:
 	error = None
 	try:
-		await asyncio.wait_for(engine.tasks.execute("root"), 180)
+		await asyncio.wait_for(engine.capabilities.require(TASKS).execute("root"), 180)
 	except (TaskError, TaskExecutionFailed, TimeoutError) as exc:
 		error = {"type": type(exc).__name__, "message": str(exc)}
-	record = await engine.tasks.get("root")
+	record = await engine.capabilities.require(TASKS).get("root")
 	actual = await ledger.read()
 	receipt = record.attempts[-1].reconciliation if record.attempts else None
 	observed = [item.observed for item in receipt.effects] if receipt else []

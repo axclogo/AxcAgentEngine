@@ -6,15 +6,19 @@ from pathlib import Path
 
 from single_reply import SingleReplyPlugin
 
-from axc_agent_engine import AgentModels, Engine, LLMConfig, PluginRegistry
-from axc_agent_engine.llm.client import OpenAIClient
-from axc_agent_engine.plugins.builtin import PORPlugin
+from axc_agent_engine.adapters.llm.client import OpenAIClient
+from axc_agent_engine.adapters.llm.config import LLMConfig
+from axc_agent_engine.bundles.builtin import PORPlugin
+from axc_agent_engine.bundles.default import create_agent_host
+from axc_agent_engine.extensions.models import AgentModels
+from axc_agent_engine.plugins.agent_runtime.host import AgentHost
+from axc_agent_engine.plugins.agent_runtime.registry import PluginRegistry
 
 
-def create_engine() -> Engine:
+def create_engine() -> AgentHost:
 	registry = PluginRegistry()
 	registry.register_many([SingleReplyPlugin, PORPlugin])
-	return Engine(plugin_registry=registry)
+	return create_agent_host(plugin_registry=registry)
 
 
 async def main() -> None:

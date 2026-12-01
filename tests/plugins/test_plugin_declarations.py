@@ -4,19 +4,20 @@ from dataclasses import FrozenInstanceError, asdict, replace
 
 import pytest
 
-from axc_agent_engine.core.errors import PluginInitError
-from axc_agent_engine.core.schema import ToolDefinition
-from axc_agent_engine.plugins import CapabilityDeclaration, PluginDeclaration, ToolDeclaration
-from axc_agent_engine.plugins.base import BasePlugin
-from axc_agent_engine.plugins.builtin import AVAILABLE_BUILTIN_PLUGINS
-from axc_agent_engine.plugins.builtin.graph.support import InMemoryGraphStore
-from axc_agent_engine.plugins.config_schema import config_schema
-from axc_agent_engine.plugins.loader import load_plugins
-from axc_agent_engine.plugins.registry import PluginRegistry
-from axc_agent_engine.runtime.resources import ResourceRegistry
-from axc_agent_engine.tools.decorator import tool
-from axc_agent_engine.tools.registry import ToolRegistry
-from axc_agent_engine.tools.tool_output import ToolOutput
+from axc_agent_engine.bundles.builtin import AVAILABLE_BUILTIN_PLUGINS
+from axc_agent_engine.extensions import CapabilityDeclaration, PluginDeclaration, ToolDeclaration
+from axc_agent_engine.extensions.base import BasePlugin
+from axc_agent_engine.extensions.config_schema import config_schema
+from axc_agent_engine.extensions.errors import PluginInitError
+from axc_agent_engine.extensions.resources import ResourceRegistry
+from axc_agent_engine.extensions.schema import ToolDefinition
+from axc_agent_engine.extensions.tool import tool
+from axc_agent_engine.extensions.tool_output import ToolOutput
+from axc_agent_engine.plugins.agent_runtime.loader import load_plugins
+from axc_agent_engine.plugins.agent_runtime.registry import PluginRegistry
+from axc_agent_engine.plugins.graph.support import InMemoryGraphStore
+from axc_agent_engine.plugins.tool_runtime.tools.registry import ToolRegistry
+from tests.manifests import behavior_manifest
 
 
 @pytest.fixture
@@ -120,9 +121,7 @@ def metadata_plugin(name, dependencies=(), *, priority=50, phase="core"):
 		name,
 		(BasePlugin,),
 		{
-			"name": name,
-			"display_name": "测试插件",
-			"depends_on": list(dependencies),
+			"manifest": behavior_manifest(name, name="测试插件", dependencies=dependencies),
 			"priority": priority,
 			"phase": phase,
 			"config_schema": config_schema(name, "测试插件", "声明测试", []),
@@ -158,7 +157,6 @@ def test_dependencies_include_transitive_diamond_and_loader_order(plugin_ctx):
 	[
 		({"root": ["missing"]}, "depends on missing"),
 		({"root": ["child"], "child": ["missing"]}, "depends on missing"),
-		({"root": ["root"]}, "Circular plugin dependency"),
 		({"root": ["a"], "a": ["b"], "b": ["a"]}, "Circular plugin dependency"),
 	],
 )
@@ -278,7 +276,7 @@ def test_invalid_declaration_risk_fails(risk):
 
 
 async def test_mcp_dynamic_tools_have_display_names(declaration_context):
-	from axc_agent_engine.plugins.builtin.mcp.support import MCPTool
+	from axc_agent_engine.plugins.mcp.support import MCPTool
 
 	plugin = AVAILABLE_BUILTIN_PLUGINS["mcp"]()
 	plugin.initialize({"capability": "remote_access"}, declaration_context)

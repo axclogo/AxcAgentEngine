@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-from axc_agent_engine.core.events import Event, EventType
-from axc_agent_engine.planning.graph_runtime import PORGraphRuntime
-from axc_agent_engine.planning.graph_state import PORGraphResult, PORGraphState
-from axc_agent_engine.planning.planner import Plan, PlanStep
+from axc_agent_engine.extensions.events import Event, EventType
+from axc_agent_engine.plugins.por.planning.graph_runtime import PORGraphRuntime
+from axc_agent_engine.plugins.por.planning.graph_state import PORGraphResult, PORGraphState
+from axc_agent_engine.plugins.por.planning.planner import Plan, PlanStep
 
 
 class RecordingPORService:

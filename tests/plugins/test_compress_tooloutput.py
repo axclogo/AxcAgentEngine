@@ -4,12 +4,14 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from axc_agent_engine.core.context import ExecutionContext
-from axc_agent_engine.plugins import PluginContext
-from axc_agent_engine.plugins.builtin.compress.plugin import CompressPlugin
-from axc_agent_engine.runtime.resources import ResourceRegistry
-from axc_agent_engine.storage.artifact_store import InMemoryArtifactStore
-from axc_agent_engine.tools.tool_output import ToolOutput
+pytestmark = pytest.mark.usefixtures("auxiliary_services")
+
+from axc_agent_engine.adapters.storage.artifact_store import InMemoryArtifactStore
+from axc_agent_engine.extensions import PluginContext
+from axc_agent_engine.extensions.execution import ExecutionContext
+from axc_agent_engine.extensions.resources import ResourceRegistry
+from axc_agent_engine.extensions.tool_output import ToolOutput
+from axc_agent_engine.plugins.compress.plugin import CompressPlugin
 from tests.models import TextProvider
 
 
@@ -312,7 +314,7 @@ class TestCompressPluginRecall:
 class TestSafetyPluginWithToolOutput:
 	@pytest.mark.asyncio
 	async def test_pii_masking_on_tooloutput_text(self):
-		from axc_agent_engine.plugins.builtin.safety.plugin import SafetyPlugin
+		from axc_agent_engine.plugins.safety.plugin import SafetyPlugin
 
 		p = SafetyPlugin()
 		p.initialize({"pii_masking": True}, None)
@@ -323,7 +325,7 @@ class TestSafetyPluginWithToolOutput:
 
 	@pytest.mark.asyncio
 	async def test_pii_masking_on_summary(self):
-		from axc_agent_engine.plugins.builtin.safety.plugin import SafetyPlugin
+		from axc_agent_engine.plugins.safety.plugin import SafetyPlugin
 
 		p = SafetyPlugin()
 		p.initialize({"pii_masking": True}, None)
@@ -333,7 +335,7 @@ class TestSafetyPluginWithToolOutput:
 
 	@pytest.mark.asyncio
 	async def test_no_masking_when_disabled(self):
-		from axc_agent_engine.plugins.builtin.safety.plugin import SafetyPlugin
+		from axc_agent_engine.plugins.safety.plugin import SafetyPlugin
 
 		p = SafetyPlugin()
 		p.initialize({"pii_masking": False}, None)
@@ -344,7 +346,7 @@ class TestSafetyPluginWithToolOutput:
 	@pytest.mark.asyncio
 	async def test_json_content_not_masked(self):
 		"""PII masking only applies to str content."""
-		from axc_agent_engine.plugins.builtin.safety.plugin import SafetyPlugin
+		from axc_agent_engine.plugins.safety.plugin import SafetyPlugin
 
 		p = SafetyPlugin()
 		p.initialize({"pii_masking": True}, None)

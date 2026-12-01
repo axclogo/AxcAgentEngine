@@ -1,9 +1,11 @@
 import pytest
 
-from axc_agent_engine.core.context import ExecutionContext, ExecutionServices
-from axc_agent_engine.observability.audit import InMemoryAuditSink
-from axc_agent_engine.plugins import PluginContext
-from axc_agent_engine.plugins.builtin.memory.plugin import (
+pytestmark = pytest.mark.usefixtures("auxiliary_services")
+
+from axc_agent_engine.adapters.storage.audit import InMemoryAuditSink
+from axc_agent_engine.extensions import PluginContext
+from axc_agent_engine.extensions.execution import ExecutionContext, ExecutionServices
+from axc_agent_engine.plugins.memory.plugin import (
 	MemoryPlugin,
 	MemoryPrivacyPolicy,
 	MemoryRepository,
@@ -15,8 +17,8 @@ from axc_agent_engine.plugins.builtin.memory.plugin import (
 	_normalize_fact_text,
 	_public_memory,
 )
-from axc_agent_engine.plugins.builtin.memory.support.graph import DefaultEntityResolver, GraphMemory
-from axc_agent_engine.plugins.builtin.memory.support.service import (
+from axc_agent_engine.plugins.memory.support.graph import DefaultEntityResolver, GraphMemory
+from axc_agent_engine.plugins.memory.support.service import (
 	InMemoryMemoryStore,
 	MemoryAttributes,
 	MemoryItem,

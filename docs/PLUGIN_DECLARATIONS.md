@@ -1,14 +1,12 @@
-# 3.4.0 插件声明接口与内置清单
+# 插件声明接口与内置清单
 
-本地开发版本，待宿主对接验收；尚未发布到包索引、未打 tag。
+本文是工具、能力、人工交互和宿主操作的接口参考。插件开发方法见[开发指南](PLUGIN_DEVELOPMENT.md)，各插件的配置和资源要求见[插件目录](PLUGINS.md)。
 
 ## 公开接口
 
 ```python
-from axc_agent_engine.plugins import (
-    CapabilityDeclaration, DeclarationRisk, PluginDeclaration, ToolDeclaration,
-)
-from axc_agent_engine.plugins.registry import PluginRegistry
+from axc_agent_engine.extensions import CapabilityDeclaration, DeclarationRisk, PluginDeclaration, ToolDeclaration
+from axc_agent_engine.plugins.agent_runtime.registry import PluginRegistry
 ```
 
 接口签名（说明用，不是函数调用）：
@@ -26,6 +24,7 @@ PluginDeclaration(
     depends_on: tuple[str, ...], dynamic_tools: bool = False, host_operations: tuple[str, ...] = (), exclusive_host_operations: tuple[str, ...] = (),
 )
 
+PluginRegistry.get_plugin_manifest(self, plugin_name: str) -> PluginManifest
 PluginRegistry.get_plugin_declaration(self, plugin_name: str) -> PluginDeclaration
 PluginRegistry.get_plugin_dependencies(self, plugin_name: str) -> list[str]
 PluginRegistry.register_factory(
@@ -34,7 +33,7 @@ PluginRegistry.register_factory(
 ```
 
 三个声明类型都是不可变 dataclass，可以通过 `dataclasses.asdict()` 转成可 JSON 序列化的数据。
-插件类声明字段：`tool_declarations`、`capability_declarations`、`dynamic_tools`、`host_operations`、`exclusive_host_operations`，依赖沿用 `depends_on`。
+插件类声明字段：`tool_declarations`、`capability_declarations`、`dynamic_tools`、`host_operations`、`exclusive_host_operations`，依赖由 `manifest.json` 的入口 `dependencies` 声明，`depends_on` 仅为只读派生视图。
 类注册、声明查询、依赖查询和配置 Schema 查询均不构造插件或 Agent，不调用工厂、不访问宿主资源。
 普通函数工厂必须提供 `plugin_cls=`；以插件类作为 factory 时自动使用该类。实际构造发生于 create/load。
 
@@ -42,10 +41,10 @@ PluginRegistry.register_factory(
 phase、priority 排序。同阶段同优先级按广度优先依赖发现顺序（`depends_on` 顺序）。
 只校验当前插件的依赖闭包，未注册插件、缺失依赖或环抛 `PluginInitError`。
 
-`ToolDefinition` 新增 `display_name: str = ""`，注册时必须为非空字符串（纯空白也拒绝），否则抛
-`ValueError`；普通注册和 late registration 一致。`@tool` 新增关键字参数
+`ToolDefinition.display_name: str = ""`，注册时必须为非空字符串（纯空白也拒绝），否则抛
+`ValueError`；普通注册和 late registration 一致。`@tool` 接受关键字参数
 `display_name: str = ""`，例如 `@tool(name="lookup", display_name="查询资料")`。
-显示名不进入 OpenAI 工具 Schema。第三方迁移要求见 [插件开发文档](PLUGIN_DEVELOPMENT.md#static-declarations-340)。
+显示名不进入 OpenAI 工具 Schema。第三方工具声明要求见[插件开发指南](PLUGIN_DEVELOPMENT.md#配置和静态声明)。
 
 ## 模型说明与界面显示名
 
@@ -56,12 +55,11 @@ phase、priority 排序。同阶段同优先级按广度优先依赖发现顺序
 `PluginInitError`。注册及加载阶段校验声明，错误声明不能进入执行阶段。
 动态 MCP 工具的说明来自服务器；宿主提供的 Agent description 按原样返回。
 
-A2A 使用 `tasks.context.TASK_PROMPT_PREFIX` 和
-`tasks.tool_context.PERSISTENT_TOOL_RESULTS_PREFIX` 识别模型上下文，调用方应引用同一常量。
-旧中文前缀不再识别，不提供双路径兼容。协议说明与候选 Schema 使用英文，但不规定 Agent
+任务插件负责生成和识别任务协议上下文；调用方通过公开任务契约接入，不手工拼接内部提示前缀。
+协议说明与候选 Schema 使用英文，但不规定 Agent
 生成内容的语言；用户需求原文、约束、objective、上游结果及产物内容均按原样传递。
 `prompt_hash` 是 ContextManifest 中对完整提示 UTF-8 字节的审计哈希，不参与 TaskContract.digest。
-本次更新会改变 prompt_hash，不会仅因提示措辞更新改变原契约 digest。
+提示文本变化会改变 `prompt_hash`；仅改变提示措辞不会改变任务契约的 digest。
 
 ## 声明含义
 
@@ -69,9 +67,9 @@ A2A 使用 `tasks.context.TASK_PROMPT_PREFIX` 和
 所有内置插件当前 `depends_on=()`；除 MCP 外均为 `dynamic_tools=False`。
 
 能力风险仅为声明信息，授权与界面提示由宿主决定。工具风险与能力风险是两个不同字段，
-本次保留既有工具 `risk_level`；因此 `memory_delete` 工具为 dangerous 而对应能力为 safe，
-`builtin_tools` 中 shell 等工具现有 `risk_level` 为 safe，而对应能力明确为 dangerous。
-运行时的 RiskGuard 分类还会应用其现有规则；宿主应分别使用两类风险数据，不能把 safe 当作自动授权。
+例如 `memory_delete` 工具为 dangerous 而对应能力为 safe，
+`builtin_tools` 中 shell 等工具的 `risk_level` 为 safe，而对应能力明确为 dangerous。
+运行时的 RiskGuard 分类还会应用分类规则；宿主应分别使用两类风险数据，不能把 safe 当作自动授权。
 
 ## builtin_tools（内置工具）
 
@@ -125,7 +123,7 @@ A2A 使用 `tasks.context.TASK_PROMPT_PREFIX` 和
 不会把参数拒绝误记为已经开始的写入。已执行且结果未知的写操作必须先核对；上级通过真实只读证据调用 `reconcile_task`，或宿主使用 `resolve`。
 
 `reconcile_task` 不是只读工具，走同一能力门禁及 `human_in_the_loop.pre_tool_call`；其核对记录与状态原子提交，
-不创建需另行核对的外部写意图。审批请求新增 `reconciliation` 字段（其他工具为 null），包含目标、
+不创建需另行核对的外部写意图。审批请求的 `reconciliation` 字段（其他工具为 null），包含目标、
 持久未知写入、模型结论和已验证只读调用摘要。字段、根任务专用运行和宿主队列入口见
 [任务运行时](TASK_RUNTIME.md#模型核对未知写入)。
 
@@ -178,7 +176,7 @@ A2A 使用 `tasks.context.TASK_PROMPT_PREFIX` 和
 
 ### 人工交互通道
 
-公开入口：`from axc_agent_engine import InteractionChannel, InteractionRequestClosedError`。
+公开入口：`from axc_agent_engine.extensions.interaction import InteractionChannel, InteractionRequestClosedError`。
 宿主为每次 Agent 运行创建一个通道，通过 `run_options={"interaction_channel": channel}` 注入。
 通道只属于一次运行；恢复 checkpoint 时也须创建新通道。同一运行的并行执行步骤共用该通道，
 独立任务、尝试和根核对运行使用不同通道。通道不写入 checkpoint，也不从旧运行恢复未答请求。
@@ -224,9 +222,8 @@ channel.reply(request_id, {"answer": "选择第二项"})
 宿主正常接入只创建、消费和回复。缺少通道且策略要求审批时明确拒绝：`当前运行环境没有配置人工交互通道`。
 未加载审批插件或策略不要求审批时，不会伪造交互请求。
 
-这是破坏性接口替换：删除旧 `approval_queue` / `response_queue` 运行选项、
-`ToolContext.request_queue` / `response_queue`、裸字符串回答及插件 `resolve_approval`。
-不保留双路径或共享队列监听器；旧运行选项直接报错。任务运行接入见
+人工交互通过每次运行独立的 `InteractionChannel` 传递请求和结构化回复。
+任务运行接入见
 [TaskResources.run_options](TASK_RUNTIME.md#宿主审批接入)。
 
 ## knowledge（知识库）
@@ -354,14 +351,14 @@ channel.reply(request_id, {"answer": "选择第二项"})
 | `list_traces` | 列出执行追踪 | `trace_read` | safe |
 
 
-## 文件改动与上下文压缩（本地待验收，未发布）
+## 文件改动与上下文压缩
 
 ### 文件差异
 
-顶层导出 `FileChange`（不可变 dataclass，`to_dict()` 返回 JSON 对象）：
+公开类型 `FileChange`（不可变 dataclass，`to_dict()` 返回 JSON 对象）：
 
 ```python
-from axc_agent_engine import FileChange
+from axc_agent_engine.extensions.file_change import FileChange
 ```
 
 字段签名：
@@ -391,7 +388,7 @@ FileChange(
 `ToolDeclaration.produces_file_changes: bool = False` 为静态公开声明，上述三个工具为 `True`。
 宿主通过声明判断是否展示文件差异，不通过工具名判断。Shell 不提供此记录。
 
-HITL 的审批请求增加 `file_changes: list[dict]`；没有文件预览的工具返回空列表。
+HITL 的审批请求包含 `file_changes: list[dict]`；没有文件预览的工具返回空列表。
 工具运行时通过 `ToolDefinition.preview(arguments, context) -> Awaitable[ToolOutput]` 提供无写入预览，
 与实际执行共用变更计算。预览先检查路径、能力策略、参数及匹配条件；失败直接返回工具错误，不发审批请求。
 审批哈希与参数保存在引擎内部的单次调用状态，不接受模型参数伪装。
@@ -406,7 +403,8 @@ compress 的 `PluginDeclaration.host_operations` 为
 
 ```python
 from dataclasses import asdict
-from axc_agent_engine import CompactionState, Engine
+from axc_agent_engine.extensions.compaction import CompactionState
+from axc_agent_engine.bundles.default import create_agent_host
 
 state = await engine.get_compaction_state(agent_name, session_id)
 state = await engine.compact_session(agent_name, session_id)
@@ -423,7 +421,6 @@ state = await engine.compact_session(agent_name, session_id)
 会话运行或排队中立即报 `会话运行中，不能压缩`；手动压缩期间新运行受同一会话互斥保护。
 未加载 compress、摘要关闭、没有可压缩轮次、边界持久化关闭、空 session_id、Agent 不存在均明确报错。
 不同会话可以继续运行。摘要失败保留旧成功边界并抛出原异常，不返回旧摘要冒充成功。
-移除原 `summary.max_failures` 熔断兜底；旧配置和旧 `compressed_rounds` 边界字段不兼容。
 
 ### 事件订阅
 
@@ -448,13 +445,13 @@ event = await engine.events.get()
 调用前置条件不满足直接报错，不伪造“已尝试压缩”事件。所有状态与差异均由引擎提供，宿主不需要读取工作目录。
 
 
-## A2A 内核提交工具与验收器声明
+## 任务插件提交工具与验收器声明
 
-`submit_task_result` 和 `replace_failed_task` 由任务执行边界注入本次运行的工具注册表，
-不属于 collaboration 的静态六工具清单，不会改变共享 Agent 的注册表或暴露给普通会话。
+`submit_task_result` 和 `replace_failed_task` 由任务插件的执行边界注入本次运行的工具注册表，
+不属于 collaboration 的静态工具清单，不会改变共享 Agent 的注册表或暴露给普通会话。
 结果工具 Schema 随当前契约生成；协作工具的 `checks` Schema 随宿主 `VerifierRegistry` 声明生成。
 宿主必须通过 `register(id, verifier, *, description, rule_schema)` 注册验收器，英文说明供模型发现用途，
-Schema 供模型填参及引擎提交前严格校验。完整协议、错误行为与迁移说明见 [TASK_RUNTIME.md](TASK_RUNTIME.md)。
+Schema 供模型填参及引擎提交前严格校验。完整协议与错误行为见 [TASK_RUNTIME.md](TASK_RUNTIME.md)。
 
 `submit_task_result` 使用 `ToolDefinition.on_call` 持久计数，`ends_run` 在成功时结束本轮工具序列和模型循环；
 `replace_failed_task` 记录处置后继续运行。两者的

@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "id": "session_runtime",
+  "name": "Session management",
+  "description": "Provides `SESSION_FACTORY` for isolated Agent sessions. Optional persistence is supplied by the host; the provider does not create external storage.",
+  "version": "0.1.0",
+  "entrypoints": {
+    "runtime": {
+      "id": "session_runtime",
+      "dependencies": [],
+      "provides": [
+        "runtime.session_factory",
+        "runtime.message_store_factory"
+      ],
+      "requires": []
+    }
+  }
+}

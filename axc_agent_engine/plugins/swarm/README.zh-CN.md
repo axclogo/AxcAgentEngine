@@ -1,0 +1,50 @@
+# swarm
+
+[English](README.md)
+
+## 用途
+
+批量提交具有依赖关系的契约任务，由宿主资源控制并发。
+
+## 注册与配置
+
+```python
+from axc_agent_engine.plugins.swarm.plugin import SwarmPlugin
+
+registry.register(SwarmPlugin)
+```
+
+```yaml
+plugins:
+  swarm:
+    enabled: true
+```
+
+先在宿主插件注册表注册插件类，再在 Agent YAML 中启用。运行期资源归宿主持有并显式注入，YAML 仅声明配置值。
+
+## 配置参数
+
+| 参数 | 默认值 | 说明 |
+| --- | --- | --- |
+| `allowed_agents` | `[]` | 允许委派的 Agent；空列表表示不限制。 |
+| `denied_agents` | `[]` | 禁止委派的 Agent。 |
+
+## 工具与依赖
+
+声明工具：`delegate_tasks`
+
+声明的运行时服务（`required_services`）：`TASKS`。内核在加载时校验服务，并保持依赖直到插件关闭。
+
+## 源码与验证
+
+入口：[plugin.py](plugin.py). 配置 Schema 与公开声明是权威契约；可选功能可能需要额外宿主资源。参见[插件开发规范](../../../docs/PLUGIN_DEVELOPMENT.md)与[声明清单](../../../docs/PLUGIN_DECLARATIONS.md)。
+
+## 运行时依赖
+
+必须先通过 `create_agent_host(runtime_plugins=(task_runtime_plugin(resources),))` 挂载任务服务，
+再初始化本插件。任务存储、产物存储和独立验收器由宿主提供。通过任务插件公开的 `TASKS` 服务契约
+取得运行时；缺少服务直接报错。Agent 级 `depends_on` 为空不代表任务服务可省略。
+
+## 清单与注册
+
+[manifest.json](manifest.json) 是注册元数据来源，声明包标识、版本、职责说明，以及每个入口独立的服务与插件依赖。宿主显式选择入口，注册时先校验清单再初始化。清单不会自动安装依赖或创建宿主资源。

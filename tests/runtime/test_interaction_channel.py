@@ -5,9 +5,9 @@ import asyncio
 import pytest
 from pydantic import ValidationError
 
-from axc_agent_engine import InteractionChannel, InteractionRequestClosedError
-from axc_agent_engine.core.run_request import RunOptions
-from axc_agent_engine.plugins.builtin import HumanInTheLoopPlugin
+from axc_agent_engine.bundles.builtin import HumanInTheLoopPlugin
+from axc_agent_engine.extensions.interaction import InteractionChannel, InteractionRequestClosedError
+from axc_agent_engine.extensions.run_request import RunOptions
 from tests.interaction_fixtures import interaction_channel, no_interaction
 
 
@@ -136,8 +136,8 @@ def test_old_run_options_and_untyped_channels_are_rejected(options):
 
 
 async def test_parallel_step_contexts_share_channel_without_copying_pending_state():
-	from axc_agent_engine.core.context import ExecutionContext
-	from axc_agent_engine.tools.context import ToolContext
+	from axc_agent_engine.extensions.execution import ExecutionContext
+	from axc_agent_engine.extensions.tool_context import ToolContext
 
 	parent = ExecutionContext()
 	parent.runtime.interaction_channel = interaction_channel()

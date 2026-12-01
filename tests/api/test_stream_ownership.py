@@ -5,8 +5,8 @@ import json
 
 import pytest
 
-from axc_agent_engine.api.routes.chat import ChatMessage, ChatRequest, _stream_response
-from axc_agent_engine.core.events import Event, EventType
+from axc_agent_engine.adapters.api.routes.chat import ChatMessage, ChatRequest, _stream_response
+from axc_agent_engine.extensions.events import Event, EventType
 
 
 def request():
@@ -40,7 +40,10 @@ async def test_stream_reset_and_terminal_usage_preserve_wire_protocol(terminal):
 			yield Event.delta("old plan")
 			yield Event(type=EventType.PLAN_CREATED)
 			yield Event.delta("he")
-			yield Event.tool_args_preview("lookup", "call", arguments_preview="{}", arguments_delta="{", index=2)
+			yield Event.tool_args_preview("lookup", "call", arguments_preview="{", arguments_delta="{", index=2)
+			yield Event.tool_args_preview(
+				"lookup", "call", arguments_preview='{"query":"中文"}', arguments_delta='"query":"中文"}', index=2
+			)
 			yield Event.tool_call("lookup", "call", {"query": "中文"})
 			yield Event(type=terminal, content="hello", metadata={"usage": {"input_tokens": 5, "output_tokens": 3}})
 
@@ -54,8 +57,10 @@ async def test_stream_reset_and_terminal_usage_preserve_wire_protocol(terminal):
 		for item in chunks
 		if item["choices"] and "tool_calls" in item["choices"][0]["delta"]
 	]
-	assert calls[0]["index"] == 2 and calls[0]["function"]["arguments"] == "{"
-	assert json.loads(calls[1]["function"]["arguments"]) == {"query": "中文"}
+	assert len(calls) == 2
+	assert [call["index"] for call in calls] == [0, 0]
+	assert calls[0]["id"] == "call" and "id" not in calls[1]
+	assert json.loads("".join(call["function"]["arguments"] for call in calls)) == {"query": "中文"}
 	usage = [item["usage"] for item in chunks if "usage" in item]
 	assert usage == (
 		[] if terminal == EventType.ERROR else [{"prompt_tokens": 5, "completion_tokens": 3, "total_tokens": 8}]

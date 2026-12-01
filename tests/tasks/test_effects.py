@@ -2,9 +2,9 @@
 
 import pytest
 
-from axc_agent_engine.tasks.binding import TaskBinding
-from axc_agent_engine.tasks.contracts import ExecutionPolicy, TaskStatus
-from axc_agent_engine.tasks.errors import TaskError
+from axc_agent_engine.plugins.task_runtime.domain.binding import TaskBinding
+from axc_agent_engine.plugins.task_runtime.errors import TaskError
+from axc_agent_engine.plugins.task_runtime.models import ExecutionPolicy, TaskStatus
 from tests.task_fixtures import contract
 from tests.tasks.test_store_service import candidate
 
@@ -45,8 +45,8 @@ async def test_rejected_result_with_known_writes_needs_host_reconciliation(servi
 	await binding.finish_write(effect, True)
 	await candidate(service, lease)
 	record = await service.begin_verification(lease)
-	from axc_agent_engine.tasks.contracts import VerificationRecord
-	from axc_agent_engine.tasks.verification import result_hash
+	from axc_agent_engine.plugins.task_runtime.models import VerificationRecord
+	from axc_agent_engine.plugins.task_runtime.verification import result_hash
 
 	check = VerificationRecord(
 		check_id="count",

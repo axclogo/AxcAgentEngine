@@ -5,12 +5,17 @@ from collections.abc import AsyncIterator
 import httpx
 import pytest
 
-from axc_agent_engine.core.context import ExecutionConfig, ExecutionContext
-from axc_agent_engine.core.errors import ProviderAuthError, ProviderBadRequestError, RetryableProviderError
-from axc_agent_engine.core.llm_caller import LLMCaller
-from axc_agent_engine.core.plugin_manager import PluginManager
-from axc_agent_engine.llm.client import OpenAIClient
-from axc_agent_engine.llm.config import LLMConfig
+from axc_agent_engine.adapters.llm.client import OpenAIClient, OpenAIResponseParser
+from axc_agent_engine.adapters.llm.config import LLMConfig
+from axc_agent_engine.extensions.errors import (
+	ProviderAuthError,
+	ProviderBadRequestError,
+	ProviderError,
+	RetryableProviderError,
+)
+from axc_agent_engine.extensions.execution import ExecutionConfig, ExecutionContext
+from axc_agent_engine.plugins.agent_runtime.plugin_manager import PluginManager
+from axc_agent_engine.plugins.model_runtime.caller import LLMCaller
 
 
 class UnreadBody(httpx.AsyncByteStream):
@@ -107,3 +112,16 @@ async def test_permanent_stream_errors_are_not_retried_by_core(status: int, erro
 		assert len(requests) == 1
 	finally:
 		await client.close()
+
+
+@pytest.mark.parametrize(
+	"payload",
+	[
+		{"error": {"message": "generation failed"}},
+		{"choices": [{"message": {"content": "incomplete"}, "finish_reason": "length"}]},
+		{"choices": [{"message": {"content": "filtered"}, "finish_reason": "content_filter"}]},
+	],
+)
+def test_buffered_response_cannot_hide_failed_generation(payload):
+	with pytest.raises(ProviderError):
+		OpenAIResponseParser().parse_response(payload)

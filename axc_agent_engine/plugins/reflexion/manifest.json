@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "id": "reflexion",
+  "name": "自我反思",
+  "description": "Add model-assisted reflection after the configured number of rounds.",
+  "version": "1.0.0",
+  "entrypoints": {
+    "behavior": {
+      "id": "reflexion",
+      "dependencies": [],
+      "provides": [],
+      "requires": [
+        "runtime.auxiliary_model"
+      ]
+    }
+  }
+}

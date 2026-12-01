@@ -2,15 +2,15 @@
 
 import pytest
 
-from axc_agent_engine.tasks.contracts import (
+from axc_agent_engine.plugins.task_runtime.domain.requirements import RequirementService
+from axc_agent_engine.plugins.task_runtime.errors import TaskError
+from axc_agent_engine.plugins.task_runtime.models import (
 	Constraint,
 	ExecutionPolicy,
 	RequirementRef,
 	RequirementRevision,
 	WorkspaceSpec,
 )
-from axc_agent_engine.tasks.errors import TaskError
-from axc_agent_engine.tasks.requirements import RequirementService
 from tests.task_fixtures import contract, submitted_event
 
 
@@ -123,10 +123,10 @@ async def test_requirement_revision_cancels_descendants_and_preserves_unknown_ef
 async def test_child_inputs_are_limited_to_inherited_and_accepted_results(service):
 	from types import SimpleNamespace
 
-	from axc_agent_engine.tasks.artifacts import artifact_reference
-	from axc_agent_engine.tasks.binding import current_binding
-	from axc_agent_engine.tasks.execution import AgentTaskExecutor
-	from axc_agent_engine.tasks.runtime import TaskRuntime
+	from axc_agent_engine.plugins.task_runtime.domain.artifacts import artifact_reference
+	from axc_agent_engine.plugins.task_runtime.domain.binding import current_binding
+	from axc_agent_engine.plugins.task_runtime.domain.execution import AgentTaskExecutor
+	from axc_agent_engine.plugins.task_runtime.domain.runtime import TaskRuntime
 	from tests.tasks.test_runtime import resources
 
 	async def stream(*args, **kwargs):

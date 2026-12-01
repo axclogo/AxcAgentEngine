@@ -2,12 +2,13 @@
 
 from unittest.mock import MagicMock
 
-from axc_agent_engine.core.context import ExecutionContext
-from axc_agent_engine.core.message_store import MessageStore
-from axc_agent_engine.core.plugin_manager import PluginManager
-from axc_agent_engine.planning.por_runner import PORRunner
-from axc_agent_engine.planning.runtime import PlanRuntime
-from axc_agent_engine.tools.registry import ToolRegistry
+from axc_agent_engine.bundles.default import create_runtime_kernel
+from axc_agent_engine.extensions.execution import ExecutionContext
+from axc_agent_engine.plugins.agent_runtime.plugin_manager import PluginManager
+from axc_agent_engine.plugins.por.planning.por_runner import PORRunner
+from axc_agent_engine.plugins.por.planning.runtime import PlanRuntime
+from axc_agent_engine.plugins.session_runtime.messages import MessageStore
+from axc_agent_engine.plugins.tool_runtime.tools.registry import ToolRegistry
 
 
 class TestPlanRuntime:
@@ -17,6 +18,7 @@ class TestPlanRuntime:
 		reg = ToolRegistry()
 		pm = PluginManager([])
 		ctx = ExecutionContext()
+		ctx.services.capabilities = create_runtime_kernel().scope
 		rt = PlanRuntime(llm_caller=llm, message_store=ms, registry=reg, plugin_manager=pm, ctx=ctx)
 		assert rt.llm_caller is llm
 		assert rt.message_store is ms
@@ -30,6 +32,7 @@ class TestPlanRuntime:
 		reg = ToolRegistry()
 		pm = PluginManager([])
 		ctx = ExecutionContext()
+		ctx.services.capabilities = create_runtime_kernel().scope
 		rt = PlanRuntime(llm_caller=llm, message_store=ms, registry=reg, plugin_manager=pm, ctx=ctx)
 		runner = PORRunner(runtime=rt)
 		assert runner is not None

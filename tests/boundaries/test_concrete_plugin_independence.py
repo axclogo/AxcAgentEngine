@@ -6,11 +6,12 @@ from typing import ClassVar
 
 import pytest
 
+from tests.manifests import behavior_manifest
+
 ROOT = Path(__file__).resolve().parents[2] / "axc_agent_engine"
 FILES = [
-	ROOT / "engine.py",
-	ROOT / "agent.py",
-	*[p for folder in ("core", "runtime", "tools") for p in (ROOT / folder).rglob("*.py")],
+	ROOT / "__init__.py",
+	*[p for folder in ("kernel", "extensions", "plugin_support") for p in (ROOT / folder).rglob("*.py")],
 ]
 
 
@@ -25,9 +26,7 @@ def test_engine_has_no_concrete_plugin_or_planning_import(path):
 			else []
 		)
 		assert not any(
-			name.startswith(
-				("axc_agent_engine.plugins.builtin", "axc_agent_engine.plugins.strategies", "axc_agent_engine.planning")
-			)
+			name.startswith(("axc_agent_engine.plugins.", "axc_agent_engine.adapters.", "axc_agent_engine.bundles."))
 			for name in names
 		)
 
@@ -35,26 +34,26 @@ def test_engine_has_no_concrete_plugin_or_planning_import(path):
 def test_removed_routing_configuration_cannot_silently_select_a_strategy():
 	from pydantic import ValidationError
 
-	from axc_agent_engine.core.schema import RuntimeConfig
+	from axc_agent_engine.extensions.schema import RuntimeConfig
 
 	with pytest.raises(ValidationError, match="routing"):
 		RuntimeConfig.model_validate({"routing": {"mode": "auto"}})
 
 
 def test_tool_and_task_artifact_types_are_explicitly_distinct():
-	from axc_agent_engine import ToolArtifactRef
-	from axc_agent_engine.tasks import ArtifactRef
+	from axc_agent_engine.extensions.tool_output import ToolArtifactRef
+	from axc_agent_engine.plugins.task_runtime.models import ArtifactRef
 
 	assert ToolArtifactRef is not ArtifactRef
 
 
 def test_exclusive_host_operation_must_be_declared():
-	from axc_agent_engine.core.errors import PluginInitError
-	from axc_agent_engine.plugins.base import BasePlugin
-	from axc_agent_engine.plugins.registry import PluginRegistry
+	from axc_agent_engine.extensions.base import BasePlugin
+	from axc_agent_engine.extensions.errors import PluginInitError
+	from axc_agent_engine.plugins.agent_runtime.registry import PluginRegistry
 
 	class Invalid(BasePlugin):
-		name = "invalid"
+		manifest = behavior_manifest("invalid")
 		exclusive_host_operations = ("undeclared",)
 		config_schema: ClassVar = {"type": "object"}
 

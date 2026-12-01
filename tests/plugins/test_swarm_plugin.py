@@ -2,17 +2,18 @@
 
 import pytest
 
-from axc_agent_engine.plugins.builtin.swarm.plugin import SwarmPlugin
-from axc_agent_engine.plugins.context import PluginContext
-from axc_agent_engine.runtime.execution_slots import task_execution_scope
-from axc_agent_engine.tasks.errors import TaskError
+from axc_agent_engine.extensions.context import PluginContext
+from axc_agent_engine.plugins.swarm.plugin import SwarmPlugin
+from axc_agent_engine.plugins.task_runtime.domain.execution_scope import task_execution_scope
+from axc_agent_engine.plugins.task_runtime.errors import TaskError
 from tests.plugins.test_collaboration_plugin import plugin_runtime, proposal
+from tests.task_fixtures import task_scope
 
 
 async def test_swarm_accepts_forward_dependency_and_keeps_structured_results(service):
 	_, runtime = await plugin_runtime(service)
 	plugin = SwarmPlugin()
-	plugin.initialize({}, PluginContext(task_runtime=runtime))
+	plugin.initialize({}, PluginContext(capabilities=task_scope(runtime)))
 	with task_execution_scope("task"):
 		result = await plugin._delegate(
 			{
@@ -32,7 +33,7 @@ async def test_swarm_accepts_forward_dependency_and_keeps_structured_results(ser
 async def test_swarm_invalid_member_does_not_create_any_children(service):
 	_, runtime = await plugin_runtime(service)
 	plugin = SwarmPlugin()
-	plugin.initialize({"denied_agents": ["secret"]}, PluginContext(task_runtime=runtime))
+	plugin.initialize({"denied_agents": ["secret"]}, PluginContext(capabilities=task_scope(runtime)))
 	with task_execution_scope("task"), pytest.raises(TaskError, match="not allowed"):
 		await plugin._delegate({"tasks": [proposal("good"), {**proposal("bad"), "agent_name": "secret"}]}, {})
 	assert len(await runtime.service.list_tasks()) == 1
@@ -42,7 +43,7 @@ async def test_swarm_invalid_member_does_not_create_any_children(service):
 async def test_swarm_cycle_does_not_commit_any_member(service):
 	_, runtime = await plugin_runtime(service)
 	plugin = SwarmPlugin()
-	plugin.initialize({}, PluginContext(task_runtime=runtime))
+	plugin.initialize({}, PluginContext(capabilities=task_scope(runtime)))
 	with task_execution_scope("task"), pytest.raises(TaskError, match="cycle"):
 		await plugin._delegate(
 			{

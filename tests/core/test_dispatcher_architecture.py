@@ -2,8 +2,8 @@
 
 from pathlib import Path
 
-from axc_agent_engine.core.context import ExecutionServices
-from axc_agent_engine.plugins.context import PluginContext
+from axc_agent_engine.extensions.context import PluginContext
+from axc_agent_engine.extensions.execution import ExecutionServices
 
 
 def test_removed_message_dispatcher_is_not_a_parallel_execution_path():

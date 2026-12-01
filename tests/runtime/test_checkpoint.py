@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from axc_agent_engine.runtime.checkpoint import Checkpoint, CheckpointStatus, CheckpointStore, InMemoryCheckpointStore
+from axc_agent_engine.adapters.storage.checkpoints import InMemoryCheckpointStore
+from axc_agent_engine.extensions.checkpoint import Checkpoint, CheckpointStatus, CheckpointStore
 
 
 async def test_save_and_get_latest_checkpoint():

@@ -1,7 +1,7 @@
 """Tests for events module — Event, EventType, factory methods."""
 
-from axc_agent_engine.core.errors import ErrorCategory, ErrorEnvelope
-from axc_agent_engine.core.events import Event, EventType, SubAgentOutcome
+from axc_agent_engine.extensions.errors import ErrorCategory, ErrorEnvelope
+from axc_agent_engine.extensions.events import Event, EventType, SubAgentOutcome
 
 
 class TestEventType:

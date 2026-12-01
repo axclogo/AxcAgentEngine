@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "post_process",
+  "name": "执行后处理",
+  "description": "Append configured execution statistics to the final output.",
+  "version": "1.0.0",
+  "entrypoints": {
+    "behavior": {
+      "id": "post_process",
+      "dependencies": [],
+      "provides": [],
+      "requires": []
+    }
+  }
+}

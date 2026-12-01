@@ -1,8 +1,8 @@
 """Tests for MessageStore with ToolOutput context_view integration."""
 
-from axc_agent_engine.core.message_store import MessageStore
-from axc_agent_engine.tools.executor import ToolResult
-from axc_agent_engine.tools.tool_output import ToolArtifactRef, ToolOutput
+from axc_agent_engine.extensions.tool_output import ToolArtifactRef, ToolOutput
+from axc_agent_engine.extensions.tool_result import ToolResult
+from axc_agent_engine.plugins.session_runtime.messages import MessageStore
 
 
 class TestMessageStoreToolOutput:

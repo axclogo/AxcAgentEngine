@@ -5,30 +5,25 @@ from inspect import Parameter, signature
 
 import pytest
 
-from axc_agent_engine import (
-	Agent,
-	AgentDefinition,
-	AgentModels,
-	AgentResources,
-	AgentScheduling,
-	Engine,
-	EngineServices,
-	EngineStorage,
-	InMemoryArtifactStore,
-	ToolOptions,
-	tool,
-)
-from axc_agent_engine.core.context import ExecutionServices
-from axc_agent_engine.core.run_request import RunContext, RunRequest
-from axc_agent_engine.core.schema import RuntimeConfig
-from axc_agent_engine.core.session_manager import SessionManager
-from axc_agent_engine.plugins.strategies.react import ReActPlugin
-from axc_agent_engine.runtime.concurrency import ExecutionLimiter
-from axc_agent_engine.workflow.memory_runtime import MemoryWorkflowRuntime
+from axc_agent_engine.adapters.storage.artifact_store import InMemoryArtifactStore
+from axc_agent_engine.bundles.default import create_agent, create_agent_host
+from axc_agent_engine.extensions.agent import AgentDefinition, AgentResources, AgentScheduling
+from axc_agent_engine.extensions.execution import ExecutionServices
+from axc_agent_engine.extensions.host import HostServices, HostStorage
+from axc_agent_engine.extensions.models import AgentModels
+from axc_agent_engine.extensions.run_request import RunContext, RunRequest
+from axc_agent_engine.extensions.schema import RuntimeConfig
+from axc_agent_engine.extensions.tool import ToolOptions, tool
+from axc_agent_engine.plugin_support.concurrency import ExecutionLimiter
+from axc_agent_engine.plugins.agent_runtime.agent import Agent
+from axc_agent_engine.plugins.agent_runtime.host import AgentHost
+from axc_agent_engine.plugins.react.plugin import ReActPlugin
+from axc_agent_engine.plugins.session_runtime.manager import SessionManager
+from axc_agent_engine.plugins.workflow_runtime.workflow.memory_runtime import MemoryWorkflowRuntime
 from tests.engine.test_architecture_regressions import Provider
 
 
-@pytest.mark.parametrize("entry", [Engine, Agent, RunRequest.create, tool])
+@pytest.mark.parametrize("entry", [AgentHost, Agent, RunRequest.create, tool])
 def test_refactored_entrypoints_have_explicit_signatures(entry):
 	parameters = signature(entry).parameters.values()
 	assert len(parameters) <= 5
@@ -38,15 +33,15 @@ def test_refactored_entrypoints_have_explicit_signatures(entry):
 async def test_shared_host_ports_do_not_share_engine_run_ownership():
 	store = InMemoryArtifactStore()
 	ports = ExecutionServices(artifact_store=store)
-	services = EngineServices(execution=ports, storage=EngineStorage())
-	first, second = Engine(services=services), Engine(services=services)
+	services = HostServices(execution=ports, storage=HostStorage())
+	first, second = create_agent_host(services=services), create_agent_host(services=services)
 	try:
 		assert first._execution_services.artifact_store is store
 		assert second._execution_services.artifact_store is store
 		assert first._execution_services is not ports
 		assert first._run_control is not second._run_control
 		assert first.events is not second.events
-		assert ports.run_control is ports.event_queue is ports.task_runtime is None
+		assert ports.run_control is ports.event_queue is ports.capabilities is None
 	finally:
 		await first.close()
 		await second.close()
@@ -71,7 +66,7 @@ async def test_false_valued_agent_resources_keep_their_identity():
 
 	store = InMemoryArtifactStore()
 	sessions, services, workflow, limiter = Sessions("owned"), Services(artifact_store=store), Workflow(), Limiter()
-	agent = Agent(
+	agent = create_agent(
 		[ReActPlugin()],
 		definition=AgentDefinition("owned", "", "", RuntimeConfig()),
 		models=AgentModels(default=Provider()),
@@ -101,7 +96,7 @@ def test_request_context_is_snapshotted_without_mutating_shared_input():
 
 
 def test_tool_options_bind_policy_without_changing_callable_defaults():
-	from axc_agent_engine.tools.tool_output import ToolOutput
+	from axc_agent_engine.extensions.tool_output import ToolOutput
 
 	@tool(name="lookup", display_name="查询", options=ToolOptions(is_read_only=True, timeout=7, deferred=True))
 	async def lookup(query: str, limit: int = 3) -> ToolOutput:
@@ -113,9 +108,9 @@ def test_tool_options_bind_policy_without_changing_callable_defaults():
 	assert (definition.is_read_only, definition.timeout, definition.deferred) == (True, 7, True)
 
 
-@pytest.mark.parametrize("entry", [Engine, "memory", "simulation"])
+@pytest.mark.parametrize("entry", [AgentHost, "memory", "simulation"])
 def test_old_positional_resources_are_not_reinterpreted(entry):
-	from axc_agent_engine.plugins.builtin.memory.support.service import MemoryService
+	from axc_agent_engine.plugins.memory.support.service import MemoryService
 	from axc_agent_engine.sidecar.simulation import SimulationRunner
 
 	call, arguments = (
@@ -123,7 +118,7 @@ def test_old_positional_resources_are_not_reinterpreted(entry):
 		if entry == "memory"
 		else (SimulationRunner, ({}, object()))
 		if entry == "simulation"
-		else (Engine, (object(),))
+		else (AgentHost, (object(),))
 	)
 	with pytest.raises(TypeError):
 		call(*arguments)

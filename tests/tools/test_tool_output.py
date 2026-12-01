@@ -2,8 +2,9 @@
 
 import pytest
 
-from axc_agent_engine.storage.artifact_store import ArtifactLifetime, ArtifactStore, InMemoryArtifactStore
-from axc_agent_engine.tools.tool_output import ToolArtifactRef, ToolOutput, generate_artifact_id
+from axc_agent_engine.adapters.storage.artifact_store import InMemoryArtifactStore
+from axc_agent_engine.extensions.artifacts import ArtifactLifetime, ArtifactStore
+from axc_agent_engine.extensions.tool_output import ToolArtifactRef, ToolOutput, generate_artifact_id
 
 
 class TestArtifactRef:

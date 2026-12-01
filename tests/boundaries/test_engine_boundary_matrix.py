@@ -2,11 +2,11 @@
 
 import pytest
 
-from axc_agent_engine.plugins.builtin.compress.context.normalizer import normalize_messages, public_message
-from axc_agent_engine.plugins.builtin.compress.context.packer import pack_context
-from axc_agent_engine.plugins.builtin.compress.context.recent_window import select_recent_window
-from axc_agent_engine.runtime.input import PassthroughInputProvider
-from axc_agent_engine.runtime.resources import ResourceRegistry
+from axc_agent_engine.extensions.resources import ResourceRegistry
+from axc_agent_engine.plugins.agent_runtime.input import PassthroughInputProvider
+from axc_agent_engine.plugins.compress.context.normalizer import normalize_messages, public_message
+from axc_agent_engine.plugins.compress.context.packer import pack_context
+from axc_agent_engine.plugins.compress.context.recent_window import select_recent_window
 
 
 @pytest.mark.parametrize("index", range(40))

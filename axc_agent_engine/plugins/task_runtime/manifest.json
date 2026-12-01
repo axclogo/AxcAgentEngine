@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "id": "task_runtime",
+  "name": "Task runtime",
+  "description": "Durable tasks with leases, evidence, independent acceptance, reconciliation and workspace settlement.",
+  "version": "0.1.0",
+  "entrypoints": {
+    "runtime": {
+      "id": "task_runtime",
+      "dependencies": [],
+      "provides": [
+        "tasks.runtime"
+      ],
+      "requires": [
+        "runtime.agent_lookup",
+        "runtime.react_loop_factory",
+        "runtime.tool_policy"
+      ]
+    }
+  }
+}

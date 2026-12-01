@@ -1,12 +1,12 @@
 import pytest
 
-from axc_agent_engine.core.run_context import (
+from axc_agent_engine.extensions.run_context import (
 	context_run_id,
 	dict_or_empty,
 	normalize_run_context,
 	sync_run_id,
 )
-from axc_agent_engine.core.run_request import RunContext, RunRequest
+from axc_agent_engine.extensions.run_request import RunContext, RunRequest
 
 
 def test_dict_or_empty_rejects_non_dict_values():

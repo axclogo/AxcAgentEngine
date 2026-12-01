@@ -3,9 +3,12 @@
 import asyncio
 import os
 
-from axc_agent_engine import AgentModels, LLMConfig, PluginRegistry
-from axc_agent_engine.llm.client import OpenAIClient
-from axc_agent_engine.plugins.builtin import PORPlugin
+from axc_agent_engine.adapters.llm.client import OpenAIClient
+from axc_agent_engine.adapters.llm.config import LLMConfig
+from axc_agent_engine.bundles.builtin import PORPlugin
+from axc_agent_engine.extensions.models import AgentModels
+from axc_agent_engine.plugins.agent_runtime.registry import PluginRegistry
+from axc_agent_engine.plugins.task_runtime.contracts import TASKS
 from axc_agent_engine.sidecar.multi_agent import MultiAgentSession, SessionConfig, SessionMode
 from examples.task_host import discussion_host
 
@@ -32,7 +35,7 @@ async def main():
 	dev = engine.load_agent_template(os.path.join(base, "agent_dev.yaml")).instantiate(models=models)
 	session = MultiAgentSession(
 		agents=[pm, dev],
-		runtime=engine.tasks,
+		runtime=engine.capabilities.require(TASKS),
 		contract_factory=contract_factory,
 		config=SessionConfig(
 			mode=SessionMode.GROUP_CHAT,

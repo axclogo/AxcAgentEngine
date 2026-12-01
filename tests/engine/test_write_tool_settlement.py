@@ -4,15 +4,18 @@ import asyncio
 
 import pytest
 
-from axc_agent_engine import EventType, InMemoryCheckpointStore, ToolDefinition
-from axc_agent_engine.plugins.base import BasePlugin
-from axc_agent_engine.plugins.config_schema import config_schema
-from axc_agent_engine.tools.tool_output import ToolOutput
+from axc_agent_engine.adapters.storage.checkpoints import InMemoryCheckpointStore
+from axc_agent_engine.extensions.base import BasePlugin
+from axc_agent_engine.extensions.config_schema import config_schema
+from axc_agent_engine.extensions.events import EventType
+from axc_agent_engine.extensions.schema import ToolDefinition
+from axc_agent_engine.extensions.tool_output import ToolOutput
 from tests.engine.test_session_rewind import ScriptedProvider, _response, collect, host
+from tests.manifests import behavior_manifest
 
 
 class WriteProbe(BasePlugin):
-	name = "write_probe"
+	manifest = behavior_manifest("write_probe")
 	config_schema = config_schema("write_probe", "Write probe", "Write outcome tests.", [])
 
 

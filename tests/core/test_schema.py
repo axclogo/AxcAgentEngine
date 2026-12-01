@@ -3,7 +3,7 @@
 import pytest
 from pydantic import ValidationError
 
-from axc_agent_engine.core.schema import (
+from axc_agent_engine.extensions.schema import (
 	AgentConfig,
 	ConcurrencyRuntimeConfig,
 	LLMMessage,

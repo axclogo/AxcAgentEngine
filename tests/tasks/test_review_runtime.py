@@ -6,14 +6,17 @@ from types import SimpleNamespace
 
 import pytest
 
-from axc_agent_engine.core.context import ExecutionServices
-from axc_agent_engine.engine import EngineServices
-from axc_agent_engine.runtime.concurrency import ExecutionLimiter
-from axc_agent_engine.runtime.execution_slots import suspend_execution_slots, task_execution_scope
-from axc_agent_engine.tasks.binding import TaskBinding, bind_task, current_binding
-from axc_agent_engine.tasks.execution import AgentTaskExecutor
-from axc_agent_engine.tasks.runtime import TaskRuntime
-from axc_agent_engine.tasks.verification import VerifierRegistry
+from axc_agent_engine.extensions.execution import ExecutionServices
+from axc_agent_engine.extensions.host import HostServices
+from axc_agent_engine.plugin_support.concurrency import ExecutionLimiter
+from axc_agent_engine.plugin_support.execution_slots import suspend_execution_slots
+from axc_agent_engine.plugins.task_runtime.contracts import TASKS
+from axc_agent_engine.plugins.task_runtime.domain.binding import TaskBinding, bind_task, current_binding
+from axc_agent_engine.plugins.task_runtime.domain.execution import AgentTaskExecutor
+from axc_agent_engine.plugins.task_runtime.domain.execution_scope import task_execution_scope
+from axc_agent_engine.plugins.task_runtime.domain.runtime import TaskRuntime
+from axc_agent_engine.plugins.task_runtime.plugin import task_runtime_plugin
+from axc_agent_engine.plugins.task_runtime.verification import VerifierRegistry
 from tests.host import host_engine
 from tests.task_fixtures import candidate_response, contract, submitted_event
 from tests.tasks.test_authority import parent_and_child
@@ -102,22 +105,21 @@ async def test_close_cannot_race_scheduler_into_starting_new_work(service, monke
 
 
 async def test_task_checkpoints_cannot_resume_or_fork_outside_runtime(service, tmp_path):
-	from axc_agent_engine import AgentModels
-	from axc_agent_engine.runtime.checkpoint import InMemoryCheckpointStore
-	from axc_agent_engine.tasks.errors import TaskError
+	from axc_agent_engine.adapters.storage.checkpoints import InMemoryCheckpointStore
+	from axc_agent_engine.extensions.models import AgentModels
 	from tests.engine.test_engine_task_lifecycle import SequenceLLMProvider, _write_agent_yaml
 
 	checkpoints = InMemoryCheckpointStore()
 	engine = host_engine(
-		task_resources=resources(service.store),
-		services=EngineServices(execution=ExecutionServices(checkpoint_store=checkpoints)),
+		runtime_plugins=(task_runtime_plugin(resources(service.store)),),
+		services=HostServices(execution=ExecutionServices(checkpoint_store=checkpoints)),
 	)
 	model = SequenceLLMProvider([candidate_response(response())])
 	agent = engine.load_agent_template(_write_agent_yaml(str(tmp_path), "worker")).instantiate(
 		models=AgentModels(default=model)
 	)
-	await engine.tasks.submit(contract(), "root")
-	record = await engine.tasks.execute("task")
+	await engine.capabilities.require(TASKS).submit(contract(), "root")
+	record = await engine.capabilities.require(TASKS).execute("task")
 	run_id = record.attempts[-1].run_id
 	cuts = await checkpoints.list(run_id)
 	assert cuts and all(cut.state["task_attempt"]["attempt_id"] == record.attempts[-1].attempt_id for cut in cuts)
@@ -127,15 +129,15 @@ async def test_task_checkpoints_cannot_resume_or_fork_outside_runtime(service, t
 		await agent.fork_run(run_id, cut.id)
 	await checkpoints.delete_run(run_id)
 	await checkpoints.save(cut)
-	with pytest.raises(TaskError, match="TaskRuntime"):
+	with pytest.raises(ValueError, match="owning execution extension"):
 		await agent.resume(run_id)
 	assert len(model.calls) == 1
 	await engine.close()
 
 
 async def test_expired_recovered_lease_stops_the_old_worker(service, monkeypatch):
-	from axc_agent_engine.tasks.contracts import ExecutionPolicy
-	from axc_agent_engine.tasks.errors import TaskError
+	from axc_agent_engine.plugins.task_runtime.errors import TaskError
+	from axc_agent_engine.plugins.task_runtime.models import ExecutionPolicy
 
 	entered, stopped = asyncio.Event(), asyncio.Event()
 
@@ -155,7 +157,7 @@ async def test_expired_recovered_lease_stops_the_old_worker(service, monkeypatch
 	if hasattr(service.store, "_clock"):
 		monkeypatch.setattr(service.store, "_clock", lambda: expires + 1)
 	else:
-		from axc_agent_engine.storage import sqlite_tasks
+		from axc_agent_engine.adapters.storage import sqlite_tasks
 
 		monkeypatch.setattr(sqlite_tasks, "time", SimpleNamespace(time=lambda: expires + 1))
 	await runtime.recover()
@@ -237,10 +239,10 @@ async def test_competing_dependency_activation_returns_current_state(service, mo
 async def test_oversized_artifacts_are_rejected_before_reading_bytes(service, monkeypatch):
 	from unittest.mock import AsyncMock
 
-	from axc_agent_engine.tasks.artifacts import artifact_reference
-	from axc_agent_engine.tasks.context import ContextBuilder
-	from axc_agent_engine.tasks.contracts import TaskLease
-	from axc_agent_engine.tasks.errors import TaskError
+	from axc_agent_engine.plugins.task_runtime.domain.artifacts import artifact_reference
+	from axc_agent_engine.plugins.task_runtime.domain.context import ContextBuilder
+	from axc_agent_engine.plugins.task_runtime.errors import TaskError
+	from axc_agent_engine.plugins.task_runtime.models import TaskLease
 
 	lease = TaskLease(scope_id="project", task_id="source", attempt_id="source-attempt", worker_id="host", fence=1)
 	ref = artifact_reference(lease, b"x" * 64000, "text/plain")

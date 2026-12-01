@@ -3,10 +3,10 @@
 import asyncio
 import sys
 
-from axc_agent_engine.storage.sqlite_tasks import SQLiteTaskStore
-from axc_agent_engine.tasks.contracts import RequirementRevision, TaskStatus
-from axc_agent_engine.tasks.requirements import RequirementService
-from axc_agent_engine.tasks.service import TaskService
+from axc_agent_engine.adapters.storage.sqlite_tasks import SQLiteTaskStore
+from axc_agent_engine.plugins.task_runtime.domain.requirements import RequirementService
+from axc_agent_engine.plugins.task_runtime.domain.service import TaskService
+from axc_agent_engine.plugins.task_runtime.models import RequirementRevision, TaskStatus
 from tests.task_fixtures import contract
 
 
@@ -25,9 +25,9 @@ async def test_independent_processes_cannot_claim_the_same_task(tmp_path):
 	await TaskService(store, "project").submit(contract(), "key")
 	code = """
 import asyncio, sys
-from axc_agent_engine.storage.sqlite_tasks import SQLiteTaskStore
-from axc_agent_engine.tasks.service import TaskService
-from axc_agent_engine.tasks.errors import TaskError
+from axc_agent_engine.adapters.storage.sqlite_tasks import SQLiteTaskStore
+from axc_agent_engine.plugins.task_runtime.domain.service import TaskService
+from axc_agent_engine.plugins.task_runtime.errors import TaskError
 async def main():
     service = TaskService(SQLiteTaskStore(sys.argv[1]), 'project')
     try:
@@ -76,9 +76,9 @@ async def test_process_death_after_write_intent_requires_reconciliation(tmp_path
 	code = """
 import asyncio, os, sys
 from pathlib import Path
-from axc_agent_engine.storage.sqlite_tasks import SQLiteTaskStore
-from axc_agent_engine.tasks.binding import TaskBinding
-from axc_agent_engine.tasks.service import TaskService
+from axc_agent_engine.adapters.storage.sqlite_tasks import SQLiteTaskStore
+from axc_agent_engine.plugins.task_runtime.domain.binding import TaskBinding
+from axc_agent_engine.plugins.task_runtime.domain.service import TaskService
 async def main():
     service = TaskService(SQLiteTaskStore(sys.argv[1]), 'project')
     lease = await service.claim('task', 'crashed-worker', 1)
@@ -92,7 +92,7 @@ asyncio.run(main())
 	assert await process.wait() == 23
 	from types import SimpleNamespace
 
-	from axc_agent_engine.storage import sqlite_tasks
+	from axc_agent_engine.adapters.storage import sqlite_tasks
 
 	reopened = TaskService(SQLiteTaskStore(path), "project")
 	expires = (await reopened.get("task")).attempts[-1].lease_until

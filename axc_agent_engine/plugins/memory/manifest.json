@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "id": "memory",
+  "name": "记忆系统",
+  "description": "Extract, retain and recall scoped facts with privacy and decay policies.",
+  "version": "2.0.0",
+  "entrypoints": {
+    "behavior": {
+      "id": "memory",
+      "dependencies": [],
+      "provides": [],
+      "requires": [
+        "runtime.auxiliary_model"
+      ]
+    }
+  }
+}

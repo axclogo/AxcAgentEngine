@@ -2,8 +2,8 @@ import asyncio
 
 import pytest
 
-from axc_agent_engine.core.context import ExecutionContext
-from axc_agent_engine.runtime.run_control import RunControlRegistry, RunControlToken
+from axc_agent_engine.extensions.execution import ExecutionContext
+from axc_agent_engine.plugins.agent_runtime.runtime.run_control import RunControlRegistry, RunControlToken
 
 
 def test_run_control_rejects_empty_run_id():

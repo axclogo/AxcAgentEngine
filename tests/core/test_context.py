@@ -4,7 +4,7 @@ from dataclasses import FrozenInstanceError
 
 import pytest
 
-from axc_agent_engine.core.context import ExecutionConfig, ExecutionContext, ExecutionState
+from axc_agent_engine.extensions.execution import ExecutionConfig, ExecutionContext, ExecutionState
 
 
 class TestExecutionConfig:
@@ -101,7 +101,7 @@ class TestExecutionContext:
 		assert ctx.state.total_input_tokens == 85
 
 	def test_check_cancelled(self):
-		from axc_agent_engine.core.errors import CancelledError
+		from axc_agent_engine.extensions.errors import CancelledError
 
 		ctx = ExecutionContext()
 		ctx.check_cancelled()  # should not raise

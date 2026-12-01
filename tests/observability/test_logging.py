@@ -2,7 +2,7 @@ import json
 import logging
 import sys
 
-from axc_agent_engine.observability.logging import JsonFormatter, SanitizeFilter, setup_logging
+from axc_agent_engine.adapters.observability.logging import JsonFormatter, SanitizeFilter, setup_logging
 
 
 def test_sanitize_filter_masks_sensitive_values():

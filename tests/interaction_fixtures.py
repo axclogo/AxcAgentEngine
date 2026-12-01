@@ -2,7 +2,7 @@
 
 import asyncio
 
-from axc_agent_engine import InteractionChannel
+from axc_agent_engine.extensions.interaction import InteractionChannel
 
 
 def interaction_channel() -> InteractionChannel:

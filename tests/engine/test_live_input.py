@@ -13,18 +13,14 @@ from pathlib import Path
 import pytest
 import yaml
 
-from axc_agent_engine import (
-	AgentModels,
-	Event,
-	EventType,
-	InMemoryCheckpointStore,
-	LLMStreamChunk,
-	PluginRegistry,
-	ToolDefinition,
-)
-from axc_agent_engine.core.context import ExecutionServices
-from axc_agent_engine.engine import EngineServices
-from axc_agent_engine.plugins.builtin import CompressPlugin, PORPlugin, ReActPlugin
+from axc_agent_engine.adapters.storage.checkpoints import InMemoryCheckpointStore
+from axc_agent_engine.bundles.builtin import CompressPlugin, PORPlugin, ReActPlugin
+from axc_agent_engine.extensions.events import Event, EventType
+from axc_agent_engine.extensions.execution import ExecutionServices
+from axc_agent_engine.extensions.host import HostServices
+from axc_agent_engine.extensions.models import AgentModels
+from axc_agent_engine.extensions.schema import LLMStreamChunk, ToolDefinition
+from axc_agent_engine.plugins.agent_runtime.registry import PluginRegistry
 from tests.engine.test_strategy_plugins import CountPlugin
 from tests.host import host_engine
 from tests.models import scripted_text_model
@@ -40,7 +36,7 @@ async def host(tmp_path, plugins, model, store=None, extra=None, name="host"):
 	path = tmp_path / f"{name}.yaml"
 	path.write_text(yaml.safe_dump({"name": name, "plugins": plugins}))
 	engine = host_engine(
-		plugin_registry=registry, services=EngineServices(execution=ExecutionServices(checkpoint_store=store))
+		plugin_registry=registry, services=HostServices(execution=ExecutionServices(checkpoint_store=store))
 	)
 	try:
 		yield engine, engine.load_agent_template(str(path)).instantiate(models=AgentModels(default=model))
@@ -118,6 +114,7 @@ async def test_por_progress_precedes_completion_and_revises_only_remaining_steps
 					model.release.set()
 		assert [e.content for e in seen if e.type == EventType.STEP_START] == ["读取目录", "整理中文文档"]
 		assert len([e for e in seen if e.metadata.get("revised")]) == 1
+		assert seen[-1].type == EventType.DONE
 		assert seen[-1].metadata["processed_message_ids"] == ["zh"]
 
 
@@ -190,8 +187,8 @@ async def test_model_input_isolated_and_restored_from_compression_boundary(tmp_p
 
 
 async def test_inbox_rolls_back_failed_saves_and_bounds_pending_input():
-	from axc_agent_engine.core.message_store import MessageStore
-	from axc_agent_engine.runtime.inbox import RunInbox
+	from axc_agent_engine.plugins.agent_runtime.runtime.inbox import RunInbox
+	from axc_agent_engine.plugins.session_runtime.messages import MessageStore
 
 	fail = True
 
@@ -307,7 +304,7 @@ async def crash_after_receipt(folder, phase):
 
 @pytest.mark.parametrize("phase", ["accepted", "processed"])
 async def test_real_process_loss_at_input_boundary(tmp_path, phase):
-	from axc_agent_engine.runtime.checkpoint import Checkpoint
+	from axc_agent_engine.extensions.checkpoint import Checkpoint
 
 	await asyncio.to_thread(
 		subprocess.run, [sys.executable, "-m", __name__, str(tmp_path), phase], check=True, timeout=15
@@ -325,7 +322,7 @@ async def test_real_process_loss_at_input_boundary(tmp_path, phase):
 
 
 async def test_parallel_tool_batch_admits_input_before_next_model_call(tmp_path, monkeypatch):
-	from axc_agent_engine.tools.tool_output import ToolOutput
+	from axc_agent_engine.extensions.tool_output import ToolOutput
 
 	round_inputs = []
 
@@ -376,7 +373,7 @@ async def test_parallel_tool_batch_admits_input_before_next_model_call(tmp_path,
 
 @pytest.mark.parametrize("interrupted", [True, False])
 async def test_por_durable_write_boundary(tmp_path, monkeypatch, interrupted):
-	from axc_agent_engine.tools.tool_output import ToolOutput
+	from axc_agent_engine.extensions.tool_output import ToolOutput
 
 	writes = []
 	written = asyncio.Event()
@@ -427,11 +424,12 @@ async def test_por_durable_write_boundary(tmp_path, monkeypatch, interrupted):
 
 
 async def test_fast_parallel_por_step_reported_while_sibling_is_running(tmp_path):
-	from axc_agent_engine import LLMMessage, LLMResponse
+	from axc_agent_engine.extensions.schema import LLMMessage, LLMResponse
 
 	class Model(runpy.run_path(str(EXAMPLES / "09_live_input/run.py"))["DemoModel"]):
 		async def chat(self, messages, tools=None, **options):
-			if "用户补充：" in messages[-1]["content"]:
+			prompt = messages[-1]["content"]
+			if "用户补充：" in prompt or prompt.startswith("评估以下步骤的执行结果。"):
 				return await super().chat(messages, tools, **options)
 			steps = [{"step_id": i, "description": name} for i, name in enumerate(["slow", "fast"], 1)]
 			return LLMResponse(message=LLMMessage(content=json.dumps({"goal": "both", "steps": steps})))
@@ -460,6 +458,7 @@ async def test_fast_parallel_por_step_reported_while_sibling_is_running(tmp_path
 					assert (await store.latest(early.run_id)).state["strategy_state"] == created.state["strategy_state"]
 					assert await agent.send_message("p", "new scope", session_id="s", message_id="change") == "accepted"
 					model.release.set()
+		assert seen[-1].type == EventType.DONE
 		assert seen[-1].metadata["processed_message_ids"] == ["change"]
 		assert [e.step_id for e in seen if e.type == EventType.STEP_COMPLETED] == [2, 1, 3]
 

@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "id": "human_in_the_loop",
+  "name": "人工审批",
+  "description": "Request human input and approval for tool calls and reconciliation proposals.",
+  "version": "1.0.0",
+  "entrypoints": {
+    "behavior": {
+      "id": "human_in_the_loop",
+      "dependencies": [],
+      "provides": [],
+      "requires": [
+        "risk.classify_tool",
+        "tools.preview"
+      ]
+    }
+  }
+}

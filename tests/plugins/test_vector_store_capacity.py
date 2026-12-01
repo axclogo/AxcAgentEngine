@@ -2,7 +2,7 @@
 
 import pytest
 
-from axc_agent_engine.storage.in_memory import InMemoryVectorStore
+from axc_agent_engine.adapters.storage.in_memory import InMemoryVectorStore
 
 
 class TestVectorStoreCapacity:

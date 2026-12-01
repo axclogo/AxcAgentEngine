@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "sessions",
+  "name": "会话操作",
+  "description": "Expose bounded inspection and operation of host-owned Agent sessions.",
+  "version": "1.0.0",
+  "entrypoints": {
+    "behavior": {
+      "id": "sessions",
+      "dependencies": [],
+      "provides": [],
+      "requires": []
+    }
+  }
+}

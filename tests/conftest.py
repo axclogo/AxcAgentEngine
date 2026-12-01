@@ -6,15 +6,16 @@ import pytest
 
 from tests.models import TextProvider
 
-pytest_plugins = ("tests.task_fixtures",)
+pytest_plugins = ("tests.task_fixtures", "tests.model_services", "tests.command_fixtures")
 
-from axc_agent_engine.core.context import ExecutionConfig, ExecutionContext, ExecutionServices, ExecutionState
-from axc_agent_engine.core.schema import ToolDefinition
-from axc_agent_engine.plugins import PluginContext
-from axc_agent_engine.storage.artifact_store import InMemoryArtifactStore
-from axc_agent_engine.storage.in_memory import InMemoryKVStore, InMemoryMessagePersistence, InMemorySpanStore
-from axc_agent_engine.tools.registry import ToolRegistry
-from axc_agent_engine.tools.tool_output import ToolOutput
+from axc_agent_engine.adapters.storage.artifact_store import InMemoryArtifactStore
+from axc_agent_engine.adapters.storage.in_memory import InMemoryKVStore, InMemoryMessagePersistence, InMemorySpanStore
+from axc_agent_engine.bundles.default import create_runtime_kernel
+from axc_agent_engine.extensions import PluginContext
+from axc_agent_engine.extensions.execution import ExecutionConfig, ExecutionContext, ExecutionServices, ExecutionState
+from axc_agent_engine.extensions.schema import ToolDefinition
+from axc_agent_engine.extensions.tool_output import ToolOutput
+from axc_agent_engine.plugins.tool_runtime.tools.registry import ToolRegistry
 
 
 @pytest.fixture
@@ -29,7 +30,8 @@ def exec_state():
 
 @pytest.fixture
 def exec_ctx(exec_config, exec_state):
-	return ExecutionContext(config=exec_config, state=exec_state)
+	services = ExecutionServices(capabilities=create_runtime_kernel().scope)
+	return ExecutionContext(config=exec_config, state=exec_state, services=services)
 
 
 @pytest.fixture
@@ -39,13 +41,13 @@ def artifact_store():
 
 @pytest.fixture
 def exec_ctx_with_services(exec_config, exec_state, artifact_store):
-	services = ExecutionServices(artifact_store=artifact_store)
+	services = ExecutionServices(artifact_store=artifact_store, capabilities=create_runtime_kernel().scope)
 	return ExecutionContext(config=exec_config, state=exec_state, services=services)
 
 
 @pytest.fixture
 def mock_llm():
-	from axc_agent_engine.core.schema import LLMMessage, LLMResponse, LLMUsage
+	from axc_agent_engine.extensions.schema import LLMMessage, LLMResponse, LLMUsage
 
 	class MockLLMProvider:
 		model = "test-model"
@@ -70,18 +72,20 @@ def mock_llm():
 
 @pytest.fixture
 def plugin_ctx(mock_llm):
-	from axc_agent_engine.storage.memory_tasks import InMemoryTaskStore
-	from axc_agent_engine.storage.task_artifacts import InMemoryTaskArtifactStore
-	from axc_agent_engine.tasks.execution import AgentTaskExecutor
-	from axc_agent_engine.tasks.runtime import TaskResources, TaskRuntime
-	from axc_agent_engine.tasks.verification import VerifierRegistry
+	from axc_agent_engine.adapters.storage.memory_tasks import InMemoryTaskStore
+	from axc_agent_engine.adapters.storage.task_artifacts import InMemoryTaskArtifactStore
+	from axc_agent_engine.plugins.task_runtime.domain.execution import AgentTaskExecutor
+	from axc_agent_engine.plugins.task_runtime.domain.runtime import TaskRuntime
+	from axc_agent_engine.plugins.task_runtime.resources import TaskResources
+	from axc_agent_engine.plugins.task_runtime.verification import VerifierRegistry
+	from tests.task_fixtures import task_scope
 
 	runtime = TaskRuntime(
 		TaskResources("test", InMemoryTaskStore(), InMemoryTaskArtifactStore(), VerifierRegistry()),
 		AgentTaskExecutor(lambda name: None),
 	)
 	return PluginContext(
-		task_runtime=runtime,
+		capabilities=task_scope(runtime),
 		default_model=mock_llm,
 		utility_model=TextProvider(lambda prompt, **kw: mock_llm.ask(prompt, **kw)),
 		kv_store=InMemoryKVStore(),

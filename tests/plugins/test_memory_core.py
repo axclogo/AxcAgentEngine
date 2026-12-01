@@ -1,13 +1,16 @@
+import pytest
+
+pytestmark = pytest.mark.usefixtures("auxiliary_services")
 from datetime import UTC, datetime, timedelta
 
-from axc_agent_engine.plugins.builtin.memory.support import (
+from axc_agent_engine.plugins.memory.support import (
 	InMemoryMemoryStore,
 	JsonFactExtractor,
 	MemoryLayer,
 	MemoryService,
 	SimilarityDeduplicator,
 )
-from axc_agent_engine.plugins.builtin.memory.support.service import MemoryAttributes, MemoryPolicy, parse_facts_response
+from axc_agent_engine.plugins.memory.support.service import MemoryAttributes, MemoryPolicy, parse_facts_response
 
 
 def test_memory_service_builds_layered_context():

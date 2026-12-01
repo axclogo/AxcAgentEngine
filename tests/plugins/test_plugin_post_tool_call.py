@@ -2,13 +2,14 @@
 
 import pytest
 
-from axc_agent_engine.core.context import ExecutionConfig, ExecutionContext, ExecutionState
-from axc_agent_engine.core.plugin_manager import PluginManager
-from axc_agent_engine.core.schema import ToolDefinition
-from axc_agent_engine.plugins.base import BasePlugin
-from axc_agent_engine.tools.orchestrator import execute_tool_calls
-from axc_agent_engine.tools.registry import ToolRegistry
-from axc_agent_engine.tools.tool_output import ToolOutput
+from axc_agent_engine.extensions.base import BasePlugin
+from axc_agent_engine.extensions.execution import ExecutionConfig, ExecutionContext, ExecutionState
+from axc_agent_engine.extensions.schema import ToolDefinition
+from axc_agent_engine.extensions.tool_output import ToolOutput
+from axc_agent_engine.plugins.agent_runtime.plugin_manager import PluginManager
+from axc_agent_engine.plugins.tool_runtime.tools.registry import ToolRegistry
+from tests.manifests import behavior_manifest
+from tests.tool_host import host_tool_calls as execute_tool_calls
 
 
 class TestPluginPostToolCallToolOutput:
@@ -18,7 +19,7 @@ class TestPluginPostToolCallToolOutput:
 		received = {}
 
 		class CapturePlugin(BasePlugin):
-			name = "capture"
+			manifest = behavior_manifest("capture")
 
 			async def post_tool_call(self, exec_ctx, tool_name, arguments, result, duration_ms):
 				received["result_type"] = type(result).__name__
@@ -46,7 +47,7 @@ class TestPluginPostToolCallToolOutput:
 		"""Plugin can modify ToolOutput content."""
 
 		class ModifyPlugin(BasePlugin):
-			name = "modify"
+			manifest = behavior_manifest("modify")
 
 			async def post_tool_call(self, exec_ctx, tool_name, arguments, result, duration_ms):
 				result.summary = "modified by plugin"
@@ -72,7 +73,7 @@ class TestPluginPostToolCallToolOutput:
 		"""Multiple plugins chain post_tool_call correctly."""
 
 		class Plugin1(BasePlugin):
-			name = "p1"
+			manifest = behavior_manifest("p1")
 			priority = 10
 
 			async def post_tool_call(self, exec_ctx, tool_name, arguments, result, duration_ms):
@@ -80,7 +81,7 @@ class TestPluginPostToolCallToolOutput:
 				return result
 
 		class Plugin2(BasePlugin):
-			name = "p2"
+			manifest = behavior_manifest("p2")
 			priority = 20
 
 			async def post_tool_call(self, exec_ctx, tool_name, arguments, result, duration_ms):
@@ -107,7 +108,7 @@ class TestPluginPostToolCallToolOutput:
 		"""Plugin post_tool_call errors propagate."""
 
 		class BadPlugin(BasePlugin):
-			name = "bad"
+			manifest = behavior_manifest("bad")
 
 			async def post_tool_call(self, exec_ctx, tool_name, arguments, result, duration_ms):
 				raise RuntimeError("plugin crash")
@@ -131,7 +132,7 @@ class TestPluginPostToolCallToolOutput:
 		"""Plugin hook errors propagate without opt-in flags."""
 
 		class StrictPlugin(BasePlugin):
-			name = "strict"
+			manifest = behavior_manifest("strict")
 
 			async def post_tool_call(self, exec_ctx, tool_name, arguments, result, duration_ms):
 				raise RuntimeError("strict failure")
@@ -156,7 +157,7 @@ class TestPluginPostToolCallToolOutput:
 		called = {"count": 0}
 
 		class CountPlugin(BasePlugin):
-			name = "count"
+			manifest = behavior_manifest("count")
 
 			async def post_tool_call(self, exec_ctx, tool_name, arguments, result, duration_ms):
 				called["count"] += 1
@@ -181,7 +182,7 @@ class TestPluginPostToolCallToolOutput:
 class TestRepetitionGuardWithToolOutput:
 	@pytest.mark.asyncio
 	async def test_tracks_context_view(self):
-		from axc_agent_engine.plugins.builtin.repetition_guard.plugin import RepetitionGuardPlugin
+		from axc_agent_engine.plugins.repetition_guard.plugin import RepetitionGuardPlugin
 
 		p = RepetitionGuardPlugin()
 		p.initialize({"rules": [{"type": "result_pattern", "pattern": "same result", "limit": 2}]}, None)
@@ -196,8 +197,8 @@ class TestRepetitionGuardWithToolOutput:
 class TestTracingWithToolOutput:
 	@pytest.mark.asyncio
 	async def test_tracing_records_success(self):
-		from axc_agent_engine.plugins import PluginContext
-		from axc_agent_engine.plugins.builtin.tracing.plugin import TracingPlugin
+		from axc_agent_engine.extensions import PluginContext
+		from axc_agent_engine.plugins.tracing.plugin import TracingPlugin
 
 		spans_captured = []
 		plugin_ctx = PluginContext()
@@ -226,7 +227,7 @@ class TestTracingWithToolOutput:
 class TestHooksWithToolOutput:
 	@pytest.mark.asyncio
 	async def test_hooks_log_action(self):
-		from axc_agent_engine.plugins.builtin.hooks.plugin import HooksPlugin
+		from axc_agent_engine.plugins.hooks.plugin import HooksPlugin
 
 		p = HooksPlugin()
 		p.initialize({"rules": [{"event": "post_tool_call", "action": "log"}]}, None)

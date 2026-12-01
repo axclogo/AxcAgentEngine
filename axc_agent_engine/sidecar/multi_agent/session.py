@@ -9,6 +9,10 @@ from copy import deepcopy
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from axc_agent_engine.plugins.task_runtime.contracts import TaskRuntimePort
+from axc_agent_engine.plugins.task_runtime.errors import TaskError, TaskErrorCode
+from axc_agent_engine.plugins.task_runtime.models import TaskStatus, TaskSubmission
+from axc_agent_engine.plugins.task_runtime.schema import canonical_json
 from axc_agent_engine.sidecar.multi_agent.events import MultiAgentEvent
 from axc_agent_engine.sidecar.multi_agent.modes import (
 	ModeRuntime,
@@ -19,13 +23,9 @@ from axc_agent_engine.sidecar.multi_agent.modes import (
 from axc_agent_engine.sidecar.multi_agent.persona import build_persona_prompt
 from axc_agent_engine.sidecar.multi_agent.shared_context import SharedContext
 from axc_agent_engine.sidecar.multi_agent.types import MultiAgentEventType, SessionMode
-from axc_agent_engine.tasks.contracts import TaskStatus, TaskSubmission
-from axc_agent_engine.tasks.errors import TaskError, TaskErrorCode
-from axc_agent_engine.tasks.runtime import TaskRuntime
-from axc_agent_engine.tasks.schema import canonical_json
 
 if TYPE_CHECKING:
-	from axc_agent_engine.agent import Agent
+	from axc_agent_engine.plugins.agent_runtime.agent import Agent
 	from axc_agent_engine.sidecar.multi_agent.scheduler import Scheduler
 	from axc_agent_engine.sidecar.multi_agent.stop_condition import StopCondition
 
@@ -93,7 +93,7 @@ class MultiAgentSession:
 	def __init__(
 		self,
 		agents: list[Agent],
-		runtime: TaskRuntime,
+		runtime: TaskRuntimePort,
 		contract_factory: Callable[[SessionTurn], TaskSubmission],
 		config: SessionConfig | None = None,
 	) -> None:

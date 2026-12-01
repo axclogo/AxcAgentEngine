@@ -6,14 +6,16 @@ from pathlib import Path
 
 import pytest
 
-from axc_agent_engine.core.errors import PluginInitError
-from axc_agent_engine.plugins import PluginContext, builtin
-from axc_agent_engine.plugins.base import BasePlugin
-from axc_agent_engine.plugins.builtin import AVAILABLE_BUILTIN_PLUGINS
-from axc_agent_engine.plugins.builtin.safety.plugin import SafetyPlugin
-from axc_agent_engine.plugins.config_schema import config_schema
-from axc_agent_engine.plugins.loader import load_plugins
-from axc_agent_engine.plugins.registry import PluginRegistry
+from axc_agent_engine.bundles import builtin
+from axc_agent_engine.bundles.builtin import AVAILABLE_BUILTIN_PLUGINS
+from axc_agent_engine.extensions import PluginContext
+from axc_agent_engine.extensions.base import BasePlugin
+from axc_agent_engine.extensions.config_schema import config_schema
+from axc_agent_engine.extensions.errors import PluginInitError
+from axc_agent_engine.plugins.agent_runtime.loader import load_plugins
+from axc_agent_engine.plugins.agent_runtime.registry import PluginRegistry
+from axc_agent_engine.plugins.safety.plugin import SafetyPlugin
+from tests.manifests import behavior_manifest
 
 
 def test_registry_starts_empty():
@@ -59,7 +61,7 @@ def test_register_requires_base_plugin_subclass():
 
 def test_register_requires_config_schema():
 	class MissingSchemaPlugin(BasePlugin):
-		name = "missing_schema"
+		manifest = behavior_manifest("missing_schema")
 
 	registry = PluginRegistry()
 	with pytest.raises(PluginInitError, match="must declare config_schema"):
@@ -74,7 +76,7 @@ def test_registered_factory_must_return_base_plugin():
 
 def test_registered_factory_must_return_matching_plugin_name():
 	class CustomPlugin(BasePlugin):
-		name = "actual"
+		manifest = behavior_manifest("actual")
 		config_schema = config_schema("actual", "测试插件", "测试用插件配置。", [])
 
 	registry = PluginRegistry()
@@ -101,9 +103,10 @@ def test_get_plugin_config_schema_returns_builtin_schema():
 
 
 def test_builtin_catalog_includes_shipped_plugins_and_public_exports():
-	builtin_dir = Path(builtin.__file__).parent
+	builtin_dir = Path(builtin.__file__).parents[1] / "plugins"
 	shipped = {path.parent.name for path in builtin_dir.glob("*/plugin.py")}
-	assert set(AVAILABLE_BUILTIN_PLUGINS) == shipped | {"react", "por"}
+	runtime = {"agent_runtime", "model_runtime", "tool_runtime", "session_runtime", "workflow_runtime", "task_runtime"}
+	assert set(AVAILABLE_BUILTIN_PLUGINS) == shipped - runtime
 	for name, plugin in AVAILABLE_BUILTIN_PLUGINS.items():
 		assert plugin.name == name
 		assert plugin.__name__ in builtin.__all__

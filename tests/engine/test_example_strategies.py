@@ -5,8 +5,9 @@ from pathlib import Path
 
 import pytest
 
-from axc_agent_engine import AgentModels, EventType
-from axc_agent_engine.core.context import ExecutionContext
+from axc_agent_engine.extensions.events import EventType
+from axc_agent_engine.extensions.execution import ExecutionContext
+from axc_agent_engine.extensions.models import AgentModels
 from tests.host import host_engine
 from tests.planning.test_routing_integration import PLAN_CONTENT, RoutingProvider
 
@@ -26,8 +27,8 @@ async def test_official_example_host(path, monkeypatch, mock_llm, capsys):
 
 @pytest.mark.parametrize("path", sorted(EXAMPLES.glob("0[6-7]_*/*.yaml")), ids=lambda path: path.stem)
 async def test_sidecar_example_templates_select_official_auto(path, mock_llm):
-	from axc_agent_engine import PluginRegistry
-	from axc_agent_engine.plugins.builtin import PORPlugin
+	from axc_agent_engine.bundles.builtin import PORPlugin
+	from axc_agent_engine.plugins.agent_runtime.registry import PluginRegistry
 
 	registry = PluginRegistry()
 	registry.register(PORPlugin)

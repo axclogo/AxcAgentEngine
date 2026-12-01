@@ -9,19 +9,23 @@ from pathlib import Path
 
 import pytest
 
-from axc_agent_engine import AgentModels, Event, InMemoryCheckpointStore, PluginRegistry
-from axc_agent_engine.core.context import ExecutionServices
-from axc_agent_engine.engine import EngineServices
-from axc_agent_engine.plugins.config_schema import config_schema
-from axc_agent_engine.plugins.strategy import ExecutionStrategyPlugin
-from axc_agent_engine.plugins.testing import assert_stream_contract
-from axc_agent_engine.runtime.checkpoint import Checkpoint
+from axc_agent_engine.adapters.storage.checkpoints import InMemoryCheckpointStore
+from axc_agent_engine.extensions.checkpoint import Checkpoint
+from axc_agent_engine.extensions.config_schema import config_schema
+from axc_agent_engine.extensions.events import Event
+from axc_agent_engine.extensions.execution import ExecutionServices
+from axc_agent_engine.extensions.host import HostServices
+from axc_agent_engine.extensions.models import AgentModels
+from axc_agent_engine.extensions.strategy import ExecutionStrategyPlugin
+from axc_agent_engine.plugin_support.testing import assert_stream_contract
+from axc_agent_engine.plugins.agent_runtime.registry import PluginRegistry
 from tests.host import host_engine
+from tests.manifests import behavior_manifest
 
 
 class Writer(ExecutionStrategyPlugin):
-	name = "versioned"
-	config_schema = config_schema(name, "", "", [])
+	manifest = behavior_manifest("versioned")
+	config_schema = config_schema(manifest.id, "", "", [])
 
 	def create_loop(self, runtime):
 		class Loop:
@@ -52,7 +56,7 @@ def host(path, plugin, store, provider):
 	registry = PluginRegistry()
 	registry.register(plugin)
 	engine = host_engine(
-		plugin_registry=registry, services=EngineServices(execution=ExecutionServices(checkpoint_store=store))
+		plugin_registry=registry, services=HostServices(execution=ExecutionServices(checkpoint_store=store))
 	)
 	agent = engine.load_agent_template(str(path)).instantiate(models=AgentModels(default=provider))
 	return engine, agent

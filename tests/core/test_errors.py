@@ -2,7 +2,7 @@
 
 import pytest
 
-from axc_agent_engine.core.errors import (
+from axc_agent_engine.extensions.errors import (
 	AxcError,
 	CancelledError,
 	ConfigError,

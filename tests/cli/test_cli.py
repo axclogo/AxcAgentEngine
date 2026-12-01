@@ -5,8 +5,8 @@ import sys
 
 import pytest
 
-from axc_agent_engine import cli
-from axc_agent_engine.core.events import Event, EventType
+from axc_agent_engine.adapters import cli
+from axc_agent_engine.extensions.events import Event, EventType
 
 
 def test_main_prints_help_without_command(monkeypatch, capsys):
@@ -102,7 +102,7 @@ async def test_chat_stream_loop(monkeypatch, capsys):
 
 	monkeypatch.setenv("AXC_LLM_BASE_URL", "http://x")
 	monkeypatch.setenv("AXC_LLM_API_KEY", "k")
-	monkeypatch.setattr(cli, "Engine", Engine)
+	monkeypatch.setattr(cli, "create_agent_host", Engine)
 	inputs = iter(["hello", "/quit"])
 	monkeypatch.setattr(builtins, "input", lambda prompt: next(inputs))
 	await cli._chat("agent.yaml")
@@ -131,7 +131,7 @@ async def test_chat_ignores_empty_input_done_empty_and_handles_eof(monkeypatch, 
 
 	monkeypatch.setenv("AXC_LLM_BASE_URL", "http://x")
 	monkeypatch.setenv("AXC_LLM_API_KEY", "k")
-	monkeypatch.setattr(cli, "Engine", lambda *args, **kwargs: Engine())
+	monkeypatch.setattr(cli, "create_agent_host", lambda *args, **kwargs: Engine())
 	inputs = iter(["", "hello"])
 
 	def fake_input(prompt):
@@ -176,8 +176,10 @@ def test_serve_success_invokes_uvicorn(monkeypatch, tmp_path, capsys):
 	monkeypatch.setenv("AXC_LLM_BASE_URL", "http://x")
 	monkeypatch.setenv("AXC_LLM_API_KEY", "k")
 	monkeypatch.setitem(sys.modules, "uvicorn", Uvicorn)
-	monkeypatch.setitem(sys.modules, "axc_agent_engine.api.app", type("AppMod", (), {"create_app": fake_create_app}))
-	monkeypatch.setattr(cli, "Engine", Engine)
+	monkeypatch.setitem(
+		sys.modules, "axc_agent_engine.adapters.api.app", type("AppMod", (), {"create_app": fake_create_app})
+	)
+	monkeypatch.setattr(cli, "create_agent_host", Engine)
 
 	cli._serve(str(agent_path), 1234, host="127.0.0.1")
 

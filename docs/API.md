@@ -3,13 +3,13 @@
 The HTTP endpoints below expose conversation APIs, not the durable A2A task runtime.
 `TaskResources`, task submission/reconciliation, verifier registration and host compaction operations are Python
 SDK interfaces; no `/v1/tasks` or compaction route is supplied here. A stream's completion is not task acceptance.
-Task-bound kernel tools are injected by the engine, not supplied through request-level `tools`.
+Task-bound tools are injected by the active task execution extension; request-level `tools` cannot install task authority.
 See [Task runtime](TASK_RUNTIME.md) and [plugin declarations](PLUGIN_DECLARATIONS.md) for host APIs.
 
 AxcAgentEngine exposes an OpenAI Chat Completions compatible subset for hosts
 that want to call an Agent over HTTP.
 
-The host selects each Agent’s execution strategy when it loads the template. Both HTTP streaming and non-streaming requests use that Agent’s configured loop. See the [execution strategy contract](PLUGIN_DEVELOPMENT.md#execution-strategies).
+The host selects each Agent’s execution strategy when it loads the template. Both HTTP streaming and non-streaming requests use that Agent’s configured loop. See the [execution strategy contract](PLUGIN_DEVELOPMENT.md#9-自定义执行策略).
 
 ## Routes
 
@@ -87,6 +87,10 @@ Supported stream option:
 When enabled, a final usage chunk reports the cumulative counters from the completed run before `data: [DONE]`. A strategy can deliver its final answer in the terminal event. The API streams that text even if the strategy emitted no earlier text deltas.
 
 A cancelled buffered run returns HTTP 499 with error code `run_cancelled`. When SSE headers have already been sent, cancellation emits a terminal error chunk with `axc_event.type="cancelled"` and the cancellation reason, followed by requested partial usage and the done marker.
+
+Tool-call indexes increase across the entire HTTP response, including separate model rounds. Each call sends its ID and name once; concatenate only its argument deltas. Preview events and execution events do not repeat the full arguments. Tools execute inside the Agent; streamed calls report those operations to the client.
+
+An upstream timeout, incomplete connection, generation error, token-limit termination or content-filter termination cannot turn a partial tool request into an executed tool. Buffered API responses report an error; SSE responses terminate with `finish_reason: "error"`. A trailing `[DONE]` ends transport and is not a success signal. Request `max_tokens` overrides the host model default and is forwarded on every model round.
 
 ## Error Shape
 

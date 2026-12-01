@@ -6,11 +6,13 @@ from dataclasses import replace
 
 import pytest
 
-from axc_agent_engine import Event, EventType, InMemoryCheckpointStore, LLMStreamChunk, ToolDefinition
-from axc_agent_engine.core.context import ExecutionContext, ExecutionServices
-from axc_agent_engine.engine import EngineServices
-from axc_agent_engine.plugins.builtin import MemoryPlugin, PORPlugin, ReActPlugin
-from axc_agent_engine.tools.tool_output import ToolOutput
+from axc_agent_engine.adapters.storage.checkpoints import InMemoryCheckpointStore
+from axc_agent_engine.bundles.builtin import MemoryPlugin, PORPlugin, ReActPlugin
+from axc_agent_engine.extensions.events import Event, EventType
+from axc_agent_engine.extensions.execution import ExecutionContext, ExecutionServices
+from axc_agent_engine.extensions.host import HostServices
+from axc_agent_engine.extensions.schema import LLMStreamChunk, ToolDefinition
+from axc_agent_engine.extensions.tool_output import ToolOutput
 from tests.engine.test_live_input import EXAMPLES, CountPlugin, PausedModel, collect, host
 from tests.host import host_engine
 from tests.models import scripted_text_model
@@ -59,7 +61,7 @@ async def test_historical_fork_restarts_without_ancestors_or_replayed_input(tmp_
 
 @pytest.mark.parametrize("private", [True, False])
 async def test_memory_scope_at_cut_and_independent_private_updates(tmp_path, private):
-	from axc_agent_engine.storage.in_memory import InMemoryKVStore
+	from axc_agent_engine.adapters.storage.in_memory import InMemoryKVStore
 
 	backend = InMemoryKVStore()
 	model, store = PausedModel(), InMemoryCheckpointStore()
@@ -222,7 +224,7 @@ async def test_mid_round_fork_has_independent_cancellation_receipts_and_tools(tm
 
 
 async def test_exact_cut_rejects_dangling_history_and_legacy_snapshot(tmp_path):
-	from axc_agent_engine import Checkpoint
+	from axc_agent_engine.extensions.checkpoint import Checkpoint
 
 	model, store = PausedModel(), InMemoryCheckpointStore()
 	model.release.set()
@@ -243,8 +245,9 @@ async def test_exact_cut_rejects_dangling_history_and_legacy_snapshot(tmp_path):
 async def test_external_private_recall_disables_forks_only_for_that_configuration(tmp_path):
 	import json
 
-	from axc_agent_engine import AgentModels, PluginRegistry
-	from axc_agent_engine.plugins.builtin import CompressPlugin
+	from axc_agent_engine.bundles.builtin import CompressPlugin
+	from axc_agent_engine.extensions.models import AgentModels
+	from axc_agent_engine.plugins.agent_runtime.registry import PluginRegistry
 	from tests.plugins.test_recall_resource_contract import RecallResource
 
 	model, store = PausedModel(), InMemoryCheckpointStore()
@@ -257,7 +260,7 @@ async def test_external_private_recall_disables_forks_only_for_that_configuratio
 	engine = host_engine(
 		resources={"host-index": RecallResource()},
 		plugin_registry=registry,
-		services=EngineServices(execution=ExecutionServices(checkpoint_store=store)),
+		services=HostServices(execution=ExecutionServices(checkpoint_store=store)),
 	)
 	try:
 		agent = engine.load_agent_template(str(path)).instantiate(models=AgentModels(default=model))
@@ -275,7 +278,7 @@ async def test_external_private_recall_disables_forks_only_for_that_configuratio
 async def test_custom_migration_runs_once_and_source_stays_at_recorded_version(tmp_path):
 	import json
 
-	from axc_agent_engine import Checkpoint
+	from axc_agent_engine.extensions.checkpoint import Checkpoint
 
 	class Writer(CountPlugin):
 		def create_loop(self, runtime):
@@ -418,7 +421,7 @@ async def test_fork_requires_durable_source(tmp_path):
 
 @pytest.mark.parametrize("scopes", ["memory:tenant", {"memory": False}, {"memory": " "}])
 async def test_invalid_stored_scope_cannot_resume_a_run(tmp_path, scopes):
-	from axc_agent_engine import Checkpoint
+	from axc_agent_engine.extensions.checkpoint import Checkpoint
 
 	store = InMemoryCheckpointStore()
 	await store.save(Checkpoint(run_id="r", state={"strategy": "react", "plugin_scopes": scopes}))
@@ -426,3 +429,17 @@ async def test_invalid_stored_scope_cannot_resume_a_run(tmp_path, scopes):
 		with pytest.raises(ValueError, match="Invalid checkpoint plugin_scopes"):
 			await collect(agent.resume_stream("r"))
 	assert len(await store.list("r")) == 1
+
+
+async def test_successful_fork_inside_handled_exception_keeps_branch_storage(tmp_path):
+	model, store = PausedModel(), InMemoryCheckpointStore()
+	model.release.set()
+	async with host(tmp_path, {"react": {"enabled": True}}, model, store) as (_, agent):
+		await collect(agent.stream("original", session_id="source", metadata={"run_id": "source"}))
+		cut = await store.latest("source")
+		try:
+			raise ValueError("already handled")
+		except ValueError:
+			branch = await agent.fork_run("source", cut.id)
+		assert await store.latest(branch.run_id) is not None
+		assert await agent.resume(branch.run_id) == "original"

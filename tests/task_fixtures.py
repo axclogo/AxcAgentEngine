@@ -2,11 +2,16 @@
 
 import pytest
 
-from axc_agent_engine.storage.memory_tasks import InMemoryTaskStore
-from axc_agent_engine.storage.sqlite_tasks import SQLiteTaskStore
-from axc_agent_engine.tasks.contracts import AcceptanceCheck, RequirementRef, RequirementRevision, TaskContract
-from axc_agent_engine.tasks.requirements import RequirementService
-from axc_agent_engine.tasks.service import TaskService
+from axc_agent_engine.adapters.storage.memory_tasks import InMemoryTaskStore
+from axc_agent_engine.adapters.storage.sqlite_tasks import SQLiteTaskStore
+from axc_agent_engine.plugins.task_runtime.domain.requirements import RequirementService
+from axc_agent_engine.plugins.task_runtime.domain.service import TaskService
+from axc_agent_engine.plugins.task_runtime.models import (
+	AcceptanceCheck,
+	RequirementRef,
+	RequirementRevision,
+	TaskContract,
+)
 
 
 def contract(task_id="task", **changes):
@@ -74,15 +79,33 @@ async def submitted_event(payload):
 	"""Drive the real kernel submission for stream-only test doubles. 流测试替身调用真实内核提交。"""
 	import json
 
-	from axc_agent_engine.core.events import Event
-	from axc_agent_engine.tasks.binding import current_binding
-	from axc_agent_engine.tasks.result_tools import ResultTools
-	from axc_agent_engine.tools.executor import execute_tool
+	from axc_agent_engine.extensions.events import Event
+	from axc_agent_engine.plugins.task_runtime.domain.binding import current_binding
+	from axc_agent_engine.plugins.task_runtime.domain.result_tools import ResultTools
+	from axc_agent_engine.plugins.tool_runtime.tools.executor import execute_tool
 
 	args = json.loads(payload) if isinstance(payload, str) else payload
 	result = await execute_tool(ResultTools(current_binding()).tools()[0], args)
 	if not result.success:
-		from axc_agent_engine.tasks.execution import TaskExecutionFailed
+		from axc_agent_engine.plugins.task_runtime.domain.execution import TaskExecutionFailed
 
 		raise TaskExecutionFailed(result.error)
 	return Event.done("Submitted")
+
+
+def task_scope(runtime):
+	from axc_agent_engine.bundles.default import create_runtime_kernel
+	from axc_agent_engine.plugins.task_runtime.contracts import TASKS
+
+	scope = create_runtime_kernel().scope
+	scope.provide(TASKS, runtime)
+	return scope
+
+
+@pytest.fixture
+def task_hooks():
+	from axc_agent_engine.extensions.execution_hooks import bind_execution_hooks
+	from axc_agent_engine.plugins.task_runtime.domain.execution_hooks import TaskExecutionHooks
+
+	with bind_execution_hooks(TaskExecutionHooks()):
+		yield

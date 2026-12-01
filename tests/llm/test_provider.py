@@ -3,18 +3,18 @@
 import httpx
 import pytest
 
-from axc_agent_engine.core.errors import (
+from axc_agent_engine.adapters.llm.client import OpenAIClient, OpenAIErrorMapper, OpenAIResponseParser
+from axc_agent_engine.adapters.llm.config import LLMConfig
+from axc_agent_engine.adapters.llm.rate_limited import RateLimitedProvider
+from axc_agent_engine.extensions.errors import (
 	LLMTimeoutError,
 	ProviderAuthError,
 	ProviderBadRequestError,
 	RetryableProviderError,
 )
-from axc_agent_engine.core.schema import LLMMessage, LLMResponse, LLMStreamChunk
-from axc_agent_engine.llm.client import OpenAIClient, OpenAIErrorMapper, OpenAIResponseParser
-from axc_agent_engine.llm.config import LLMConfig
-from axc_agent_engine.llm.provider import EmbeddingProvider, LLMProvider
-from axc_agent_engine.llm.rate_limited import RateLimitedProvider
-from axc_agent_engine.tools.name_mapping import ToolNameMappingConfig
+from axc_agent_engine.extensions.model_provider import EmbeddingProvider, LLMProvider
+from axc_agent_engine.extensions.schema import LLMMessage, LLMResponse, LLMStreamChunk
+from axc_agent_engine.extensions.tool_names import ToolNameMappingConfig
 
 
 class TestLLMProviderProtocol:
@@ -314,7 +314,7 @@ class TestOpenAIClient:
 			),
 			ProviderAuthError,
 		)
-		from axc_agent_engine.core.errors import ProviderError
+		from axc_agent_engine.extensions.errors import ProviderError
 
 		assert isinstance(
 			mapper.provider_error_from_status(

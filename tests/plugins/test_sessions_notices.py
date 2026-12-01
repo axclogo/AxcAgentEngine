@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from axc_agent_engine.plugins.builtin.sessions import (
+from axc_agent_engine.plugins.sessions import (
 	CALLER_STATES,
 	NOTICE_STATUSES,
 	decide,

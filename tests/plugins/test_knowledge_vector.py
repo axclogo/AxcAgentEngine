@@ -2,10 +2,12 @@
 
 import pytest
 
-from axc_agent_engine.plugins import PluginContext
-from axc_agent_engine.plugins.builtin.knowledge.plugin import KnowledgePlugin
-from axc_agent_engine.plugins.builtin.knowledge.support import KnowledgeDocument, RetrievalResult
-from axc_agent_engine.runtime.resources import ResourceRegistry
+pytestmark = pytest.mark.usefixtures("auxiliary_services")
+
+from axc_agent_engine.extensions import PluginContext
+from axc_agent_engine.extensions.resources import ResourceRegistry
+from axc_agent_engine.plugins.knowledge.plugin import KnowledgePlugin
+from axc_agent_engine.plugins.knowledge.support import KnowledgeDocument, RetrievalResult
 
 
 class Embeddings:

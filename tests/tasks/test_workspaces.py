@@ -7,12 +7,14 @@ from pathlib import Path
 
 import pytest
 
-from axc_agent_engine.runtime.policy import PolicyRequest
-from axc_agent_engine.storage.git_workspaces import GitWorktreeProvider
-from axc_agent_engine.tasks.binding import TaskBinding, bind_task
-from axc_agent_engine.tasks.contracts import WorkspaceSpec
-from axc_agent_engine.tasks.errors import TaskError
-from axc_agent_engine.tasks.policy import task_policy
+from axc_agent_engine.adapters.storage.git_workspaces import GitWorktreeProvider
+from axc_agent_engine.extensions.policy import PolicyRequest
+from axc_agent_engine.plugins.task_runtime.contracts import TASKS
+from axc_agent_engine.plugins.task_runtime.domain.binding import TaskBinding, bind_task
+from axc_agent_engine.plugins.task_runtime.domain.policy import task_policy
+from axc_agent_engine.plugins.task_runtime.errors import TaskError
+from axc_agent_engine.plugins.task_runtime.models import WorkspaceSpec
+from axc_agent_engine.plugins.task_runtime.plugin import task_runtime_plugin
 from tests.host import host_engine
 from tests.task_fixtures import candidate_response, contract, submitted_event
 
@@ -152,9 +154,10 @@ def write_model():
 
 
 async def test_engine_writes_only_isolated_workspace_and_verifies_exported_patch(service, workspace_setup, tmp_path):
-	from axc_agent_engine import AgentModels, PluginRegistry
-	from axc_agent_engine.plugins.builtin import BuiltinToolsPlugin
-	from axc_agent_engine.tasks.verification import VerifierRegistry
+	from axc_agent_engine.bundles.builtin import BuiltinToolsPlugin
+	from axc_agent_engine.extensions.models import AgentModels
+	from axc_agent_engine.plugins.agent_runtime.registry import PluginRegistry
+	from axc_agent_engine.plugins.task_runtime.verification import VerifierRegistry
 	from tests.tasks.test_runtime import resources, verify_count
 
 	repository, provider, spec = workspace_setup
@@ -174,7 +177,9 @@ async def test_engine_writes_only_isolated_workspace_and_verifies_exported_patch
 	registry = PluginRegistry()
 	registry.register(BuiltinToolsPlugin)
 	engine = host_engine(
-		task_resources=replace(resources(service.store), workspaces=provider, verifiers=verifiers),
+		runtime_plugins=(
+			task_runtime_plugin(replace(resources(service.store), workspaces=provider, verifiers=verifiers)),
+		),
 		plugin_registry=registry,
 	)
 	path = tmp_path / "worker.yaml"
@@ -188,8 +193,8 @@ plugins:
 """)
 	model = write_model()
 	engine.load_agent_template(str(path)).instantiate(models=AgentModels(default=model))
-	await engine.tasks.submit(contract().model_copy(update={"workspace": spec}), "root")
-	result = await engine.tasks.execute("task")
+	await engine.capabilities.require(TASKS).submit(contract().model_copy(update={"workspace": spec}), "root")
+	result = await engine.capabilities.require(TASKS).execute("task")
 	assert result.status == "accepted"
 	assert result.attempts[-1].workspace.base_revision == spec.base_revision
 	assert result.attempts[-1].effects[0].status == "known"
@@ -201,9 +206,9 @@ plugins:
 async def test_runtime_integrates_only_accepted_dependency_patches(service, workspace_setup):
 	from types import SimpleNamespace
 
-	from axc_agent_engine.tasks.binding import current_binding
-	from axc_agent_engine.tasks.execution import AgentTaskExecutor
-	from axc_agent_engine.tasks.runtime import TaskRuntime
+	from axc_agent_engine.plugins.task_runtime.domain.binding import current_binding
+	from axc_agent_engine.plugins.task_runtime.domain.execution import AgentTaskExecutor
+	from axc_agent_engine.plugins.task_runtime.domain.runtime import TaskRuntime
 	from tests.tasks.test_runtime import resources, response
 
 	repository, provider, spec = workspace_setup
@@ -258,7 +263,7 @@ async def test_workspace_provider_rejects_invalid_bases_and_forged_handles(servi
 
 
 async def test_task_capabilities_intersect_with_host_workspace_policy(service, workspace_setup):
-	from axc_agent_engine.tasks.contracts import Constraint
+	from axc_agent_engine.plugins.task_runtime.models import Constraint
 
 	_, provider, spec = workspace_setup
 	item = contract(

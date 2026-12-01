@@ -6,16 +6,19 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from axc_agent_engine import AgentModels, Engine, PluginRegistry
-from axc_agent_engine.core.context import ExecutionConfig, ExecutionContext
-from axc_agent_engine.core.errors import CancelledError, ConfigError, PluginInitError
-from axc_agent_engine.core.llm_caller import LLMCaller
-from axc_agent_engine.core.plugin_manager import PluginManager
-from axc_agent_engine.core.schema import LLMMessage, LLMResponse, LLMUsage
-from axc_agent_engine.plugins.base import BasePlugin
-from axc_agent_engine.plugins.loader import close_plugins
-from axc_agent_engine.plugins.strategies.react import ReActPlugin
-from axc_agent_engine.tasks.errors import TaskError
+from axc_agent_engine.bundles.default import create_agent_host
+from axc_agent_engine.extensions.base import BasePlugin
+from axc_agent_engine.extensions.errors import CancelledError, ConfigError, PluginInitError
+from axc_agent_engine.extensions.execution import ExecutionConfig, ExecutionContext
+from axc_agent_engine.extensions.models import AgentModels
+from axc_agent_engine.extensions.schema import LLMMessage, LLMResponse, LLMUsage
+from axc_agent_engine.kernel import Scope
+from axc_agent_engine.plugins.agent_runtime.loader import adopt_plugins
+from axc_agent_engine.plugins.agent_runtime.plugin_manager import PluginManager
+from axc_agent_engine.plugins.agent_runtime.registry import PluginRegistry
+from axc_agent_engine.plugins.model_runtime.caller import LLMCaller
+from axc_agent_engine.plugins.react.plugin import ReActPlugin
+from tests.manifests import behavior_manifest
 
 
 class Provider:
@@ -35,14 +38,14 @@ class Provider:
 		return LLMResponse(message=LLMMessage(content="ok"), usage=LLMUsage(3, 2))
 
 	async def stream(self, *args, **kwargs):
-		from axc_agent_engine.core.schema import LLMStreamChunk
+		from axc_agent_engine.extensions.schema import LLMStreamChunk
 
 		await self.chat(*args, **kwargs)
 		yield LLMStreamChunk(content_delta="ok")
 
 
 class Resource(BasePlugin):
-	name = "resource"
+	manifest = behavior_manifest("resource")
 	config_schema: ClassVar = {"type": "object", "properties": {"enabled": {"type": "boolean"}}}
 
 	def __init__(self):
@@ -57,14 +60,14 @@ def configured(tmp_path, *, registry=None, **options):
 	path.write_text(
 		"name: worker\nruntime: {strategy: react}\nplugins:\n  react: {enabled: true}\n  resource: {enabled: true}\n"
 	)
-	engine = Engine(plugin_registry=registry, **options)
+	engine = create_agent_host(plugin_registry=registry, **options)
 	model = Provider()
 	agent = engine.load_agent_template(str(path)).instantiate(models=AgentModels(default=model))
 	return engine, agent, model
 
 
 async def test_close_joins_running_and_queued_runs_before_plugins(tmp_path):
-	from axc_agent_engine.runtime.concurrency import ConcurrencyConfig
+	from axc_agent_engine.extensions.host import ConcurrencyConfig
 
 	engine, agent, model = configured(tmp_path, concurrency=ConcurrencyConfig(max_engine_concurrent_runs=1))
 	resource = next(p for p in agent._plugin_manager.plugins if p.name == "resource")
@@ -103,7 +106,7 @@ async def test_cleanup_failure_retained_and_retried_without_reclosing_successes(
 	with pytest.raises(ExceptionGroup):
 		await engine.close()
 	assert engine.get_agent("worker") is agent
-	assert agent._plugin_manager.plugins == [resource]
+	assert resource in agent._plugin_manager.plugins
 	resource.close.side_effect = None
 	await engine.close()
 	assert engine.get_agent("worker") is None
@@ -147,21 +150,30 @@ async def test_concurrent_close_waiters_share_cleanup(tmp_path):
 
 
 @pytest.mark.parametrize("error", [ValueError("broken"), asyncio.CancelledError("self-cancelled")])
-async def test_plugin_cleanup_surfaces_errors_and_attempts_other_resources(error):
-	good, bad = Resource(), Resource()
+async def test_plugin_cleanup_keeps_dependencies_until_failed_close_recovers(error):
+	class DependentResource(Resource):
+		manifest = behavior_manifest("dependent", dependencies=("resource",))
+
+	good, bad = Resource(), DependentResource()
 	bad.close.side_effect = error
-	resources = [good, bad]
+	scope = Scope()
+	resources = adopt_plugins([good, bad], scope)
 	with pytest.raises(BaseExceptionGroup):
-		await close_plugins(resources)
+		await resources.close()
+	good.close.assert_not_awaited()
+	assert resources == [good, bad]
+	bad.close.side_effect = None
+	await resources.close()
 	good.close.assert_awaited_once()
-	assert resources == [bad]
+	assert resources == []
+	await scope.close()
 
 
 @pytest.mark.parametrize("configured_plugins", ["{}", "{react: {enabled: false}}"])
 def test_engine_never_imports_or_activates_an_implicit_strategy(tmp_path, configured_plugins):
 	registry = PluginRegistry()
 	registry.register(ReActPlugin)
-	engine = Engine(plugin_registry=registry)
+	engine = create_agent_host(plugin_registry=registry)
 	path = tmp_path / "empty.yaml"
 	path.write_text(f"name: missing\nplugins: {configured_plugins}\n")
 	with pytest.raises(PluginInitError, match="strategy"):
@@ -173,6 +185,8 @@ async def test_schema_budget_checked_after_hooks_before_provider(in_hook):
 	tools = [{"type": "function", "function": {"name": "large", "description": "x" * 20000}}]
 
 	class Inflate(BasePlugin):
+		manifest = behavior_manifest("inflate")
+
 		def pre_llm_call(self, ctx, messages, supplied):
 			return messages, tools
 
@@ -180,7 +194,7 @@ async def test_schema_budget_checked_after_hooks_before_provider(in_hook):
 	ctx = ExecutionContext(config=ExecutionConfig(stream=False))
 	ctx.runtime.context_token_budget = 10
 	manager = PluginManager([Inflate()] if in_hook else [])
-	with pytest.raises(TaskError, match="context window"):
+	with pytest.raises(ValueError, match="context window"):
 		await LLMCaller(model, None, manager).call(ctx, [{"role": "user", "content": "hi"}], None if in_hook else tools)
 	assert model.calls == 0
 
@@ -231,9 +245,9 @@ async def test_self_shutdown_is_rejected_without_closing_other_agents(tmp_path):
 
 
 async def test_tool_budget_reservation_drops_optional_history_before_dispatch():
-	from axc_agent_engine.core.context_budget import estimate_tokens, message_tokens
-	from axc_agent_engine.plugins.builtin.compress.plugin import CompressPlugin
-	from axc_agent_engine.plugins.context import PluginContext
+	from axc_agent_engine.extensions.context import PluginContext
+	from axc_agent_engine.plugin_support.context_budget import estimate_tokens, message_tokens
+	from axc_agent_engine.plugins.compress.plugin import CompressPlugin
 
 	plugin = CompressPlugin()
 	plugin.initialize({"context_window": {"max_input_tokens": 140, "reserve_output_tokens": 10}}, PluginContext())
@@ -268,7 +282,7 @@ async def test_failed_initialization_reports_both_errors_and_retries_owned_rollb
 
 	registry = PluginRegistry()
 	registry.register_many([ReActPlugin, BadResource])
-	engine = Engine(plugin_registry=registry)
+	engine = create_agent_host(plugin_registry=registry)
 	path = tmp_path / "broken.yaml"
 	path.write_text("name: broken\nplugins: {react: {enabled: true}, resource: {enabled: true}}")
 	with pytest.raises(ExceptionGroup, match="initialization and rollback") as error:

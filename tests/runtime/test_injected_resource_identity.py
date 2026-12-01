@@ -2,16 +2,16 @@
 
 from unittest.mock import AsyncMock
 
-from axc_agent_engine.core.context import ExecutionContext, ExecutionServices
-from axc_agent_engine.core.schema import RiskLevel, ToolDefinition
-from axc_agent_engine.runtime.policy import PolicyDecision
-from axc_agent_engine.runtime.risk import RiskAssessment
-from axc_agent_engine.runtime.sandbox_models import CommandResult, CommandSpec
-from axc_agent_engine.runtime.sandbox_policy import PolicyCommandExecutor
-from axc_agent_engine.runtime.sandbox_provider import LocalSandboxProvider
-from axc_agent_engine.runtime.sandbox_workspace import WorkspaceCommandExecutor
-from axc_agent_engine.tools.policy import evaluate_tool_policy
-from axc_agent_engine.tools.runtime import ToolCallRuntime
+from axc_agent_engine.adapters.commands.policy import PolicyCommandExecutor
+from axc_agent_engine.adapters.commands.provider import LocalSandboxProvider
+from axc_agent_engine.adapters.commands.workspace import WorkspaceCommandExecutor
+from axc_agent_engine.extensions.commands import CommandResult, CommandSpec
+from axc_agent_engine.extensions.execution import ExecutionContext, ExecutionServices
+from axc_agent_engine.extensions.policy import PolicyDecision
+from axc_agent_engine.extensions.schema import RiskLevel, ToolDefinition
+from axc_agent_engine.extensions.tool_call import ToolCallRuntime
+from axc_agent_engine.plugins.risk_guard.risk import RiskAssessment
+from axc_agent_engine.plugins.tool_runtime.tools.policy import evaluate_tool_policy
 
 
 class DenyPolicy:
@@ -55,9 +55,9 @@ def test_falsey_tool_policy_cannot_be_replaced_with_capability_default():
 
 
 async def test_falsey_boundary_store_is_used_for_compaction_persistence():
-	from axc_agent_engine.plugins.builtin.compress.plugin import CompressPlugin
-	from axc_agent_engine.plugins.context import PluginContext
-	from axc_agent_engine.storage.in_memory import InMemoryKVStore
+	from axc_agent_engine.adapters.storage.in_memory import InMemoryKVStore
+	from axc_agent_engine.extensions.context import PluginContext
+	from axc_agent_engine.plugins.compress.plugin import CompressPlugin
 
 	class Store(InMemoryKVStore):
 		def __bool__(self):

@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-from axc_agent_engine.core.context import ExecutionConfig, ExecutionContext, ExecutionServices
-from axc_agent_engine.core.schema import Capability, ToolDefinition
-from axc_agent_engine.observability.audit import InMemoryAuditSink
-from axc_agent_engine.runtime.policy import CapabilityPolicyEvaluator, PolicyDecision, PolicyEvaluator, PolicyRequest
-from axc_agent_engine.tools.orchestrator import execute_tool_calls
-from axc_agent_engine.tools.registry import ToolRegistry
-from axc_agent_engine.tools.tool_output import ToolOutput
+from axc_agent_engine.adapters.storage.audit import InMemoryAuditSink
+from axc_agent_engine.extensions.execution import ExecutionConfig, ExecutionContext, ExecutionServices
+from axc_agent_engine.extensions.policy import PolicyDecision, PolicyEvaluator, PolicyRequest
+from axc_agent_engine.extensions.schema import Capability, ToolDefinition
+from axc_agent_engine.extensions.tool_output import ToolOutput
+from axc_agent_engine.plugins.tool_runtime.capability_policy import CapabilityPolicyEvaluator
+from axc_agent_engine.plugins.tool_runtime.tools.registry import ToolRegistry
+from tests.tool_host import host_tool_calls as execute_tool_calls
 
 
 def test_capability_policy_allows_when_no_capability():

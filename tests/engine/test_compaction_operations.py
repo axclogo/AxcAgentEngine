@@ -7,14 +7,18 @@ from typing import Any
 import pytest
 import yaml
 
-from axc_agent_engine import AgentModels, Engine, EventType, LLMStreamChunk, PluginRegistry
-from axc_agent_engine.engine import EngineServices, EngineStorage
-from axc_agent_engine.plugins.builtin.compress.plugin import CompressPlugin
-from axc_agent_engine.storage.in_memory import InMemoryKVStore
+from axc_agent_engine.adapters.storage.in_memory import InMemoryKVStore
+from axc_agent_engine.extensions.events import EventType
+from axc_agent_engine.extensions.host import HostServices, HostStorage
+from axc_agent_engine.extensions.models import AgentModels
+from axc_agent_engine.extensions.schema import LLMStreamChunk
+from axc_agent_engine.plugins.agent_runtime.host import AgentHost
+from axc_agent_engine.plugins.agent_runtime.registry import PluginRegistry
+from axc_agent_engine.plugins.compress.plugin import CompressPlugin
 from tests.host import host_engine
 
 
-def make_engine(tmp_path: Path, model: Any, config: dict | None) -> tuple[Engine, Any]:
+def make_engine(tmp_path: Path, model: Any, config: dict | None) -> tuple[AgentHost, Any]:
 	async def stream(*args: Any, **kwargs: Any) -> Any:
 		reply = await model.chat(*args, **kwargs)
 		yield LLMStreamChunk(content_delta=reply.message.content, finish_reason="stop")
@@ -23,7 +27,7 @@ def make_engine(tmp_path: Path, model: Any, config: dict | None) -> tuple[Engine
 	registry = PluginRegistry()
 	registry.register(CompressPlugin)
 	engine = host_engine(
-		plugin_registry=registry, services=EngineServices(storage=EngineStorage(kv_store=InMemoryKVStore()))
+		plugin_registry=registry, services=HostServices(storage=HostStorage(kv_store=InMemoryKVStore()))
 	)
 	path = tmp_path / "agent.yaml"
 	plugins = {"compress": {"enabled": True, **config}} if config is not None else {}

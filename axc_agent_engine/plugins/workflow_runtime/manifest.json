@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "id": "workflow_runtime",
+  "name": "Workflow execution",
+  "description": "Provides `WORKFLOW_FACTORY` with the explicitly selected in-memory workflow implementation. Replace this service to select a different workflow backend.",
+  "version": "0.1.0",
+  "entrypoints": {
+    "runtime": {
+      "id": "workflow_runtime",
+      "dependencies": [],
+      "provides": [
+        "runtime.workflow_factory"
+      ],
+      "requires": []
+    }
+  }
+}

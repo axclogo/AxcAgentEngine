@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "safety",
+  "name": "安全防护",
+  "description": "Sanitize input and optionally detect prompt injection or mask sensitive output.",
+  "version": "1.0.0",
+  "entrypoints": {
+    "behavior": {
+      "id": "safety",
+      "dependencies": [],
+      "provides": [],
+      "requires": []
+    }
+  }
+}
