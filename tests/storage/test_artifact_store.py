@@ -3,14 +3,16 @@ import time
 
 import pytest
 
-from axc_agent_engine.storage.artifact_store import ArtifactStore, InMemoryArtifactStore
+from axc_agent_engine.storage.artifact_store import ArtifactLifetime, ArtifactStore, InMemoryArtifactStore
 
 
 class TestInMemoryArtifactStore:
 	@pytest.mark.asyncio
 	async def test_put_text_read_page_search_and_stat(self):
 		store = InMemoryArtifactStore(default_ttl=0)
-		ref = await store.put_text("alpha\nbeta\nalphabet", {"source": "test"}, run_id="run-1")
+		ref = await store.put_text(
+			content="alpha\nbeta\nalphabet", metadata={"source": "test"}, lifetime=ArtifactLifetime(run_id="run-1")
+		)
 
 		assert isinstance(store, ArtifactStore)
 		assert ref.kind == "text"
@@ -38,7 +40,9 @@ class TestInMemoryArtifactStore:
 		path.write_text("line one\nneedle line\nlast", encoding="utf-8")
 		store = InMemoryArtifactStore(default_ttl=0)
 
-		ref = await store.put_file_ref(str(path), {"logical_path": "large.log"}, run_id="run-file")
+		ref = await store.put_file_ref(
+			path=str(path), metadata={"logical_path": "large.log"}, lifetime=ArtifactLifetime(run_id="run-file")
+		)
 		path.write_text("changed\nneedle after register", encoding="utf-8")
 
 		assert ref.size == len(b"line one\nneedle line\nlast")
@@ -58,7 +62,7 @@ class TestInMemoryArtifactStore:
 	@pytest.mark.asyncio
 	async def test_ttl_gc_expires_non_durable_artifacts(self):
 		store = InMemoryArtifactStore(default_ttl=0)
-		ref = await store.put_text("old", expires_at=time.time() - 1)
+		ref = await store.put_text(content="old", lifetime=ArtifactLifetime(expires_at=time.time() - 1))
 
 		report = await store.gc()
 
@@ -68,8 +72,10 @@ class TestInMemoryArtifactStore:
 	@pytest.mark.asyncio
 	async def test_durable_artifact_survives_ttl_and_delete_run(self):
 		store = InMemoryArtifactStore(default_ttl=0)
-		ref = await store.put_text("keep", run_id="run-1", durable=True, expires_at=time.time() - 1)
-		temp = await store.put_text("drop", run_id="run-1")
+		ref = await store.put_text(
+			content="keep", lifetime=ArtifactLifetime(run_id="run-1", durable=True, expires_at=time.time() - 1)
+		)
+		temp = await store.put_text(content="drop", lifetime=ArtifactLifetime(run_id="run-1"))
 
 		await store.gc()
 		await store.delete_run("run-1")
@@ -80,7 +86,7 @@ class TestInMemoryArtifactStore:
 	@pytest.mark.asyncio
 	async def test_capacity_eviction_skips_durable_when_possible(self):
 		store = InMemoryArtifactStore(max_entries=2, default_ttl=0)
-		durable = await store.put_text("durable", durable=True)
+		durable = await store.put_text(content="durable", lifetime=ArtifactLifetime(durable=True))
 		first = await store.put_text("first")
 		second = await store.put_text("second")
 

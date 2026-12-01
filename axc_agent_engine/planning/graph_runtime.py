@@ -85,8 +85,10 @@ def _build_graph():
 	replan_node = builder.step(replan_step, node_id="replan_step")
 	finalize = builder.step(finalize_plan, node_id="finalize_plan")
 	route = builder.decision(node_id="route_after_replan")
-	route = route.branch(builder.match(None, matches=lambda state: bool(state.should_continue)).to(select))
-	route = route.branch(builder.match(None, matches=lambda state: not bool(state.should_continue)).to(finalize))
+	route = route.branch(builder.match(PORGraphState, matches=lambda state: bool(state.should_continue)).to(select))
+	route = route.branch(
+		builder.match(PORGraphState, matches=lambda state: not bool(state.should_continue)).to(finalize)
+	)
 	builder.add(
 		builder.edge_from(builder.start_node).to(announce),
 		builder.edge_from(announce).to(select),

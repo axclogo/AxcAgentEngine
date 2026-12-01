@@ -34,8 +34,8 @@ class PolicyCommandExecutor:
 	"""CommandExecutor wrapper that enforces a CommandPolicy before execution. 执行前应用命令策略的执行器包装器。"""
 
 	def __init__(self, inner: CommandExecutor | None = None, policy: CommandPolicy | None = None) -> None:
-		self.inner = inner or LocalSubprocessExecutor()
-		self.policy = policy or DefaultCommandPolicy()
+		self.inner = LocalSubprocessExecutor() if inner is None else inner
+		self.policy = DefaultCommandPolicy() if policy is None else policy
 
 	async def run(self, spec: CommandSpec) -> CommandResult:
 		assessment = self.policy.assess(spec)

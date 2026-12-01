@@ -7,10 +7,13 @@ import logging
 import time
 from collections.abc import Awaitable, Callable
 from copy import deepcopy
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
+from pydantic import ValidationError
+
 from axc_agent_engine.core.schema import ToolDefinition
+from axc_agent_engine.tasks.errors import CorrectableTaskError, TaskError
 from axc_agent_engine.tools.context import ToolContext
 from axc_agent_engine.tools.tool_output import ToolOutput
 
@@ -80,6 +83,10 @@ class ToolResult:
 		return self.output.context_view()
 
 
+class ToolExecutionTimeout(TimeoutError):
+	"""The configured tool deadline expired. 配置的工具执行期限已到。"""
+
+
 class ToolArgumentValidator:
 	def validate(self, tool_def: ToolDefinition, arguments: dict[str, Any]) -> str | None:
 		schema = tool_def.parameters
@@ -139,8 +146,8 @@ class SingleToolExecutor:
 		validator: ToolArgumentValidator | None = None,
 		retry_policy: ToolRetryPolicy | None = None,
 	) -> None:
-		self.validator = validator or ToolArgumentValidator()
-		self.retry_policy = retry_policy or ToolRetryPolicy()
+		self.validator = ToolArgumentValidator() if validator is None else validator
+		self.retry_policy = ToolRetryPolicy() if retry_policy is None else retry_policy
 
 	async def execute(
 		self,
@@ -159,7 +166,9 @@ class SingleToolExecutor:
 				error="Tool has no execute function",
 				success=False,
 			)
-		validation_error = self.validator.validate(tool_def, arguments)
+		if tool_def.on_call is not None:
+			await tool_def.on_call(deepcopy(arguments))
+		validation_error = await self._validate_arguments(tool_def, arguments)
 		if validation_error:
 			return ToolResult(
 				tool_call_id=tool_call_id,
@@ -186,6 +195,18 @@ class SingleToolExecutor:
 			break
 		return result  # type: ignore[return-value]
 
+	async def _validate_arguments(self, tool_def: ToolDefinition, arguments: dict[str, Any]) -> str | None:
+		if error := self.validator.validate(tool_def, arguments):
+			return error
+		if tool_def.validate_arguments is not None:
+			try:
+				await tool_def.validate_arguments(deepcopy(arguments))
+			except TaskError:
+				raise
+			except ValueError as exc:
+				return str(exc)
+		return None
+
 
 def is_retryable_error(error_str: str) -> bool:
 	"""Decide whether an error is retryable.
@@ -209,7 +230,7 @@ def _type_matches(value: Any, expected_type: str) -> bool:
 		return isinstance(value, bool)
 	if expected_type == "integer":
 		return isinstance(value, int) and not isinstance(value, bool)
-	type_map = {
+	type_map: dict[str, type | tuple[type, ...]] = {
 		"string": str,
 		"number": (int, float),
 		"array": list,
@@ -241,56 +262,44 @@ async def _execute_once(
 	"""Execute one attempt and require a structured tool output.
 	执行一次工具调用尝试，并强制返回 ToolOutput。"""
 	start = time.time()
-	result_arguments = deepcopy(arguments)
+	result = ToolResult(tool_call_id=tool_call_id, tool_name=tool_def.name, arguments=arguments)
 	try:
 		raw_result = await _await_tool_execute(tool_def, arguments, context or {})
 		duration_ms = int((time.time() - start) * 1000)
 	except asyncio.CancelledError:
 		raise
-	except TimeoutError:
-		return ToolResult(
-			tool_call_id=tool_call_id,
-			tool_name=tool_def.name,
-			arguments=result_arguments,
+	except TaskError:
+		raise
+	except ToolExecutionTimeout:
+		return replace(
+			result,
 			error=f"Tool execution timeout ({tool_def.timeout}s)",
 			success=False,
 			duration_ms=int((time.time() - start) * 1000),
 		)
-	except Exception as e:
+	except (CorrectableTaskError, ValidationError) as e:
 		logger.exception(f"Tool execution failed: {tool_def.name}")
-		return ToolResult(
-			tool_call_id=tool_call_id,
-			tool_name=tool_def.name,
-			arguments=result_arguments,
-			error=str(e),
-			success=False,
-			duration_ms=int((time.time() - start) * 1000),
-		)
+		return replace(result, error=str(e), success=False, duration_ms=int((time.time() - start) * 1000))
 	# English: ToolOutput is a hard plugin contract. 中文：ToolOutput 是插件必须遵守的硬边界。
 	if not isinstance(raw_result, ToolOutput):
 		raise TypeError(f"工具必须返回 ToolOutput，实际得到 {type(raw_result).__name__}")
 	if raw_result.is_error:
-		return ToolResult(
-			tool_call_id=tool_call_id,
-			tool_name=tool_def.name,
-			arguments=result_arguments,
-			output=raw_result,
-			error=raw_result._content_as_str(),
-			success=False,
-			duration_ms=duration_ms,
+		return replace(
+			result, output=raw_result, error=raw_result._content_as_str(), success=False, duration_ms=duration_ms
 		)
-	return ToolResult(
-		tool_call_id=tool_call_id,
-		tool_name=tool_def.name,
-		arguments=result_arguments,
-		output=raw_result,
-		success=True,
-		duration_ms=duration_ms,
-	)
+	return replace(result, output=raw_result, success=True, duration_ms=duration_ms)
 
 
 async def _await_tool_execute(tool_def: ToolDefinition, arguments: dict[str, Any], context: dict[str, Any]) -> Any:
+	assert tool_def.execute is not None
 	timeout = tool_def.timeout
 	if timeout is None or timeout <= 0:
 		return await tool_def.execute(arguments, context)
-	return await asyncio.wait_for(tool_def.execute(arguments, context), timeout=timeout)
+	deadline = asyncio.timeout(timeout)
+	try:
+		async with deadline:
+			return await tool_def.execute(arguments, context)
+	except TimeoutError as exc:
+		if not deadline.expired():
+			raise
+		raise ToolExecutionTimeout from exc

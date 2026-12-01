@@ -1,23 +1,14 @@
-"""MultiAgentSession — 通过 dispatcher/bus 编排多 Agent。
-MultiAgentSession — orchestrates multiple Agents through dispatcher/bus.
-
-所有跨 Agent 通信都走 AgentMessageDispatcher。
-All cross-Agent communication goes through AgentMessageDispatcher.
-
-Scheduler 只选择接收者，dispatcher.request 负责驱动执行。
-Schedulers only choose recipients; dispatcher.request drives execution.
-"""
+"""Multi-agent sessions execute every turn through task contracts. 多 Agent 会话的每次发言均通过任务契约执行。"""
 
 from __future__ import annotations
 
 import json
-import logging
 import uuid
 from collections.abc import AsyncIterator, Callable
 from copy import deepcopy
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from axc_agent_engine.core.run_context import call_context_factory, dict_or_empty, sync_run_id
 from axc_agent_engine.sidecar.multi_agent.events import MultiAgentEvent
 from axc_agent_engine.sidecar.multi_agent.modes import (
 	ModeRuntime,
@@ -28,16 +19,37 @@ from axc_agent_engine.sidecar.multi_agent.modes import (
 from axc_agent_engine.sidecar.multi_agent.persona import build_persona_prompt
 from axc_agent_engine.sidecar.multi_agent.shared_context import SharedContext
 from axc_agent_engine.sidecar.multi_agent.types import MultiAgentEventType, SessionMode
+from axc_agent_engine.tasks.contracts import TaskStatus, TaskSubmission
+from axc_agent_engine.tasks.errors import TaskError, TaskErrorCode
+from axc_agent_engine.tasks.runtime import TaskRuntime
+from axc_agent_engine.tasks.schema import canonical_json
 
 if TYPE_CHECKING:
 	from axc_agent_engine.agent import Agent
-	from axc_agent_engine.core.dispatcher import AgentMessageDispatcher
 	from axc_agent_engine.sidecar.multi_agent.scheduler import Scheduler
 	from axc_agent_engine.sidecar.multi_agent.stop_condition import StopCondition
 
-logger = logging.getLogger(__name__)
 E = MultiAgentEventType
-AgentContextFactory = Callable[[Any, int], dict]
+
+
+@dataclass(frozen=True)
+class SessionTurn:
+	session_id: str
+	agent_name: str
+	prompt: str
+	index: int
+
+
+@dataclass(frozen=True)
+class SessionConfig:
+	mode: SessionMode = SessionMode.GROUP_CHAT
+	topic: str = ""
+	max_rounds: int = 10
+	supervisor: Agent | None = None
+	persona: dict[str, dict] = field(default_factory=dict)
+	scheduler: Scheduler | None = None
+	stop_condition: StopCondition | None = None
+	utility_model: Any = None
 
 
 class MultiAgentEventSink:
@@ -56,43 +68,6 @@ class MultiAgentEventSink:
 	def message(self, agent_name: str, content: str, round_num: int) -> MultiAgentEvent:
 		return MultiAgentEvent(type=E.MESSAGE, agent_name=agent_name, content=content, round_num=round_num)
 
-	def error(self, agent_name: str, content: str, round_num: int) -> MultiAgentEvent:
-		return MultiAgentEvent(type=E.ERROR, agent_name=agent_name, content=content, round_num=round_num)
-
-	def result_line(self, event: MultiAgentEvent) -> str:
-		if event.type == E.MESSAGE:
-			return f"[{event.agent_name}] {event.content}"
-		if event.type == E.ERROR:
-			return f"[错误] {event.content}"
-		return ""
-
-
-class AgentOrchestrationWorker:
-	"""Sends one session turn through the dispatcher boundary.
-	通过 dispatcher 边界发送一个会话轮次请求。"""
-
-	def __init__(self, dispatcher: AgentMessageDispatcher, conversation_id: str, session_id: str) -> None:
-		self._dispatcher = dispatcher
-		self._conversation_id = conversation_id
-		self._session_id = session_id
-
-	async def request(self, agent: Any, prompt: str, run_options: dict[str, Any], metadata: dict[str, Any]) -> str:
-		from axc_agent_engine.core.dispatcher import AgentEnvelope
-
-		envelope = AgentEnvelope(
-			sender="session",
-			recipient=agent.name,
-			content=prompt,
-			conversation_id=self._conversation_id,
-			trace_id=str(metadata.get("run_id") or self._session_id),
-			run_options=run_options,
-			metadata=metadata,
-		)
-		reply = await self._dispatcher.request(envelope, timeout=60.0)
-		if reply.type == "error":
-			raise RuntimeError(reply.content)
-		return reply.content
-
 
 class SocialFeedBuilder:
 	"""Maintains the social-mode feed artifact from round messages.
@@ -106,174 +81,103 @@ class SocialFeedBuilder:
 		for msg in round_msgs:
 			if msg["agent"] == "__system__":
 				continue
-			try:
-				action = json.loads(msg["content"])
-				action["agent"] = msg["agent"]
-				action["round"] = round_num
-				feed.append(action)
-			except (json.JSONDecodeError, TypeError):
-				feed.append({"type": "post", "agent": msg["agent"], "content": msg["content"], "round": round_num})
+			action = json.loads(msg["content"])
+			if not isinstance(action, dict):
+				raise TypeError("Social feed actions must be JSON objects")
+			feed.append({**action, "agent": msg["agent"], "round": round_num})
 
 
 class MultiAgentSession:
-	"""Orchestrates multiple Agents through dispatcher/bus.
-	通过 dispatcher/bus 编排多 Agent。"""
+	"""The host supplies acceptance contracts for every turn. 宿主为每次发言提供验收契约。"""
 
 	def __init__(
 		self,
 		agents: list[Agent],
-		dispatcher: AgentMessageDispatcher,
-		mode: SessionMode = SessionMode.GROUP_CHAT,
-		topic: str = "",
-		max_rounds: int = 10,
-		supervisor: Agent | None = None,
-		persona: dict[str, dict] | None = None,
-		scheduler: Scheduler | None = None,
-		stop_condition: StopCondition | None = None,
-		utility_model: Any = None,
+		runtime: TaskRuntime,
+		contract_factory: Callable[[SessionTurn], TaskSubmission],
+		config: SessionConfig | None = None,
 	) -> None:
+		settings = config or SessionConfig()
+		if settings.max_rounds < 1 or not callable(contract_factory):
+			raise ValueError("Session requires positive rounds and a contract factory")
 		self._agents = agents
-		self._dispatcher = dispatcher
-		self._mode = mode
-		self._topic = topic
-		self._max_rounds = max_rounds
-		self._supervisor = supervisor
-		self._persona = persona or {}
+		self._runtime = runtime
+		self._contract_factory = contract_factory
+		self._mode = settings.mode
+		self._max_rounds = settings.max_rounds
+		self._supervisor = settings.supervisor
+		self._persona = settings.persona
+		self._utility_model = settings.utility_model
+		self._scheduler = settings.scheduler or self._default_scheduler()
+		self._stop_condition = settings.stop_condition or self._default_stop_condition()
+		self._shared = SharedContext(topic=settings.topic)
+		self._session_id = uuid.uuid4().hex
 		self._stopped = False
-		self._utility_model = utility_model
 		self._total_speaks = 0
 		self._agent_speaks: dict[str, int] = {}
-		self._scheduler = scheduler or self._default_scheduler()
-		self._stop_condition = stop_condition or self._default_stop_condition()
-		self._shared = SharedContext(topic=topic)
-		self._session_id = uuid.uuid4().hex[:16]
-		self._conversation_id = uuid.uuid4().hex[:12]
 		self._events = MultiAgentEventSink()
-		self._worker = AgentOrchestrationWorker(self._dispatcher, self._conversation_id, self._session_id)
 		self._social_feed = SocialFeedBuilder()
 
 	def stop(self) -> None:
 		self._stopped = True
 
-	async def _ensure_persona_generated(self) -> None:
-		if not self._persona or not self._utility_model:
-			return
-		from axc_agent_engine.sidecar.multi_agent.persona import generate_persona
+	async def run(self) -> str:
+		parts = [f"[{event.agent_name}] {event.content}" async for event in self.stream() if event.type == E.MESSAGE]
+		return "\n\n".join(parts)
 
-		for agent_name, persona_data in list(self._persona.items()):
-			if isinstance(persona_data, str):
-				self._persona[agent_name] = await generate_persona(self._topic, persona_data, self._utility_model)
-
-	async def run(
-		self,
-		run_options: dict | None = None,
-		metadata: dict | None = None,
-		agent_run_options: AgentContextFactory | None = None,
-		agent_metadata: AgentContextFactory | None = None,
-	) -> str:
-		"""Run without streaming.
-		非流式执行。"""
-		result_parts: list[str] = []
-		async for event in self._execute(run_options, metadata, agent_run_options, agent_metadata):
-			if line := self._events.result_line(event):
-				result_parts.append(line)
-		return "\n\n".join(result_parts)
-
-	async def stream(
-		self,
-		run_options: dict | None = None,
-		metadata: dict | None = None,
-		agent_run_options: AgentContextFactory | None = None,
-		agent_metadata: AgentContextFactory | None = None,
-	) -> AsyncIterator[MultiAgentEvent]:
-		"""Run and yield events as a stream.
-		事件流执行。"""
-		async for event in self._execute(run_options, metadata, agent_run_options, agent_metadata):
-			yield event
-
-	async def _execute(
-		self,
-		run_options: dict | None,
-		metadata: dict | None,
-		agent_run_options: AgentContextFactory | None,
-		agent_metadata: AgentContextFactory | None,
-	) -> AsyncIterator[MultiAgentEvent]:
-		await self._ensure_persona_generated()
-		step = 0
-		round_num = 0
-		step_in_round = 0
-		self._total_speaks = 0
-		self._agent_speaks = {}
+	async def stream(self) -> AsyncIterator[MultiAgentEvent]:
 		all_agents = self._get_all_agents()
-		spr = self._get_steps_per_round(all_agents)
-		yield self._events.round_start(round_num)
-		while not self._stopped:
-			should_stop, reason = await self._check_stop(round_num)
-			if should_stop:
-				yield self._events.done(reason, round_num, self._build_stats())
-				return
-			speakers = self._scheduler.select_speakers(self._shared, all_agents, step)
-			if not speakers:
-				yield self._events.done("无可用发言者", round_num, self._build_stats())
-				return
-			async for event in self._execute_speakers(
-				speakers,
-				round_num,
-				dict_or_empty(run_options, "run_options"),
-				dict_or_empty(metadata, "metadata"),
-				agent_run_options,
-				agent_metadata,
-			):
-				yield event
-			step += 1
-			step_in_round += 1
-			if self._mode == SessionMode.SOCIAL:
-				self._update_social_feed(round_num)
-			if step_in_round >= spr:
-				yield self._events.round_end(round_num)
-				round_num += 1
-				step_in_round = 0
-				if not self._stopped:
-					yield self._events.round_start(round_num)
-		yield self._events.done("手动停止", round_num, self._build_stats())
-
-	async def _execute_speakers(
-		self,
-		speakers: list,
-		round_num: int,
-		base_run_options: dict,
-		base_metadata: dict,
-		agent_run_options: AgentContextFactory | None,
-		agent_metadata: AgentContextFactory | None,
-	) -> AsyncIterator[MultiAgentEvent]:
-		"""Dispatch speaker requests.
-		通过 dispatcher.request 执行发言者。"""
-		for index, agent in enumerate(speakers):
-			self._record_speak(agent.name)
-			prompt = self._build_prompt(agent)
-			request_options, request_metadata = _agent_request_context(
-				agent,
-				index,
-				round_num,
-				base_run_options,
-				base_metadata,
-				agent_run_options,
-				agent_metadata,
+		steps = self._scheduler.steps_per_round(all_agents)
+		if steps < 1:
+			raise ValueError("Session scheduler requires a positive round size")
+		for round_num in range(self._max_rounds):
+			yield self._events.round_start(round_num)
+			stop, reason = (
+				(True, "手动停止") if self._stopped else await self._stop_condition.should_stop(self._shared, round_num)
 			)
-			try:
-				content = await self._worker.request(agent, prompt, request_options, request_metadata)
-				self._shared.add_message(agent.name, content, round_num)
-				yield self._events.message(agent.name, content, round_num)
-			except Exception as e:
-				logging.getLogger(__name__).exception("Agent execution failed")
-				yield self._events.error(agent.name, str(e), round_num)
+			if stop:
+				yield self._events.done(reason or "手动停止", round_num, self._build_stats())
+				return
+			for offset in range(steps):
+				speakers = self._scheduler.select_speakers(self._shared, all_agents, round_num * steps + offset)
+				if not speakers:
+					yield self._events.done("无可用发言者", round_num, self._build_stats())
+					return
+				for agent in speakers:
+					if self._stopped:
+						yield self._events.done("手动停止", round_num, self._build_stats())
+						return
+					yield await self._execute_turn(agent, round_num)
+			if self._mode == SessionMode.SOCIAL:
+				self._social_feed.update(self._shared, round_num)
+			yield self._events.round_end(round_num)
+		yield self._events.done("轮次上限", self._max_rounds, self._build_stats())
+
+	async def _execute_turn(self, agent: Agent, round_num: int) -> MultiAgentEvent:
+		turn = SessionTurn(self._session_id, agent.name, self._build_prompt(agent), self._total_speaks)
+		submission = self._contract_factory(turn)
+		if submission.contract.agent_name != agent.name:
+			raise TaskError(TaskErrorCode.FORBIDDEN, "Turn contract changed the selected agent")
+		await self._runtime.submit(submission.contract, submission.idempotency_key)
+		record = await self._runtime.execute(submission.contract.task_id)
+		if record.status != TaskStatus.ACCEPTED:
+			raise TaskError(
+				TaskErrorCode.VERIFICATION_REJECTED, f"Turn task {record.contract.task_id}: {record.status}"
+			)
+		result = record.attempts[-1].result
+		if result is None:
+			raise TaskError(TaskErrorCode.INVALID_CONTRACT, "Accepted turn has no result")
+		content = result.output if isinstance(result.output, str) else canonical_json(result.output)
+		self._record_speak(agent.name)
+		self._shared.add_message(agent.name, content, round_num)
+		return self._events.message(agent.name, content, round_num)
 
 	def _build_prompt(self, agent: Any) -> str:
 		"""Build a speaker prompt from shared context and persona.
 		基于共享上下文和角色设定构建 Agent prompt。"""
 		parts: list[str] = [f"讨论主题：{self._shared.topic}"]
 		if agent.name in self._persona:
-			persona_text = build_persona_prompt(agent.name, self._persona[agent.name])
+			persona_text = build_persona_prompt(self._persona[agent.name])
 			if persona_text:
 				parts.append(persona_text)
 		guidance = mode_prompt_guidance(self._mode) if self._mode != SessionMode.CUSTOM else ""
@@ -293,12 +197,6 @@ class MultiAgentSession:
 		else:
 			parts.append("请就主题发表你的观点。")
 		return "\n".join(parts)
-
-	async def _check_stop(self, round_num: int) -> tuple[bool, str]:
-		return await self._stop_condition.should_stop(self._shared, round_num)
-
-	def _get_steps_per_round(self, agents: list) -> int:
-		return self._scheduler.steps_per_round(agents)
 
 	def _record_speak(self, agent_name: str) -> None:
 		self._total_speaks += 1
@@ -327,28 +225,3 @@ class MultiAgentSession:
 			max_rounds=self._max_rounds,
 			utility_model=self._utility_model,
 		)
-
-	def _update_social_feed(self, round_num: int) -> None:
-		self._social_feed.update(self._shared, round_num)
-
-
-def _agent_request_context(
-	agent: Any,
-	index: int,
-	round_num: int,
-	base_run_options: dict,
-	base_metadata: dict,
-	agent_run_options: AgentContextFactory | None,
-	agent_metadata: AgentContextFactory | None,
-) -> tuple[dict[str, Any], dict[str, Any]]:
-	options = {**base_run_options, **call_context_factory(agent_run_options, "agent_run_options", agent, index)}
-	metadata = {
-		**base_metadata,
-		"sidecar": "multi_agent",
-		"multi_agent_round": round_num,
-		"multi_agent_actor": agent.name,
-		"multi_agent_actor_index": index,
-		**call_context_factory(agent_metadata, "agent_metadata", agent, index),
-	}
-	sync_run_id(options, metadata)
-	return options, metadata

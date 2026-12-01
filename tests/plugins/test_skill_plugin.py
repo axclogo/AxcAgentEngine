@@ -355,23 +355,22 @@ async def test_run_skill_script_bad_args_execution_error_and_failed_exit(tmp_pat
 	plugin = SkillPlugin()
 	plugin.initialize({"paths": [str(tmp_path)]}, PluginContext())
 
-	bad_args = await plugin._tool_run_script(
-		{"skill_name": "demo", "script_name": "run.py", "args": "'unterminated"},
-		{"command_executor": BadArgsExecutor()},
-	)
+	with pytest.raises(ValueError):
+		await plugin._tool_run_script(
+			{"skill_name": "demo", "script_name": "run.py", "args": "'unterminated"},
+			{"command_executor": BadArgsExecutor()},
+		)
 	failed = await plugin._tool_run_script(
 		{"skill_name": "demo", "script_name": "run.py"},
 		{"command_executor": FailingExecutor()},
 	)
-	crashed = await plugin._tool_run_script(
-		{"skill_name": "demo", "script_name": "run.py"},
-		{"command_executor": CrashingExecutor()},
-	)
-
-	assert bad_args.is_error
+	with pytest.raises(RuntimeError, match="crashed"):
+		await plugin._tool_run_script(
+			{"skill_name": "demo", "script_name": "run.py"},
+			{"command_executor": CrashingExecutor()},
+		)
 	assert failed.content["returncode"] == 2
 	assert failed.content["timed_out"] is True
-	assert crashed.is_error
 
 
 @pytest.mark.parametrize(

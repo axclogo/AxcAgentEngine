@@ -13,8 +13,8 @@
   It must not change the runtime semantics of `Agent`, `Executor`, or `PluginManager`.
 - 只能由宿主应用显式 import 和调用。
   Host applications must import and call these capabilities explicitly.
-- 可以复用核心模型、存储协议、dispatcher、LLM client，但不能反向污染核心层。
-  It may reuse core models, storage protocols, dispatcher, and LLM clients, but must not push sidecar concerns back into the core layer.
+- 可以复用核心模型、存储协议、TaskRuntime、LLM client，但不能反向污染核心层。
+  It may reuse core models, storage protocols, TaskRuntime, and LLM clients, but must not push sidecar concerns back into the core layer.
 
 ## 目录职责 / Directory Responsibilities
 
@@ -26,8 +26,8 @@
   Distills rules, tool preferences, anti-patterns, and skill candidates from execution traces.
 - `failure_miner/`：聚类失败记录，识别失败类别并给出处理建议。
   Clusters failure records, identifies categories, and suggests follow-up actions.
-- `orchestration/`：旁路多 Agent 任务生命周期，创建、运行、查询和取消后台编排任务。
-  Sidecar multi-agent task lifecycle for creating, running, querying, and cancelling orchestration tasks.
+- `orchestration/`：通过 `OrchestrationService(TaskRuntime)` 提交和执行 `OrchestrationPlan`，要求独立集成契约覆盖全部成员与需求。
+  Submits and executes an `OrchestrationPlan` through `TaskRuntime`, with a separate integration contract covering every member and requirement. Task state and cancellation belong to the shared runtime.
 - `eval/`：评测执行、LLM-as-judge、人工标注匹配和报告生成。
   Evaluation execution, LLM-as-judge, annotation matching, and report generation.
 - `multi_agent/`：多 Agent 会话、调度器、停止条件、persona 和共享上下文。
@@ -47,3 +47,5 @@
   Code is liability and behavior is value; add a new sidecar only when it cannot fit an existing directory.
 - 注释和 docstring 必须中英双语，便于中文维护和英文生态工具同时理解。
   Comments and docstrings must be bilingual so Chinese maintainers and English ecosystem tooling can both read them.
+
+Semantic stop conditions for debate, backcast and retrospective require an injected utility model unless the host supplies an explicit stop condition. Model and protocol failures propagate; no fallback persona, post or speaker is invented.

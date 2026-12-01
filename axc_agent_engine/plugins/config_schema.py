@@ -40,89 +40,6 @@ class PluginConfigSchema(BaseModel):
 	fields: list[PluginConfigField] = Field(default_factory=list)
 
 
-def config_field(
-	key: str,
-	label: str,
-	field_type: PluginConfigFieldType,
-	description: str,
-	*,
-	label_en: str = "",
-	default: Any = None,
-	required: bool = False,
-	enum: list[Any] | None = None,
-	children: list[PluginConfigField] | None = None,
-	item_schema: PluginConfigField | None = None,
-	advanced: bool = False,
-) -> PluginConfigField:
-	"""Build one field descriptor with compact call sites.
-	中文：用紧凑调用方式构建字段描述。"""
-	return PluginConfigField(
-		key=key,
-		label=label,
-		label_en=label_en,
-		type=field_type,
-		description=description,
-		default=default,
-		required=required,
-		enum=[] if enum is None else enum,
-		children=[] if children is None else children,
-		item_schema=item_schema,
-		advanced=advanced,
-	)
-
-
-def object_field(
-	key: str,
-	label: str,
-	description: str,
-	children: list[PluginConfigField],
-	*,
-	label_en: str = "",
-	default: Any = None,
-	required: bool = False,
-	advanced: bool = False,
-) -> PluginConfigField:
-	"""Build a nested object field.
-	中文：构建嵌套对象字段。"""
-	return config_field(
-		key,
-		label,
-		"object",
-		description,
-		label_en=label_en,
-		default={} if default is None else default,
-		required=required,
-		children=children,
-		advanced=advanced,
-	)
-
-
-def array_field(
-	key: str,
-	label: str,
-	description: str,
-	item_schema: PluginConfigField,
-	*,
-	label_en: str = "",
-	default: Any = None,
-	required: bool = False,
-	advanced: bool = False,
-) -> PluginConfigField:
-	"""Build an array field with item schema.
-	中文：构建带元素 Schema 的数组字段。"""
-	return config_field(
-		key,
-		label,
-		"array",
-		description,
-		label_en=label_en,
-		default=[] if default is None else default,
-		required=required,
-		item_schema=item_schema,
-		advanced=advanced,
-	)
-
-
 def config_schema(
 	plugin_name: str,
 	display_name: str,
@@ -182,11 +99,11 @@ def _with_common_fields(fields: list[PluginConfigField]) -> list[PluginConfigFie
 	common = []
 	if "enabled" not in by_key:
 		common.append(
-			config_field(
-				"enabled",
-				"启用",
-				"boolean",
-				"是否启用插件",
+			PluginConfigField(
+				key="enabled",
+				label="启用",
+				type="boolean",
+				description="是否启用插件",
 				label_en="Enabled",
 				default=False,
 			)

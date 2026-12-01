@@ -23,9 +23,12 @@ from axc_agent_engine.planning.por_runner import (
 from axc_agent_engine.planning.runtime import PlanRuntime
 from axc_agent_engine.runtime.checkpoint import CheckpointStatus, InMemoryCheckpointStore
 from axc_agent_engine.tools.registry import ToolRegistry
+from tests.models import ObservationProvider
 
 
 def _runtime(ctx: ExecutionContext | None = None) -> PlanRuntime:
+	ctx = ctx or ExecutionContext(config=ExecutionConfig(stream=False, max_rounds=20))
+	ctx.utility_model = ObservationProvider()
 	return PlanRuntime(
 		llm_caller=MagicMock(),
 		message_store=MessageStore(),
@@ -61,7 +64,8 @@ async def test_step_runner_shared_handles_round_limit_exception_and_failed_turn(
 	ctx = ExecutionContext(config=ExecutionConfig(stream=False, max_rounds=20))
 	runner = StepRunner(_runtime(ctx))
 	runner._shared_kernel = RaisingKernel()
-	assert (await runner.run_shared(plan, plan.steps[0]))[0] == "LLM 调用失败：llm down"
+	with pytest.raises(RuntimeError, match="llm down"):
+		await runner.run_shared(plan, plan.steps[0])
 	runner._shared_kernel = FailedKernel()
 	result, events = await runner.run_shared(plan, plan.steps[0])
 	assert result == "failed content"
@@ -156,10 +160,8 @@ async def test_por_service_parallel_exception_and_replan_branch(monkeypatch):
 
 	service._execute_step_isolated = execute_isolated
 	events = []
-	await service._execute_parallel(PORGraphState(service._plan, emit=events.append, next_steps=[failed, ok]))
-
-	assert failed.status == StepStatus.FAILED
-	assert any("Step execution error" in event.content for event in events if event.type == EventType.STEP_COMPLETED)
+	with pytest.raises(RuntimeError, match="isolated boom"):
+		await service._execute_parallel(PORGraphState(service._plan, emit=events.append, next_steps=[failed, ok]))
 
 	service._plan = Plan(
 		goal="goal",

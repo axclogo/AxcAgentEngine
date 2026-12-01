@@ -4,10 +4,11 @@ from __future__ import annotations
 
 from axc_agent_engine.core.context import ExecutionConfig, ExecutionContext, ExecutionServices
 from axc_agent_engine.core.schema import Capability, ToolDefinition
-from axc_agent_engine.observability.audit import AuditEventType, InMemoryAuditSink
-from axc_agent_engine.tools.audit import audit_tool_event
+from axc_agent_engine.observability.audit import AuditEvent, AuditEventType, InMemoryAuditSink
+from axc_agent_engine.tools.audit import audit_runtime
 from axc_agent_engine.tools.orchestrator import execute_tool_calls
 from axc_agent_engine.tools.registry import ToolRegistry
+from axc_agent_engine.tools.runtime import ToolCallRuntime
 from axc_agent_engine.tools.tool_output import ToolOutput
 
 
@@ -30,17 +31,15 @@ def test_audit_event_to_dict_copies_error_and_metadata():
 	assert payload["metadata"] == {"m": {"v": 1}}
 
 
-async def test_audit_tool_event_copies_metadata_before_recording():
+async def test_audit_runtime_copies_metadata_before_recording():
 	audit = InMemoryAuditSink()
 	ctx = ExecutionContext(services=ExecutionServices(audit_sink=audit))
 	metadata = {"nested": {"v": 1}}
 
-	await audit_tool_event(
+	await audit_runtime(
 		ctx,
-		AuditEventType.TOOL_CALL_STARTED,
-		"tool",
-		"call-1",
-		metadata=metadata,
+		ToolCallRuntime("tool", {}, "call-1", "actor", "session"),
+		AuditEvent(type=AuditEventType.TOOL_CALL_STARTED, metadata=metadata),
 	)
 	metadata["nested"]["v"] = 2
 
@@ -53,7 +52,11 @@ async def test_tool_success_records_started_and_completed_audit_events():
 		return ToolOutput.text("ok")
 
 	registry = ToolRegistry()
-	registry.register(ToolDefinition(name="echo", execute=echo, capability=Capability.FILE_READ, risk_level="safe"))
+	registry.register(
+		ToolDefinition(
+			name="echo", execute=echo, capability=Capability.FILE_READ, risk_level="safe", display_name="测试工具"
+		)
+	)
 	audit = InMemoryAuditSink()
 	ctx = ExecutionContext(
 		config=ExecutionConfig(allowed_capabilities=frozenset({Capability.FILE_READ})),
@@ -86,7 +89,11 @@ async def test_capability_rejection_records_policy_error():
 		return ToolOutput.text("should not run")
 
 	registry = ToolRegistry()
-	registry.register(ToolDefinition(name="shell", execute=shell, capability=Capability.SHELL, risk_level="dangerous"))
+	registry.register(
+		ToolDefinition(
+			name="shell", execute=shell, capability=Capability.SHELL, risk_level="dangerous", display_name="测试工具"
+		)
+	)
 	audit = InMemoryAuditSink()
 	ctx = ExecutionContext(
 		config=ExecutionConfig(allowed_capabilities=frozenset({Capability.FILE_READ})),
@@ -115,7 +122,7 @@ async def test_tool_failure_records_failed_audit_event():
 		return ToolOutput.error("boom")
 
 	registry = ToolRegistry()
-	registry.register(ToolDefinition(name="fail", execute=fail))
+	registry.register(ToolDefinition(name="fail", execute=fail, display_name="测试工具"))
 	audit = InMemoryAuditSink()
 	ctx = ExecutionContext(services=ExecutionServices(audit_sink=audit))
 

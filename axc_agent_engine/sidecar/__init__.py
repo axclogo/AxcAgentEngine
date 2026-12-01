@@ -31,9 +31,8 @@ from axc_agent_engine.sidecar.failure_miner import (
 	FailureReportBuilder,
 )
 from axc_agent_engine.sidecar.orchestration import (
-	OrchestrationTask,
-	OrchestrationTaskService,
-	OrchestrationTaskStatus,
+	OrchestrationPlan,
+	OrchestrationService,
 )
 
 __all__ = [
@@ -54,9 +53,8 @@ __all__ = [
 	"FailureRecord",
 	"FailureReportBuilder",
 	"ModelPrice",
-	"OrchestrationTask",
-	"OrchestrationTaskService",
-	"OrchestrationTaskStatus",
+	"OrchestrationPlan",
+	"OrchestrationService",
 	"SelectionRequest",
 	"TraceStep",
 ]

@@ -1,7 +1,7 @@
 import pytest
 
 from axc_agent_engine.core.schema import StepStatus
-from axc_agent_engine.planning.checkpointing import plan_from_state, save_plan_checkpoint
+from axc_agent_engine.planning.checkpointing import PlanCheckpointCursor, plan_from_state, save_plan_checkpoint
 from axc_agent_engine.planning.planner import Plan, PlanStep
 from axc_agent_engine.runtime.checkpoint import InMemoryCheckpointStore
 
@@ -10,7 +10,12 @@ from axc_agent_engine.runtime.checkpoint import InMemoryCheckpointStore
 async def test_plan_checkpoint_roundtrip():
 	store = InMemoryCheckpointStore()
 	plan = Plan(goal="ship", steps=[PlanStep(step_id=1, description="build", status=StepStatus.RUNNING)])
-	await save_plan_checkpoint(store, "run1", 1, plan, current_step_id=1, metadata={"phase": "step_start"})
+	await save_plan_checkpoint(
+		store=store,
+		plan=plan,
+		metadata={"phase": "step_start"},
+		cursor=PlanCheckpointCursor(run_id="run1", sequence=1, current_step_id=1),
+	)
 	checkpoint = await store.latest("run1")
 	restored = plan_from_state(checkpoint.state)
 	assert restored is not None

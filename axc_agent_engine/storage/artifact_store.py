@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol, runtime_checkable
 
-from axc_agent_engine.tools.tool_output import ArtifactRef, generate_artifact_id
+from axc_agent_engine.tools.tool_output import ToolArtifactRef, generate_artifact_id
 
 
 @dataclass(frozen=True)
@@ -37,7 +37,7 @@ class ArtifactSearchMatch:
 
 @dataclass
 class _ArtifactEntry:
-	ref: ArtifactRef
+	ref: ToolArtifactRef
 	source_type: str
 	content: str | bytes | None = None
 	file_path: str = ""
@@ -46,6 +46,15 @@ class _ArtifactEntry:
 	expires_at: float | None = None
 	durable: bool = False
 	run_id: str = ""
+
+
+@dataclass(frozen=True)
+class ArtifactLifetime:
+	"""Artifact ownership, retention and expiry. 制品归属、保留与过期策略。"""
+
+	run_id: str = ""
+	durable: bool = False
+	expires_at: float | None = None
 
 
 @runtime_checkable
@@ -59,10 +68,8 @@ class ArtifactStore(Protocol):
 		metadata: dict[str, Any] | None = None,
 		*,
 		kind: str = "text",
-		run_id: str = "",
-		durable: bool = False,
-		expires_at: float | None = None,
-	) -> ArtifactRef: ...
+		lifetime: ArtifactLifetime | None = None,
+	) -> ToolArtifactRef: ...
 
 	async def put_bytes(
 		self,
@@ -70,10 +77,8 @@ class ArtifactStore(Protocol):
 		metadata: dict[str, Any] | None = None,
 		*,
 		kind: str = "binary",
-		run_id: str = "",
-		durable: bool = False,
-		expires_at: float | None = None,
-	) -> ArtifactRef: ...
+		lifetime: ArtifactLifetime | None = None,
+	) -> ToolArtifactRef: ...
 
 	async def put_file_ref(
 		self,
@@ -81,15 +86,13 @@ class ArtifactStore(Protocol):
 		metadata: dict[str, Any] | None = None,
 		*,
 		kind: str = "file",
-		run_id: str = "",
-		durable: bool = False,
-		expires_at: float | None = None,
-	) -> ArtifactRef: ...
+		lifetime: ArtifactLifetime | None = None,
+	) -> ToolArtifactRef: ...
 
 	async def read(self, artifact_id: str, offset: int = 0, limit: int = 4000) -> ArtifactRead: ...
 	async def read_page(self, artifact_id: str, page: int = 1, page_size: int = 4000) -> ArtifactRead: ...
 	async def search(self, artifact_id: str, query: str, max_results: int = 20) -> list[ArtifactSearchMatch]: ...
-	async def stat(self, artifact_id: str) -> ArtifactRef | None: ...
+	async def stat(self, artifact_id: str) -> ToolArtifactRef | None: ...
 	async def delete(self, artifact_id: str) -> None: ...
 	async def delete_run(self, run_id: str) -> None: ...
 	async def gc(self, now: float | None = None) -> dict[str, int]: ...
@@ -124,20 +127,24 @@ class InMemoryArtifactStore:
 		metadata: dict[str, Any] | None = None,
 		*,
 		kind: str = "text",
-		run_id: str = "",
-		durable: bool = False,
-		expires_at: float | None = None,
-	) -> ArtifactRef:
+		lifetime: ArtifactLifetime | None = None,
+	) -> ToolArtifactRef:
+		lifetime = lifetime if lifetime is not None else ArtifactLifetime()
 		text = str(content)
 		size = len(text.encode("utf-8"))
 		return await self._put_entry(
 			_ArtifactEntry(
-				ref=self._ref(kind, size, metadata, run_id, durable, expires_at),
+				ref=self._ref(
+					kind=kind,
+					size=size,
+					metadata=metadata,
+					lifetime=lifetime,
+				),
 				source_type="text",
 				content=text,
-				expires_at=self._expires_at(durable, expires_at),
-				durable=durable,
-				run_id=run_id,
+				expires_at=self._expires_at(lifetime.durable, lifetime.expires_at),
+				durable=lifetime.durable,
+				run_id=lifetime.run_id,
 			)
 		)
 
@@ -147,19 +154,23 @@ class InMemoryArtifactStore:
 		metadata: dict[str, Any] | None = None,
 		*,
 		kind: str = "binary",
-		run_id: str = "",
-		durable: bool = False,
-		expires_at: float | None = None,
-	) -> ArtifactRef:
+		lifetime: ArtifactLifetime | None = None,
+	) -> ToolArtifactRef:
+		lifetime = lifetime if lifetime is not None else ArtifactLifetime()
 		payload = bytes(content)
 		return await self._put_entry(
 			_ArtifactEntry(
-				ref=self._ref(kind, len(payload), metadata, run_id, durable, expires_at),
+				ref=self._ref(
+					kind=kind,
+					size=len(payload),
+					metadata=metadata,
+					lifetime=lifetime,
+				),
 				source_type="bytes",
 				content=payload,
-				expires_at=self._expires_at(durable, expires_at),
-				durable=durable,
-				run_id=run_id,
+				expires_at=self._expires_at(lifetime.durable, lifetime.expires_at),
+				durable=lifetime.durable,
+				run_id=lifetime.run_id,
 			)
 		)
 
@@ -169,21 +180,25 @@ class InMemoryArtifactStore:
 		metadata: dict[str, Any] | None = None,
 		*,
 		kind: str = "file",
-		run_id: str = "",
-		durable: bool = False,
-		expires_at: float | None = None,
-	) -> ArtifactRef:
+		lifetime: ArtifactLifetime | None = None,
+	) -> ToolArtifactRef:
+		lifetime = lifetime if lifetime is not None else ArtifactLifetime()
 		file_path = str(Path(path).expanduser())
 		size = os.path.getsize(file_path)
 		meta = {"path": file_path, **dict(metadata or {})}
 		return await self._put_entry(
 			_ArtifactEntry(
-				ref=self._ref(kind, size, meta, run_id, durable, expires_at),
+				ref=self._ref(
+					kind=kind,
+					size=size,
+					metadata=meta,
+					lifetime=lifetime,
+				),
 				source_type="file",
 				file_path=file_path,
-				expires_at=self._expires_at(durable, expires_at),
-				durable=durable,
-				run_id=run_id,
+				expires_at=self._expires_at(lifetime.durable, lifetime.expires_at),
+				durable=lifetime.durable,
+				run_id=lifetime.run_id,
 			)
 		)
 
@@ -227,11 +242,11 @@ class InMemoryArtifactStore:
 					break
 		return results
 
-	async def stat(self, artifact_id: str) -> ArtifactRef | None:
+	async def stat(self, artifact_id: str) -> ToolArtifactRef | None:
 		entry = await self._entry(artifact_id)
 		if entry is None:
 			return None
-		return ArtifactRef.from_dict(entry.ref.to_dict())
+		return ToolArtifactRef.from_dict(entry.ref.to_dict())
 
 	async def delete(self, artifact_id: str) -> None:
 		async with self._lock:
@@ -262,7 +277,7 @@ class InMemoryArtifactStore:
 	def has(self, artifact_id: str) -> bool:
 		return artifact_id in self._entries and not self._is_expired(self._entries[artifact_id], time.time())
 
-	async def _put_entry(self, entry: _ArtifactEntry) -> ArtifactRef:
+	async def _put_entry(self, entry: _ArtifactEntry) -> ToolArtifactRef:
 		async with self._lock:
 			self._evict_expired(time.time())
 			self._entries[entry.ref.id] = entry
@@ -270,26 +285,20 @@ class InMemoryArtifactStore:
 			if entry.source_type in {"text", "bytes"}:
 				self._total_inline_bytes += entry.ref.size
 			self._evict_to_limits()
-		return ArtifactRef.from_dict(entry.ref.to_dict())
+		return ToolArtifactRef.from_dict(entry.ref.to_dict())
 
 	def _ref(
-		self,
-		kind: str,
-		size: int,
-		metadata: dict[str, Any] | None,
-		run_id: str,
-		durable: bool,
-		expires_at: float | None,
-	) -> ArtifactRef:
+		self, kind: str, size: int, metadata: dict[str, Any] | None, *, lifetime: ArtifactLifetime
+	) -> ToolArtifactRef:
 		meta = dict(metadata or {})
-		if run_id:
-			meta["run_id"] = run_id
-		if durable:
+		if lifetime.run_id:
+			meta["run_id"] = lifetime.run_id
+		if lifetime.durable:
 			meta["durable"] = True
-		actual_expires_at = self._expires_at(durable, expires_at)
+		actual_expires_at = self._expires_at(lifetime.durable, lifetime.expires_at)
 		if actual_expires_at is not None:
 			meta["expires_at"] = actual_expires_at
-		return ArtifactRef(id=generate_artifact_id(), kind=kind, size=size, metadata=meta)
+		return ToolArtifactRef(id=generate_artifact_id(), kind=kind, size=size, metadata=meta)
 
 	def _expires_at(self, durable: bool, expires_at: float | None) -> float | None:
 		if durable:

@@ -8,12 +8,13 @@ from pathlib import Path
 import pytest
 import yaml
 
-from axc_agent_engine import AgentModels, Engine, EventType, PluginRegistry
+from axc_agent_engine import AgentModels, EventType, PluginRegistry
 from axc_agent_engine.core.errors import ConfigValueError
 from axc_agent_engine.core.schema import LLMMessage, LLMResponse, LLMStreamChunk, LLMUsage
 from axc_agent_engine.plugins.builtin.sessions import SessionsPlugin
 from axc_agent_engine.plugins.strategies.react import ReActPlugin
 from axc_agent_engine.tools.name_mapping import ToolNameMappingConfig
+from tests.host import host_engine
 from tests.plugins.sessions_fake import FakeSessionService
 
 
@@ -79,7 +80,7 @@ async def test_agent_calls_session_list_end_to_end(tmp_path: Path) -> None:
 	provider = ScriptedProvider([_response(tool_calls=[_tool_call("session_list", {})]), _response("done")])
 	registry = PluginRegistry()
 	registry.register_many([ReActPlugin, SessionsPlugin])
-	engine = Engine(plugin_registry=registry)
+	engine = host_engine(plugin_registry=registry)
 	try:
 		template = engine.load_agent_template(str(_agent_yaml(tmp_path, ["session_read"])))
 		agent = template.instantiate(
@@ -99,7 +100,7 @@ async def test_capability_gate_denies_session_tool(tmp_path: Path) -> None:
 	provider = ScriptedProvider([_response(tool_calls=[_tool_call("session_list", {})]), _response("done")])
 	registry = PluginRegistry()
 	registry.register_many([ReActPlugin, SessionsPlugin])
-	engine = Engine(plugin_registry=registry)
+	engine = host_engine(plugin_registry=registry)
 	try:
 		template = engine.load_agent_template(str(_agent_yaml(tmp_path, [])))
 		agent = template.instantiate(
@@ -122,7 +123,7 @@ async def test_session_read_denied_reaches_model(tmp_path: Path) -> None:
 	)
 	registry = PluginRegistry()
 	registry.register_many([ReActPlugin, SessionsPlugin])
-	engine = Engine(plugin_registry=registry)
+	engine = host_engine(plugin_registry=registry)
 	try:
 		template = engine.load_agent_template(str(_agent_yaml(tmp_path, ["session_read"])))
 		agent = template.instantiate(
@@ -152,7 +153,7 @@ async def test_invalid_max_wakeups_fails_at_agent_load(tmp_path: Path, value) ->
 	)
 	registry = PluginRegistry()
 	registry.register_many([ReActPlugin, SessionsPlugin])
-	engine = Engine(plugin_registry=registry)
+	engine = host_engine(plugin_registry=registry)
 	try:
 		template = engine.load_agent_template(str(path))
 		with pytest.raises(ConfigValueError):

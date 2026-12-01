@@ -8,6 +8,7 @@ from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
+from axc_agent_engine.core.context_budget import estimate_tokens
 from axc_agent_engine.core.errors import ProviderError
 from axc_agent_engine.core.events import Event, EventType
 from axc_agent_engine.runtime.tasks import cancel_and_wait, managed_stream
@@ -30,6 +31,7 @@ EventSink = Callable[[Event], None]
 @dataclass
 class ToolFlowResult:
 	parsed_calls: list[dict] = field(default_factory=list)
+	submission_error: str = ""
 	events: list[Event] = field(default_factory=list)
 
 
@@ -39,6 +41,7 @@ class ReActTurnResult:
 	content: str
 	parsed_calls: list[dict] = field(default_factory=list)
 	has_tool_calls: bool = False
+	result_submitted: bool = False
 	failed: bool = False
 	user_message: str = ""
 
@@ -84,11 +87,21 @@ class ToolCallFlow:
 					artifact_refs,
 					metadata={
 						"context_view": context_content,
+						**(
+							{"file_changes": result.output.metadata["file_changes"]}
+							if result.output is not None and "file_changes" in result.output.metadata
+							else {}
+						),
 					},
 				)
 				event.metadata["duration_ms"] = result.duration_ms
 				_add_event(events, event, event_sink)
-		return ToolFlowResult(parsed_calls=parsed_calls, events=events)
+		errors = [
+			result.error
+			for result in results
+			if not result.success and (tool := self._registry.get(result.tool_name)) is not None and tool.ends_run
+		]
+		return ToolFlowResult(parsed_calls=parsed_calls, events=events, submission_error=errors[-1] if errors else "")
 
 	def resolve_names(self, calls: list[dict]) -> list[dict]:
 		return [{**call, "name": self._registry.resolve_name(call.get("name", ""))} for call in calls]
@@ -120,34 +133,12 @@ class ReActTurnRunner:
 		event_filter: EventFilter | None = None,
 		event_sink: EventSink | None = None,
 	) -> AsyncIterator[Event | ReActTurnResult]:
-		if stream_llm_call and self._ctx.runtime.inbox and (pending := await self._ctx.runtime.inbox.take()):
-			user_message = "\n".join(pending)
-		messages = self._pm.transform_messages(self._messages.get_all(), self._ctx, user_message)
-		tools_schema = self._registry.get_openai_schemas() if self._registry.count > 0 else None
-		if self._ctx.config.stream and stream_llm_call:
-			message, events = None, None
-			async with managed_stream(stream_llm_call(messages, tools_schema)) as stream:
-				async for ev in stream:
-					if isinstance(ev, tuple):
-						message, events = ev
-					elif event_filter is None or event_filter(ev):
-						_emit_event(ev, event_sink)
-						yield ev
-			if message is None:
-				raise ProviderError("LLM call returned no result")
-		else:
-			message, events = await self._llm.call(self._ctx, messages, tools_schema)
-		if self._ctx.state.fallback_triggered:
-			event = Event.state_change("Model switched to fallback", {"reason": self._ctx.state.fallback_reason})
-			self._ctx.state.fallback_triggered = False
-			self._ctx.state.fallback_reason = ""
-			if event_filter is None or event_filter(event):
-				_emit_event(event, event_sink)
-				yield event
-		for ev in events:
-			if event_filter is None or event_filter(ev):
-				_emit_event(ev, event_sink)
-				yield ev
+		async with managed_stream(self._model_turn(user_message, stream_llm_call, event_filter, event_sink)) as stream:
+			async for model_item in stream:
+				if isinstance(model_item, tuple):
+					message, user_message = model_item
+				else:
+					yield model_item
 		tool_calls = message.get("tool_calls", [])
 		for call in tool_calls:
 			if not call.get("id"):
@@ -166,9 +157,68 @@ class ReActTurnRunner:
 					tool_flow_result = item
 				else:
 					yield item
-		yield ReActTurnResult(
+		yield await self._tool_turn_result(message, user_message, tool_flow_result)
+
+	async def _model_turn(
+		self,
+		user_message: str,
+		stream_llm_call: StreamLLMCall | None,
+		event_filter: EventFilter | None,
+		event_sink: EventSink | None,
+	) -> AsyncIterator[Event | tuple[dict, str]]:
+		if stream_llm_call and self._ctx.runtime.inbox and (pending := await self._ctx.runtime.inbox.take()):
+			user_message = "\n".join(pending)
+		tools_schema = self._registry.get_openai_schemas() if self._registry.count > 0 else None
+		self._ctx.runtime.tool_schema_tokens = estimate_tokens(tools_schema) if tools_schema else 0
+		messages = await self._pm.transform_messages(self._messages.get_all(), self._ctx, user_message)
+		if self._ctx.config.stream and stream_llm_call:
+			message, events = None, None
+			async with managed_stream(stream_llm_call(messages, tools_schema)) as stream:
+				async for ev in stream:
+					if isinstance(ev, tuple):
+						message, events = ev
+					elif event_filter is None or event_filter(ev):
+						_emit_event(ev, event_sink)
+						yield ev
+			if message is None or events is None:
+				raise ProviderError("LLM call returned no result")
+		else:
+			message, events = await self._llm.call(self._ctx, messages, tools_schema)
+		if self._ctx.state.fallback_triggered:
+			event = Event.state_change("Model switched to fallback", {"reason": self._ctx.state.fallback_reason})
+			self._ctx.state.fallback_triggered = False
+			self._ctx.state.fallback_reason = ""
+			if event_filter is None or event_filter(event):
+				_emit_event(event, event_sink)
+				yield event
+		for ev in events:
+			if event_filter is None or event_filter(ev):
+				_emit_event(ev, event_sink)
+				yield ev
+		yield message, user_message
+
+	async def _tool_turn_result(
+		self, message: dict, user_message: str, tool_flow_result: ToolFlowResult
+	) -> ReActTurnResult:
+		from axc_agent_engine.tasks.result_tools import reconciliation_finished, submission_state
+
+		state = await submission_state()
+		if state is not None and state.proposed_result is None:
+			from axc_agent_engine.tasks.binding import current_binding
+			from axc_agent_engine.tasks.errors import TaskError, TaskErrorCode
+
+			binding = current_binding()
+			assert binding is not None
+			if state.result_submissions >= binding.contract.policy.max_result_submissions:
+				raise TaskError(
+					TaskErrorCode.SUBMISSION_LIMIT,
+					"Result submission retry limit exceeded. Last rejection: " + tool_flow_result.submission_error,
+				)
+		return ReActTurnResult(
+			result_submitted=await reconciliation_finished()
+			or (state is not None and state.proposed_result is not None),
 			message=message,
-			content=content,
+			content=message.get("content", "") or "",
 			parsed_calls=tool_flow_result.parsed_calls,
 			has_tool_calls=True,
 			user_message=user_message,

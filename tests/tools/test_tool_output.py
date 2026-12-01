@@ -1,38 +1,38 @@
-"""Tests for ToolOutput, ArtifactRef, and ArtifactStore protocol."""
+"""Tests for ToolOutput, ToolArtifactRef, and ArtifactStore protocol."""
 
 import pytest
 
-from axc_agent_engine.storage.artifact_store import ArtifactStore, InMemoryArtifactStore
-from axc_agent_engine.tools.tool_output import ArtifactRef, ToolOutput, generate_artifact_id
+from axc_agent_engine.storage.artifact_store import ArtifactLifetime, ArtifactStore, InMemoryArtifactStore
+from axc_agent_engine.tools.tool_output import ToolArtifactRef, ToolOutput, generate_artifact_id
 
 
 class TestArtifactRef:
 	def test_create(self):
-		ref = ArtifactRef(id="abc123", kind="text", size=100)
+		ref = ToolArtifactRef(id="abc123", kind="text", size=100)
 		assert ref.id == "abc123"
 		assert ref.kind == "text"
 		assert ref.size == 100
 		assert ref.metadata == {}
 
 	def test_with_metadata(self):
-		ref = ArtifactRef(id="x", kind="file", size=50, metadata={"path": "/a.txt"})
+		ref = ToolArtifactRef(id="x", kind="file", size=50, metadata={"path": "/a.txt"})
 		assert ref.metadata["path"] == "/a.txt"
 
 	def test_direct_creation_copies_metadata(self):
 		metadata = {"nested": {"value": "original"}}
-		ref = ArtifactRef(id="x", kind="json", size=200, metadata=metadata)
+		ref = ToolArtifactRef(id="x", kind="json", size=200, metadata=metadata)
 
 		metadata["nested"]["value"] = "mutated"
 
 		assert ref.metadata == {"nested": {"value": "original"}}
 
 	def test_to_dict(self):
-		ref = ArtifactRef(id="x", kind="json", size=200, metadata={"k": "v"})
+		ref = ToolArtifactRef(id="x", kind="json", size=200, metadata={"k": "v"})
 		d = ref.to_dict()
 		assert d == {"id": "x", "kind": "json", "size": 200, "metadata": {"k": "v"}}
 
 	def test_to_dict_copies_metadata(self):
-		ref = ArtifactRef(id="x", kind="json", size=200, metadata={"k": "v"})
+		ref = ToolArtifactRef(id="x", kind="json", size=200, metadata={"k": "v"})
 		d = ref.to_dict()
 
 		ref.metadata["k"] = "mutated"
@@ -41,7 +41,7 @@ class TestArtifactRef:
 
 	def test_from_dict(self):
 		d = {"id": "y", "kind": "binary", "size": 300, "metadata": {"a": 1}}
-		ref = ArtifactRef.from_dict(d)
+		ref = ToolArtifactRef.from_dict(d)
 		assert ref.id == "y"
 		assert ref.kind == "binary"
 		assert ref.size == 300
@@ -49,7 +49,7 @@ class TestArtifactRef:
 
 	def test_from_dict_copies_metadata(self):
 		d = {"id": "y", "kind": "binary", "size": 300, "metadata": {"a": 1}}
-		ref = ArtifactRef.from_dict(d)
+		ref = ToolArtifactRef.from_dict(d)
 
 		d["metadata"]["a"] = 2
 
@@ -57,12 +57,12 @@ class TestArtifactRef:
 
 	def test_from_dict_no_metadata(self):
 		d = {"id": "z", "kind": "text", "size": 10}
-		ref = ArtifactRef.from_dict(d)
+		ref = ToolArtifactRef.from_dict(d)
 		assert ref.metadata == {}
 
 	def test_roundtrip(self):
-		ref = ArtifactRef(id="rt", kind="table", size=999, metadata={"x": [1, 2]})
-		assert ArtifactRef.from_dict(ref.to_dict()) == ref
+		ref = ToolArtifactRef(id="rt", kind="table", size=999, metadata={"x": [1, 2]})
+		assert ToolArtifactRef.from_dict(ref.to_dict()) == ref
 
 
 class TestToolOutput:
@@ -135,7 +135,7 @@ class TestToolOutput:
 	def test_context_view_ignores_max_chars(self):
 		long_text = "x" * 5000
 		out = ToolOutput.text(long_text)
-		view = out.context_view(max_chars=200)
+		view = out.context_view()
 		assert view == long_text
 
 	def test_context_view_error(self):
@@ -145,14 +145,14 @@ class TestToolOutput:
 		assert "oops" in view
 
 	def test_context_view_with_artifacts(self):
-		ref = ArtifactRef(id="abc", kind="text", size=5000)
+		ref = ToolArtifactRef(id="abc", kind="text", size=5000)
 		out = ToolOutput(content="data", content_type="text", artifacts=[ref])
 		view = out.context_view()
 		assert "abc" in view
 		assert "附件" in view
 
 	def test_direct_creation_copies_content_metadata_and_artifacts(self):
-		ref = ArtifactRef(id="r1", kind="text", size=10, metadata={"source": {"id": "s1"}})
+		ref = ToolArtifactRef(id="r1", kind="text", size=10, metadata={"source": {"id": "s1"}})
 		content = {"rows": [{"id": 1}]}
 		metadata = {"nested": {"value": "original"}}
 		out = ToolOutput(content=content, content_type="json", artifacts=[ref], metadata=metadata)
@@ -166,7 +166,7 @@ class TestToolOutput:
 		assert out.artifacts[0].metadata == {"source": {"id": "s1"}}
 
 	def test_with_metadata_copies_content_metadata_and_artifacts(self):
-		ref = ArtifactRef(id="a", kind="text", size=1, metadata={"source": {"id": "s1"}})
+		ref = ToolArtifactRef(id="a", kind="text", size=1, metadata={"source": {"id": "s1"}})
 		out = ToolOutput(
 			content={"rows": [{"id": 1}]},
 			content_type="json",
@@ -191,7 +191,7 @@ class TestToolOutput:
 		assert "200" in view
 
 	def test_to_dict(self):
-		ref = ArtifactRef(id="r1", kind="text", size=10)
+		ref = ToolArtifactRef(id="r1", kind="text", size=10)
 		out = ToolOutput(content="hi", content_type="text", summary="s", artifacts=[ref], metadata={"k": 1})
 		d = out.to_dict()
 		assert d["content"] == "hi"
@@ -202,7 +202,7 @@ class TestToolOutput:
 		assert d["is_error"] is False
 
 	def test_to_dict_copies_content_metadata_and_artifacts(self):
-		ref = ArtifactRef(id="r1", kind="text", size=10, metadata={"source": "s1"})
+		ref = ToolArtifactRef(id="r1", kind="text", size=10, metadata={"source": "s1"})
 		out = ToolOutput(
 			content={"rows": [{"id": 1}]},
 			content_type="json",
@@ -256,7 +256,7 @@ class TestToolOutput:
 			content="test",
 			content_type="text",
 			summary="s",
-			artifacts=[ArtifactRef(id="x", kind="text", size=4)],
+			artifacts=[ToolArtifactRef(id="x", kind="text", size=4)],
 			metadata={"m": True},
 			is_error=False,
 		)
@@ -379,7 +379,7 @@ class TestInMemoryArtifactStore:
 	@pytest.mark.asyncio
 	async def test_ttl_expiry(self):
 		store = InMemoryArtifactStore(default_ttl=1)
-		ref = await store.put_text("short lived", expires_at=0)
+		ref = await store.put_text(content="short lived", lifetime=ArtifactLifetime(expires_at=0))
 		assert (await store.read(ref.id)).content == ""
 		assert store.has(ref.id) is False
 
@@ -438,13 +438,13 @@ class TestToolOutputContextViewEdgeCases:
 
 	def test_max_chars_zero(self):
 		out = ToolOutput.text("hello")
-		view = out.context_view(max_chars=0)
+		view = out.context_view()
 		assert view == "hello"
 
 	def test_multiple_artifacts(self):
 		refs = [
-			ArtifactRef(id="a1", kind="text", size=100),
-			ArtifactRef(id="a2", kind="file", size=200),
+			ToolArtifactRef(id="a1", kind="text", size=100),
+			ToolArtifactRef(id="a2", kind="file", size=200),
 		]
 		out = ToolOutput(content="data", content_type="text", artifacts=refs)
 		view = out.context_view()

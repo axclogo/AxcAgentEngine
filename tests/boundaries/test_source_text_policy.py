@@ -97,9 +97,20 @@ def test_comments_and_docstrings_are_english_first_bilingual():
 	assert offenders == []
 
 
-def test_hardcoded_model_prompts_are_chinese():
+def _uses_english_protocol(path: Path) -> bool:
+	relative = path.relative_to(SOURCE_ROOT)
+	return (
+		relative.parts[0] == "tasks"
+		or relative.as_posix().startswith("plugins/builtin/collaboration/")
+		or relative.as_posix() == "plugins/builtin/declarations.py"
+	)
+
+
+def test_other_hardcoded_model_prompts_remain_chinese():
 	offenders: list[str] = []
 	for path in _python_files():
+		if _uses_english_protocol(path):
+			continue
 		text = "\n".join(_all_string_literals(ast.parse(path.read_text(encoding="utf-8"))))
 		for phrase in ENGLISH_PROMPT_PHRASES:
 			if phrase in text:
@@ -107,13 +118,13 @@ def test_hardcoded_model_prompts_are_chinese():
 	assert offenders == []
 
 
-def test_model_visible_literals_are_not_english_only():
+def test_model_visible_literals_follow_protocol_scope():
 	offenders: list[str] = []
 	for path in _python_files():
 		tree = ast.parse(path.read_text(encoding="utf-8"))
 		for node in ast.walk(tree):
 			for literal in _model_visible_literals(node):
-				if _english_only(literal.value):
+				if CHINESE_RE.search(literal.value) if _uses_english_protocol(path) else _english_only(literal.value):
 					offenders.append(f"{path.relative_to(ROOT)}:{literal.lineno} {literal.value[:80]!r}")
 	assert offenders == []
 

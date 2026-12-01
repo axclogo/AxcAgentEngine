@@ -51,6 +51,8 @@ class Checkpoint:
 
 	@property
 	def fork_blocker(self) -> str | None:
+		if "task_attempt" in self.state:
+			return "Task attempts cannot be forked outside TaskRuntime reconciliation"
 		if pending := self.state.get("unsettled_writes"):
 			return f"Fork requires reconciliation of unsettled writes: {list(pending)}"
 		if reason := self.state.get("fork_blocker"):

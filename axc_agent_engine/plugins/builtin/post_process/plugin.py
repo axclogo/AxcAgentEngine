@@ -18,6 +18,8 @@ class PostProcessPlugin(BasePlugin):
 	priority = 94
 	version = "1.0.0"
 	config_schema = POST_PROCESS_CONFIG_SCHEMA
+	tool_declarations = ()
+	capability_declarations = ()
 
 	def initialize(self, config: dict, plugin_ctx: "PluginContext") -> None:
 		self._append_stats = config.get("append_stats", False)

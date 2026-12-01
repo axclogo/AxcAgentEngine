@@ -1,7 +1,6 @@
 """Tests for #1 ToolContext standardization."""
 
-import asyncio
-
+from axc_agent_engine import InteractionChannel
 from axc_agent_engine.core.context import ExecutionConfig, ExecutionContext, ExecutionState
 from axc_agent_engine.tools.context import ToolContext
 
@@ -15,8 +14,7 @@ class TestToolContext:
 		assert ctx.agent_name == ""
 		assert ctx.tool_name == ""
 		assert ctx.tool_call_id == ""
-		assert ctx.request_queue is None
-		assert ctx.response_queue is None
+		assert ctx.interaction_channel is None
 
 	def test_with_workspace(self):
 		ctx = ToolContext(workspace="/tmp/test")
@@ -35,12 +33,10 @@ class TestToolContext:
 		ctx = ToolContext(agent_name="my-agent")
 		assert ctx.agent_name == "my-agent"
 
-	def test_with_queues(self):
-		req_q = asyncio.Queue()
-		resp_q = asyncio.Queue()
-		ctx = ToolContext(request_queue=req_q, response_queue=resp_q)
-		assert ctx.request_queue is req_q
-		assert ctx.response_queue is resp_q
+	def test_with_interaction_channel(self):
+		channel = InteractionChannel()
+		ctx = ToolContext(interaction_channel=channel)
+		assert ctx.interaction_channel is channel
 
 	def test_to_dict(self):
 		exec_ctx = ExecutionContext()
@@ -52,29 +48,28 @@ class TestToolContext:
 		assert d["agent_name"] == "a1"
 		assert d["tool_name"] == ""
 		assert d["tool_call_id"] == ""
-		assert d["request_queue"] is None
-		assert d["response_queue"] is None
+		assert d["interaction_channel"] is None
 
 	def test_to_dict_keys(self):
 		ctx = ToolContext()
 		d = ctx.to_dict()
 		expected_keys = {
+			"approved_file_changes",
+			"reconciliation_approval",
 			"workspace",
 			"exec_ctx",
 			"session_id",
 			"agent_name",
 			"tool_name",
 			"tool_call_id",
-			"request_queue",
-			"response_queue",
+			"interaction_channel",
 			"artifact_store",
 			"command_executor",
 		}
 		assert set(d.keys()) == expected_keys
 
 	def test_full_construction(self):
-		req_q = asyncio.Queue()
-		resp_q = asyncio.Queue()
+		channel = InteractionChannel()
 		exec_ctx = ExecutionContext(
 			config=ExecutionConfig(workspace="/project"),
 			state=ExecutionState(),
@@ -86,8 +81,7 @@ class TestToolContext:
 			agent_name="worker",
 			tool_name="search",
 			tool_call_id="tc-1",
-			request_queue=req_q,
-			response_queue=resp_q,
+			interaction_channel=channel,
 		)
 		assert ctx.workspace == "/project"
 		assert ctx.exec_ctx.config.workspace == "/project"

@@ -27,6 +27,8 @@ class Plan:
 	goal: str
 	steps: list[PlanStep] = field(default_factory=list)
 	replan_count: int = 0
+	revision_step_id: int | None = None
+	revision_reason: str = ""
 
 
 def create_plan(goal: str, steps_raw: list[dict]) -> Plan:

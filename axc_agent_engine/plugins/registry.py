@@ -8,6 +8,7 @@ from collections.abc import Callable, Iterable
 from axc_agent_engine.core.errors import PluginInitError
 from axc_agent_engine.plugins.base import BasePlugin
 from axc_agent_engine.plugins.config_schema import PluginConfigSchema, normalize_plugin_config_schema
+from axc_agent_engine.plugins.declarations import PluginDeclaration
 
 PluginFactory = Callable[[], BasePlugin]
 
@@ -19,6 +20,7 @@ class PluginRegistry:
 
 	def __init__(self) -> None:
 		self._factories: dict[str, PluginFactory] = {}
+		self._classes: dict[str, type[BasePlugin]] = {}
 
 	def register(self, plugin_cls: type[BasePlugin]) -> None:
 		"""Register a plugin class.
@@ -34,15 +36,24 @@ class PluginRegistry:
 		for plugin_cls in plugin_classes:
 			self.register(plugin_cls)
 
-	def register_factory(self, name: str, factory: PluginFactory) -> None:
-		"""Register a plugin factory.
-		注册插件工厂。"""
+	def register_factory(
+		self, name: str, factory: PluginFactory, *, plugin_cls: type[BasePlugin] | None = None
+	) -> None:
+		"""Register a factory with a static metadata class. 注册工厂及其静态元数据类，不调用工厂。"""
 		if not name:
 			raise PluginInitError("Plugin name cannot be empty")
 		if name in self._factories:
 			raise PluginInitError(f"Duplicate plugin registered: {name}")
-		self._validate_factory_schema(name, factory)
+		if plugin_cls is None and isinstance(factory, type) and issubclass(factory, BasePlugin):
+			plugin_cls = factory
+		if plugin_cls is None or not issubclass(plugin_cls, BasePlugin):
+			raise PluginInitError("Factory must provide plugin_cls; it must inherit BasePlugin")
+		if plugin_cls.name != name:
+			raise PluginInitError(f"Plugin name mismatch: config key {name}, plugin declares {plugin_cls.name}")
+		self._schema_from_class(name, plugin_cls)
+		self._declaration_from_class(plugin_cls)
 		self._factories[name] = factory
+		self._classes[name] = plugin_cls
 
 	def create(self, name: str) -> BasePlugin | None:
 		"""Create a registered plugin instance.
@@ -52,6 +63,8 @@ class PluginRegistry:
 			return None
 		plugin = factory()
 		self._validate_instance(name, plugin)
+		if not isinstance(plugin, self._classes[name]):
+			raise PluginInitError(f"Factory {name} returned an instance outside its declared plugin_cls")
 		return plugin
 
 	def get(self, name: str) -> PluginFactory | None:
@@ -65,17 +78,54 @@ class PluginRegistry:
 		return sorted(self._factories)
 
 	def get_plugin_config_schema(self, plugin_name: str) -> PluginConfigSchema:
-		"""Return one plugin configuration schema.
-		返回单个插件的配置 Schema。"""
-		factory = self._factories.get(plugin_name)
-		if not factory:
-			raise PluginInitError(f"Plugin {plugin_name} is not registered")
-		return self._schema_from_factory(plugin_name, factory)
+		"""Read a class schema without constructing a plugin. 直接读取类 Schema，不构造插件。"""
+		return self._schema_from_class(plugin_name, self._registered_class(plugin_name))
 
 	def list_plugin_config_schemas(self) -> dict[str, PluginConfigSchema]:
-		"""Return configuration schemas for all registered plugins.
-		返回所有已注册插件的配置 Schema。"""
-		return {name: self._schema_from_factory(name, self._factories[name]) for name in self.names()}
+		"""Return schemas for all registered plugins. 返回所有已注册插件的配置 Schema。"""
+		return {name: self.get_plugin_config_schema(name) for name in self.names()}
+
+	def get_plugin_declaration(self, plugin_name: str) -> PluginDeclaration:
+		"""Return static tools, capabilities and dependencies. 返回静态工具、能力和依赖声明。"""
+		return self._declaration_from_class(self._registered_class(plugin_name))
+
+	def get_plugin_dependencies(self, plugin_name: str) -> list[str]:
+		"""Return transitive prerequisites in loader order, excluding self.
+		复用加载器校验，返回不包含自身的完整前置插件加载顺序；同阶段同优先级按依赖发现顺序。"""
+		from axc_agent_engine.plugins.loader import _validate_dependencies
+
+		self._registered_class(plugin_name)
+		pending = [plugin_name]
+		seen: set[str] = set()
+		classes: list[type[BasePlugin]] = []
+		for name in pending:
+			if name in seen:
+				continue
+			seen.add(name)
+			plugin_cls = self._classes.get(name)
+			if plugin_cls is not None:
+				classes.append(plugin_cls)
+				pending.extend(plugin_cls.depends_on)
+		_validate_dependencies(classes)
+		return [plugin.name for plugin in classes if plugin.name != plugin_name]
+
+	def _registered_class(self, name: str) -> type[BasePlugin]:
+		if name not in self._classes:
+			raise PluginInitError(f"Plugin {name} is not registered")
+		return self._classes[name]
+
+	@staticmethod
+	def _declaration_from_class(plugin_cls: type[BasePlugin]) -> PluginDeclaration:
+		return PluginDeclaration(
+			name=plugin_cls.name,
+			display_name=plugin_cls.display_name,
+			tools=plugin_cls.tool_declarations,
+			capabilities=plugin_cls.capability_declarations,
+			depends_on=tuple(plugin_cls.depends_on),
+			dynamic_tools=plugin_cls.dynamic_tools,
+			host_operations=plugin_cls.host_operations,
+			exclusive_host_operations=plugin_cls.exclusive_host_operations,
+		)
 
 	def __contains__(self, name: str) -> bool:
 		return name in self._factories
@@ -95,27 +145,17 @@ class PluginRegistry:
 			raise PluginInitError(f"Registered plugin {config_name} must declare a non-empty name")
 		if plugin.name != config_name:
 			raise PluginInitError(f"Plugin name mismatch: config key {config_name}, plugin declares {plugin.name}")
+		PluginRegistry._declaration_from_class(type(plugin))
 		if plugin.config_schema is None:
 			raise PluginInitError(f"Registered plugin {config_name} must declare config_schema")
 
-	@classmethod
-	def _validate_factory_schema(cls, name: str, factory: PluginFactory) -> None:
-		try:
-			cls._schema_from_factory(name, factory)
-		except PluginInitError:
-			raise
-		except Exception as e:
-			raise PluginInitError(f"Plugin {name} config_schema is invalid: {e}") from e
-
-	@classmethod
-	def _schema_from_factory(cls, name: str, factory: PluginFactory) -> PluginConfigSchema:
-		plugin = factory()
-		cls._validate_instance(name, plugin)
+	@staticmethod
+	def _schema_from_class(name: str, plugin_cls: type[BasePlugin]) -> PluginConfigSchema:
+		if plugin_cls.config_schema is None:
+			raise PluginInitError(f"Registered plugin {name} must declare config_schema")
 		try:
 			return normalize_plugin_config_schema(
-				plugin.config_schema,
-				plugin_name=name,
-				display_name=plugin.display_name,
+				plugin_cls.config_schema, plugin_name=name, display_name=plugin_cls.display_name
 			)
-		except Exception as e:
-			raise PluginInitError(f"Plugin {name} config_schema is invalid: {e}") from e
+		except (TypeError, ValueError) as exc:
+			raise PluginInitError(f"Plugin {name} config_schema is invalid: {exc}") from exc

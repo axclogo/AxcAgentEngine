@@ -6,18 +6,13 @@ from __future__ import annotations
 import pytest
 
 from axc_agent_engine.core.errors import PluginInitError
-from axc_agent_engine.engine import AgentModels, Engine
+from axc_agent_engine.engine import AgentModels
 from axc_agent_engine.plugins.base import BasePlugin
 from axc_agent_engine.plugins.builtin import AVAILABLE_BUILTIN_PLUGINS
 from axc_agent_engine.plugins.builtin.compress.plugin import CompressPlugin
-from axc_agent_engine.plugins.config_schema import (
-	array_field,
-	config_field,
-	config_schema,
-	object_field,
-	validate_plugin_config,
-)
+from axc_agent_engine.plugins.config_schema import PluginConfigField, config_schema, validate_plugin_config
 from axc_agent_engine.plugins.registry import PluginRegistry
+from tests.host import host_engine
 
 
 class SchemaOnlyPlugin(BasePlugin):
@@ -88,7 +83,7 @@ plugins:
 """,
 		encoding="utf-8",
 	)
-	engine = Engine(plugin_registry=registry)
+	engine = host_engine(plugin_registry=registry)
 	with pytest.raises(PluginInitError, match="Unknown config field"):
 		engine.load_agent_template(str(path)).instantiate(models=AgentModels(default=mock_llm))
 
@@ -99,20 +94,29 @@ def test_validate_plugin_config_rejects_boundary_errors():
 		"Strict",
 		"Strict schema.",
 		[
-			config_field("mode", "Mode", "string", "Mode.", enum=["a", "b"], required=True),
-			config_field("count", "Count", "integer", "Count."),
-			config_field("ratio", "Ratio", "number", "Ratio."),
-			config_field("flag", "Flag", "boolean", "Flag."),
-			object_field(
-				"nested",
-				"Nested",
-				"Nested object.",
-				[
-					config_field("name", "Name", "string", "Name."),
-				],
+			PluginConfigField(
+				key="mode", label="Mode", type="string", description="Mode.", enum=["a", "b"], required=True
 			),
-			array_field("items", "Items", "String items.", config_field("", "Item", "string", "Item.")),
-			config_field("free", "Free", "object", "Free object."),
+			PluginConfigField(key="count", label="Count", type="integer", description="Count."),
+			PluginConfigField(key="ratio", label="Ratio", type="number", description="Ratio."),
+			PluginConfigField(key="flag", label="Flag", type="boolean", description="Flag."),
+			PluginConfigField(
+				key="nested",
+				label="Nested",
+				description="Nested object.",
+				children=[PluginConfigField(key="name", label="Name", type="string", description="Name.")],
+				type="object",
+				default={},
+			),
+			PluginConfigField(
+				key="items",
+				label="Items",
+				description="String items.",
+				item_schema=PluginConfigField(key="", label="Item", type="string", description="Item."),
+				type="array",
+				default=[],
+			),
+			PluginConfigField(key="free", label="Free", type="object", description="Free object."),
 		],
 	)
 	validate_plugin_config(
@@ -151,7 +155,7 @@ def test_validate_plugin_config_required_none_is_invalid():
 		"Strict",
 		"Strict schema.",
 		[
-			config_field("name", "Name", "string", "Name.", required=True),
+			PluginConfigField(key="name", label="Name", type="string", description="Name.", required=True),
 		],
 	)
 	with pytest.raises(ValueError, match="required"):
@@ -165,7 +169,14 @@ def test_host_array_requires_an_actual_array_of_strings(bad):
 		"Example",
 		"",
 		[
-			array_field("tools", "Tools", "", config_field("", "Tool name", "string", "")),
+			PluginConfigField(
+				key="tools",
+				label="Tools",
+				description="",
+				item_schema=PluginConfigField(key="", label="Tool name", type="string", description=""),
+				type="array",
+				default=[],
+			),
 		],
 	)
 	with pytest.raises(ValueError, match="array|string"):
@@ -174,4 +185,4 @@ def test_host_array_requires_an_actual_array_of_strings(bad):
 
 def test_schema_declaration_does_not_split_scalar_enum():
 	with pytest.raises(ValueError, match="list"):
-		config_field("mode", "Mode", "string", "", enum="ab")
+		PluginConfigField(key="mode", label="Mode", type="string", description="", enum="ab")

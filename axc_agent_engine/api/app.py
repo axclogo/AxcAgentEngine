@@ -9,12 +9,12 @@ if TYPE_CHECKING:
 	from fastapi import FastAPI
 
 from axc_agent_engine._version import __version__
-from axc_agent_engine.engine import Engine
+from axc_agent_engine.engine import AgentModels, Engine
 
 logger = logging.getLogger(__name__)
 
 
-def create_app(engine: Engine, models: object, agents_dir: str = "") -> FastAPI:
+def create_app(engine: Engine, models: AgentModels, agents_dir: str = "") -> FastAPI:
 	"""Create the FastAPI application.
 	创建 FastAPI 应用"""
 	from fastapi import FastAPI

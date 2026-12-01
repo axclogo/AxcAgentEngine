@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from axc_agent_engine.core.errors import LLMError
+from axc_agent_engine.llm.calls import auxiliary_text
 from axc_agent_engine.tools.tool_output import ToolOutput
 
 TOOL_SUMMARY_PROMPT = """请总结下面的工具活动，供后续上下文使用。
@@ -28,7 +28,7 @@ class ToolObservation:
 	duration_ms: int = 0
 	is_error: bool = False
 
-	def compact(self, max_chars: int = 1200) -> str:
+	def compact(self) -> str:
 		args = str(self.arguments)
 		result = self.result
 		status = "error" if self.is_error else "ok"
@@ -36,7 +36,7 @@ class ToolObservation:
 
 
 class ToolSummaryService:
-	"""Summarizes completed tools with utility_model, with deterministic fallback. 使用辅助模型总结已完成的工具调用并提供确定性后备摘要。"""
+	"""Summarizes completed tools with explicit failures. 总结已完成工具调用，失败明确报错。"""
 
 	def __init__(self, max_chars: int = 1200, max_observations: int = 20) -> None:
 		self.max_chars = max(200, int(max_chars))
@@ -47,15 +47,16 @@ class ToolSummaryService:
 		if not items:
 			return ""
 		activity = "\n".join(item.compact() for item in items)
-		if utility_model:
-			try:
-				summary = await utility_model.ask(
-					TOOL_SUMMARY_PROMPT.format(activity=activity, max_chars=self.max_chars)
-				)
-				return str(summary).strip()
-			except (LLMError, OSError, RuntimeError, ValueError):
-				return activity
-		return activity
+		if utility_model is None:
+			raise ValueError("Tool summary requires a utility model")
+		summary = await auxiliary_text(
+			utility_model,
+			TOOL_SUMMARY_PROMPT.format(activity=activity, max_chars=self.max_chars),
+			purpose="context.tool_summary",
+		)
+		if not isinstance(summary, str) or not summary.strip():
+			raise ValueError("Tool summary returned an empty summary")
+		return summary.strip()
 
 
 def observation_from_output(
@@ -63,12 +64,11 @@ def observation_from_output(
 	arguments: dict[str, Any],
 	output: ToolOutput,
 	duration_ms: int,
-	max_result_chars: int = 1600,
 ) -> ToolObservation:
 	return ToolObservation(
 		name=tool_name,
 		arguments=dict(arguments),
-		result=output.context_view(max_result_chars),
+		result=output.context_view(),
 		duration_ms=int(duration_ms),
 		is_error=output.is_error,
 	)

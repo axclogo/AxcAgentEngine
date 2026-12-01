@@ -14,7 +14,7 @@ async def externalize_large_tool_output(
 	artifact_threshold_tokens: int,
 ) -> ToolOutput:
 	"""Move large tool output content to ArtifactStore when available. 有产物存储时将超大工具结果移入其中。"""
-	if output.is_error or artifact_store is None:
+	if output.is_error or output.context_records or artifact_store is None:
 		return output
 	content = output._content_as_str()
 	if estimate_tokens(content) <= artifact_threshold_tokens:

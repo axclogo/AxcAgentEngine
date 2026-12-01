@@ -103,6 +103,7 @@ class MessageStore:
 					"name": r.tool_name,
 					"content": content,
 					"metadata": dict(r.output.metadata) if r.output else {},
+					"context_records": deepcopy(r.output.context_records) if r.output else {},
 				}
 			)
 

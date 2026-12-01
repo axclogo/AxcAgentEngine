@@ -25,7 +25,7 @@ def _write_tool(outcome: str, calls: list[str]) -> ToolDefinition:
 			await asyncio.Event().wait()
 		return ToolOutput.error("Agent 不存在") if outcome == "error" else ToolOutput.text("written")
 
-	return ToolDefinition(name="write_probe", execute=write, is_read_only=False, timeout=0.02)
+	return ToolDefinition(name="write_probe", execute=write, is_read_only=False, timeout=0.02, display_name="测试工具")
 
 
 @pytest.mark.parametrize("outcome", ["success", "error", "exception", "timeout"])
@@ -38,7 +38,11 @@ async def test_write_outcome_controls_resume_and_fork(tmp_path, monkeypatch, out
 	store = InMemoryCheckpointStore()
 	async with host(tmp_path, provider, None, store, WriteProbe) as (_, agent):
 		events = await collect(agent.stream("write", session_id="s", metadata={"run_id": "r"}))
-		assert events[-1].type == EventType.DONE
+		if outcome == "exception":
+			assert any(event.type == EventType.ERROR and "write outcome unknown" in event.content for event in events)
+			assert not any(event.type == EventType.DONE for event in events)
+		else:
+			assert events[-1].type == EventType.DONE
 		assert calls == ["write-1"]
 		cut = await store.latest("r")
 		assert cut is not None

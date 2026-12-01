@@ -10,6 +10,7 @@ from axc_agent_engine.plugins.builtin.compress.plugin import CompressPlugin
 from axc_agent_engine.runtime.resources import ResourceRegistry
 from axc_agent_engine.storage.artifact_store import InMemoryArtifactStore
 from axc_agent_engine.tools.tool_output import ToolOutput
+from tests.models import TextProvider
 
 
 class TestCompressPluginPostToolCall:
@@ -94,14 +95,14 @@ class TestCompressPluginPostToolCall:
 		).with_metadata({"durable_summary": "durable analysis report"})
 
 		await p.post_tool_call(ctx, "external_query", {}, output, 100)
-		result = p.transform_messages([{"role": "user", "content": "next"}], ctx, "next")
+		result = await p.transform_messages([{"role": "user", "content": "next"}], ctx, "next")
 
 		assert any("durable analysis report" in item for item in p._run(ctx)._conversation_buffer)
 		assert any("durable analysis report" in msg.get("content", "") for msg in result)
 
 
 class TestCompressPluginTransformMessages:
-	def test_snip_compact_keeps_full_tool_messages(self):
+	async def test_snip_compact_keeps_full_tool_messages(self):
 		"""L1 snip setting is retained for config compatibility but no longer truncates."""
 		p = CompressPlugin()
 		p.initialize({"tool_result": {"artifact_threshold_tokens": 100}}, PluginContext())
@@ -111,11 +112,11 @@ class TestCompressPluginTransformMessages:
 			{"role": "user", "content": "hi"},
 			{"role": "tool", "tool_call_id": "1", "content": "x" * 2000},
 		]
-		result = p.transform_messages(messages, ctx)
+		result = await p.transform_messages(messages, ctx)
 		tool_msg = next(m for m in result if m["role"] == "tool")
 		assert tool_msg["content"] == "x" * 2000
 
-	def test_micro_compact_still_works(self):
+	async def test_micro_compact_still_works(self):
 		"""L2 keeps recent rounds and drops old tool messages from the active window."""
 		p = CompressPlugin()
 		p.initialize({"recent_window": {"rounds": 2}}, PluginContext())
@@ -132,11 +133,11 @@ class TestCompressPluginTransformMessages:
 				}
 			)
 			messages.append({"role": "tool", "tool_call_id": f"tc{i}", "content": "x" * 500})
-		result = p.transform_messages(messages, ctx)
+		result = await p.transform_messages(messages, ctx)
 		users = [m["content"] for m in result if m["role"] == "user"]
 		assert users == ["q3", "q4"]
 
-	def test_pinned_tool_result_survives_small_context_budget(self):
+	async def test_pinned_tool_result_survives_small_context_budget(self):
 		p = CompressPlugin()
 		p.initialize(
 			{
@@ -153,30 +154,30 @@ class TestCompressPluginTransformMessages:
 				{
 					"role": "assistant",
 					"content": "",
-					"tool_calls": [{"id": f"tc{i}", "function": {"name": "agent_call", "arguments": "{}"}}],
+					"tool_calls": [{"id": f"tc{i}", "function": {"name": "wait_task", "arguments": "{}"}}],
 				}
 			)
 			metadata = {"durable": True, "durable_summary": "关键阶段报告"} if i == 0 else {}
 			messages.append({"role": "tool", "tool_call_id": f"tc{i}", "content": f"result{i}", "metadata": metadata})
 
-		result = p.transform_messages(messages, ctx)
+		result = await p.transform_messages(messages, ctx)
 
 		assert any(msg.get("role") == "tool" and "result0" in msg.get("content", "") for msg in result)
 
-	def test_transform_messages_propagates_invalid_context_window(self):
+	async def test_transform_messages_propagates_invalid_context_window(self):
 		p = CompressPlugin()
 		p.initialize({"context_window": {"max_input_tokens": "bad"}}, PluginContext())
 		ctx = ExecutionContext()
 		with pytest.raises(TypeError):
-			p.transform_messages([{"role": "user", "content": "next"}], ctx, "next")
+			(await p.transform_messages([{"role": "user", "content": "next"}], ctx, "next"))
 
-	def test_empty_messages(self):
+	async def test_empty_messages(self):
 		p = CompressPlugin()
 		p.initialize({}, PluginContext())
 		ctx = ExecutionContext()
-		assert p.transform_messages([], ctx) == []
+		assert (await p.transform_messages([], ctx)) == []
 
-	def test_no_tool_messages(self):
+	async def test_no_tool_messages(self):
 		p = CompressPlugin()
 		p.initialize({}, PluginContext())
 		ctx = ExecutionContext()
@@ -185,7 +186,7 @@ class TestCompressPluginTransformMessages:
 			{"role": "user", "content": "hi"},
 			{"role": "assistant", "content": "hello"},
 		]
-		result = p.transform_messages(messages, ctx)
+		result = await p.transform_messages(messages, ctx)
 		assert result == messages
 
 
@@ -194,7 +195,7 @@ class TestCompressPluginSummary:
 	async def test_summary_generation(self):
 		mock_llm = AsyncMock()
 		mock_llm.ask = AsyncMock(return_value="This is a summary")
-		plugin_ctx = PluginContext(utility_model=mock_llm)
+		plugin_ctx = PluginContext(utility_model=TextProvider(mock_llm.ask))
 		p = CompressPlugin()
 		p.initialize({"summary": {"after_rounds": 2}}, plugin_ctx)
 		ctx = ExecutionContext()
@@ -216,7 +217,7 @@ class TestCompressPluginSummary:
 			{"role": "user", "content": "new"},
 			{"role": "assistant", "content": "new reply"},
 		]
-		result = p.transform_messages(messages, ctx)
+		result = await p.transform_messages(messages, ctx)
 		# 应该注入摘要
 		summary_msgs = [m for m in result if "摘要" in m.get("content", "")]
 		assert len(summary_msgs) == 1
@@ -226,27 +227,31 @@ class TestCompressPluginSummary:
 		p = CompressPlugin()
 		p.initialize({"summary": {"after_rounds": 1}}, PluginContext())
 		ctx = ExecutionContext()
-		await p.on_round_end(ctx, "msg", "reply", [])
+		with pytest.raises(ValueError, match="requires a utility model"):
+			await p.on_round_end(ctx, "msg", "reply", [])
 		assert p._run(ctx)._summary == ""
 
 	@pytest.mark.asyncio
-	async def test_circuit_breaker(self):
+	async def test_summary_failure_is_visible(self):
 		mock_llm = AsyncMock()
 		mock_llm.ask = AsyncMock(side_effect=RuntimeError("LLM down"))
-		plugin_ctx = PluginContext(utility_model=mock_llm)
+		plugin_ctx = PluginContext(utility_model=TextProvider(mock_llm.ask))
 		p = CompressPlugin()
-		p.initialize({"summary": {"after_rounds": 1, "max_failures": 2}}, plugin_ctx)
+		p.initialize({"summary": {"after_rounds": 1}}, plugin_ctx)
 		ctx = ExecutionContext()
-		await p.on_round_end(ctx, "msg1", "reply1", [])
-		assert p.capture_session(ctx)["summarizer"]["failures"] == 1
-		await p.on_round_end(ctx, "msg2", "reply2", [])
-		assert p.capture_session(ctx)["summarizer"]["broken"] is True
+		with pytest.raises(RuntimeError, match="LLM down"):
+			await p.on_round_end(ctx, "msg1", "reply1", [])
+		assert ctx.runtime.pending_events[-1].type.value == "context_compaction_failed"
+		assert p._run(ctx)._conversation_buffer == ["User: msg1", "Assistant: reply1"]
 
 
 class TestCompressPluginRecall:
 	@pytest.mark.asyncio
 	async def test_writes_round_to_recall_resource(self):
 		class RecallResource:
+			def search(self, query, top_k):
+				return []
+
 			def __init__(self):
 				self.writes = []
 
@@ -260,8 +265,11 @@ class TestCompressPluginRecall:
 		await p.on_round_end(ExecutionContext(), "hello", "world", [])
 		assert resource.writes[0][0] == ["hello", "world"]
 
-	def test_reads_sync_recall_resource(self):
+	async def test_reads_sync_recall_resource(self):
 		class RecallResource:
+			def add_texts(self, texts, metadata):
+				pass
+
 			def search(self, query, top_k=12):
 				return [
 					{"text": f"found {query}", "score": 1.0, "metadata": {"scope": {"agent": "", "session": "test"}}},
@@ -274,12 +282,15 @@ class TestCompressPluginRecall:
 		p.initialize({"recall": {"resource": "context_recall"}}, ctx)
 		context = ExecutionContext()
 		context.state.metadata["session_id"] = "test"
-		result = p.transform_messages([{"role": "user", "content": "python"}], context, "python")
+		result = await p.transform_messages([{"role": "user", "content": "python"}], context, "python")
 		assert any("found python" in m.get("content", "") for m in result)
 		assert "other-person" not in str(result) and "legacy-unscoped" not in str(result)
 
-	def test_reads_async_recall_resource(self):
+	async def test_reads_async_recall_resource(self):
 		class RecallResource:
+			def add_texts(self, texts, metadata):
+				pass
+
 			async def search(self, query, top_k=12):
 				return [
 					{
@@ -294,7 +305,7 @@ class TestCompressPluginRecall:
 		p.initialize({"recall": {"resource": "context_recall"}}, ctx)
 		context = ExecutionContext()
 		context.state.metadata["session_id"] = "test"
-		result = p.transform_messages([{"role": "user", "content": "python"}], context, "python")
+		result = await p.transform_messages([{"role": "user", "content": "python"}], context, "python")
 		assert any("async found python" in m.get("content", "") for m in result)
 
 

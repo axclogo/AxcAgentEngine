@@ -16,7 +16,7 @@ class LocalSandboxProvider:
 
 	def __init__(self, workspace: str, *, policy: CommandPolicy | None = None) -> None:
 		self.workspace = os.path.realpath(workspace)
-		self.policy = policy or DefaultCommandPolicy()
+		self.policy = DefaultCommandPolicy() if policy is None else policy
 
 	def command_executor(self) -> CommandExecutor:
 		return WorkspaceCommandExecutor(

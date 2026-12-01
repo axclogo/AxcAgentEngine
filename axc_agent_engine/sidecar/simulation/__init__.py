@@ -37,7 +37,12 @@ from axc_agent_engine.sidecar.simulation.report import (
 	SimulationReportGenerator,
 	apply_generated_report,
 )
-from axc_agent_engine.sidecar.simulation.runner import SimulationRunner
+from axc_agent_engine.sidecar.simulation.runner import (
+	SimulationRunContext,
+	SimulationRunner,
+	SimulationScheduling,
+	SimulationWorld,
+)
 
 __all__ = [
 	"SIMULATION_MODE_ADAPTERS",
@@ -64,8 +69,11 @@ __all__ = [
 	"SimulationModeAdapter",
 	"SimulationReport",
 	"SimulationReportGenerator",
+	"SimulationRunContext",
 	"SimulationRunner",
+	"SimulationScheduling",
 	"SimulationStep",
+	"SimulationWorld",
 	"StateDelta",
 	"WorldState",
 	"apply_generated_report",

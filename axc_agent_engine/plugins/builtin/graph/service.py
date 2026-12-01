@@ -6,8 +6,12 @@ from typing import Any
 from axc_agent_engine.plugins.builtin.common import bounded_int, string_array
 from axc_agent_engine.plugins.builtin.graph.config import GraphConfig
 from axc_agent_engine.plugins.builtin.graph.policy import GraphPolicy
-from axc_agent_engine.plugins.builtin.graph.source_loader import GraphSourceLoader
+from axc_agent_engine.plugins.builtin.graph.source_loader import GraphSourceAccess, GraphSourceLoader
 from axc_agent_engine.plugins.builtin.graph.utils import clean_text, filter_metadata, metadata
+
+
+class GraphWriteRejected(ValueError):
+	"""A graph write rejected before mutation. 写入前拒绝图变更。"""
 
 
 class GraphService:
@@ -65,6 +69,10 @@ class GraphService:
 			if alias.strip()
 		]
 		meta = metadata(args.get("metadata", {}), self.config.namespace)
+		if error := self.validate_entity_type(entity_type):
+			raise GraphWriteRejected(error)
+		if not name:
+			raise GraphWriteRejected("name 不能为空")
 		entity = self.store.upsert_entity(name, entity_type, aliases, description=description, **meta)
 		return {"entity": entity, "name": name, "type": entity_type}
 
@@ -74,6 +82,10 @@ class GraphService:
 		relation_type = clean_text(args.get("relation_type", "RELATED_TO"), self.config.max_name_length) or "RELATED_TO"
 		description = clean_text(args.get("description", ""), self.config.max_description_length)
 		meta = metadata(args.get("metadata", {}), self.config.namespace)
+		if error := self.validate_relation_type(relation_type):
+			raise GraphWriteRejected(error)
+		if not source or not target:
+			raise GraphWriteRejected("source 和 target 不能为空")
 		relation = self.store.upsert_relation(source, target, relation_type, description, **meta)
 		return {"relation": relation, "source": source, "target": target, "relation_type": relation_type}
 
@@ -212,11 +224,11 @@ class GraphService:
 
 	def _build_source_loader(self) -> GraphSourceLoader:
 		return GraphSourceLoader(
-			self.config,
-			self.store,
-			self.policy,
-			self.load_errors,
-			self.read_source,
-			self.entity_count,
-			self.relation_count,
+			config=self.config,
+			store=self.store,
+			policy=self.policy,
+			load_errors=self.load_errors,
+			sources=GraphSourceAccess(
+				read_source=self.read_source, entity_count=self.entity_count, relation_count=self.relation_count
+			),
 		)

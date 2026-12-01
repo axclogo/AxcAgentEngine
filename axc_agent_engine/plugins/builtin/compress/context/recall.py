@@ -2,17 +2,15 @@
 
 from __future__ import annotations
 
-import asyncio
 import inspect
-from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 from axc_agent_engine.plugins.builtin.compress.context.models import RecallItem
 from axc_agent_engine.plugins.builtin.compress.context.scoring import importance_score, keyword_score, recency_score
 
 
-def fallback_recall(messages: list[dict[str, Any]], query: str, top_k: int, token_limit: int) -> list[RecallItem]:
-	"""Keyword + recency fallback recall. 按关键词和新近程度召回。"""
+def local_recall(messages: list[dict[str, Any]], query: str, top_k: int, token_limit: int) -> list[RecallItem]:
+	"""Keyword and recency recall over local history. 按关键词和新近程度召回本地历史。"""
 	items: list[RecallItem] = []
 	total = len(messages)
 	used_tokens = 0
@@ -31,18 +29,18 @@ def fallback_recall(messages: list[dict[str, Any]], query: str, top_k: int, toke
 	return sorted(items, key=lambda item: item.score, reverse=True)[:top_k]
 
 
-def read_recall_resource(resource: Any, query: str, top_k: int) -> list[RecallItem]:
+async def read_recall_resource(resource: Any, query: str, top_k: int) -> list[RecallItem]:
 	"""Read from sync or async recall resources. 读取同步或异步的召回资源。"""
-	if resource is None or not hasattr(resource, "search"):
-		return []
 	result = resource.search(query, top_k=top_k)
 	if inspect.isawaitable(result):
-		result = _await_sync(result)
-	return [_to_item(item) for item in result or []]
+		result = await result
+	if not isinstance(result, list):
+		raise TypeError("Recall search must return a list")
+	return [_to_item(item) for item in result]
 
 
 async def write_recall_resource(resource: Any, texts: list[str], metadata: list[dict[str, Any]]) -> None:
-	if resource is None or not hasattr(resource, "add_texts") or not texts:
+	if not texts:
 		return
 	result = resource.add_texts(texts, metadata)
 	if inspect.isawaitable(result):
@@ -59,22 +57,8 @@ def _combined_score(query: str, text: str, message: dict[str, Any], index: int, 
 
 
 def _to_item(raw: Any) -> RecallItem:
-	if isinstance(raw, RecallItem):
-		return raw
-	if isinstance(raw, dict):
-		return RecallItem(
-			text=str(raw.get("text") or raw.get("content") or ""),
-			score=float(raw.get("score", 0.0)),
-			metadata=dict(raw.get("metadata", {})),
-		)
-	return RecallItem(text=str(raw), score=0.0)
-
-
-def _await_sync(awaitable: Any) -> Any:
-	"""Run an awaitable from sync plugin hooks, including inside active event loops. 在同步钩子中运行异步操作，兼容已有事件循环。"""
-	try:
-		asyncio.get_running_loop()
-	except RuntimeError:
-		return asyncio.run(awaitable)
-	with ThreadPoolExecutor(max_workers=1) as pool:
-		return pool.submit(asyncio.run, awaitable).result()
+	if not isinstance(raw, dict) or not isinstance(raw.get("text"), str):
+		raise TypeError("Recall item must be a mapping with string text")
+	if type(raw.get("score")) not in {int, float} or not isinstance(raw.get("metadata", {}), dict):
+		raise TypeError("Recall item requires numeric score and mapping metadata")
+	return RecallItem(text=raw["text"], score=raw["score"], metadata=dict(raw.get("metadata", {})))

@@ -1,0 +1,485 @@
+# 契约任务运行时
+
+本模块用于跨 Agent 工程协作。`done` 是一次 Agent 运行结束；只有宿主验证器通过后，任务才进入
+`accepted`。自然语言保留在原始需求和目标中，身份、引用、约束、状态和结果通过严格的版本化 JSON 传递。
+
+实现入口是 `axc_agent_engine.tasks`。这是破坏性替换，没有旧 dispatcher 或字符串委派的兼容层。
+`MessageBus` 仍可用于其他插件的通知，任务可靠性不再依赖瞬时订阅。
+
+## 宿主配置
+
+```python
+from pathlib import Path
+from axc_agent_engine import Engine, TaskResources
+from axc_agent_engine.storage.sqlite_tasks import SQLiteTaskStore
+from axc_agent_engine.storage.task_artifacts import FileTaskArtifactStore
+from axc_agent_engine.tasks import VerifierRegistry
+
+state_root = Path("./state")
+state_root.mkdir(exist_ok=True)
+artifact_root = state_root / "artifacts"
+artifact_root.mkdir(exist_ok=True)
+store = SQLiteTaskStore(state_root / "tasks.sqlite")
+await store.initialize()
+artifacts = FileTaskArtifactStore(artifact_root)
+verifiers = VerifierRegistry()
+verifiers.register(
+    "project_tests_v1", project_tests_v1,
+    description="Run the project's independent delivery checks; no additional rule parameters.",
+    rule_schema={"type": "object", "additionalProperties": False},
+)
+engine = Engine(task_resources=TaskResources(
+    scope_id="project-a", store=store, artifacts=artifacts, verifiers=verifiers,
+    max_concurrent=4,
+))
+```
+
+上例中的 `project_tests_v1` 由宿主实现，不能用恒为 true 的函数占位。完整可运行宿主示例见
+[examples/10_task_runtime/run.py](../examples/10_task_runtime/run.py)。先注册验收器，再初始化使用协作工具的 Agent，
+使工具 Schema 反映宿主实际提供的声明。
+
+所有资源都由宿主显式提供。普通单 Agent 对话不要求 TaskResources；加载 collaboration 或 swarm
+必须提供这些资源。资源对象不能放进 YAML。SQLite 使用 WAL 和原子事务；内存实现用于测试或明确选择的
+临时场景。文件产物存储使用内容及来源哈希，不会为了容量回收仍有引用的产物。
+
+`scope_id` 必须由宿主认证结果确定。不要直接信任请求体提供的租户名称。一个 Runtime 绑定一个 scope。
+宿主服务 API 是可信接口，不应原样暴露给模型或未认证网络调用者。
+
+## 需求与任务
+
+```python
+from axc_agent_engine.tasks import (
+    AcceptanceCheck, RequirementRef, RequirementRevision, TaskContract,
+)
+
+await engine.requirements.create(RequirementRevision(
+    scope_id="project-a", requirement_id="R1", revision=1,
+    source_text="计数必须为正整数，缺失或额外字段应被拒绝。",
+))
+contract = TaskContract(
+    scope_id="project-a", task_id="counter", agent_name="worker",
+    objective="实现并验证计数结果",
+    requirements=(RequirementRef(requirement_id="R1", revision=1),),
+    output_schema={
+        "type": "object", "properties": {"count": {"type": "integer", "minimum": 1}},
+        "required": ["count"], "additionalProperties": False,
+    },
+    checks=(AcceptanceCheck(
+        check_id="counter-tests", verifier_id="project_tests_v1", requirement_ids=("R1",),
+    ),),
+)
+await engine.tasks.submit(contract, idempotency_key="request-123")
+result = await engine.tasks.execute("counter")
+```
+
+先加载名为 `worker` 的 Agent 并注入其模型；提交时会检查 Agent、验收器和输入产物是否存在。
+相同 scope 内相同幂等键和相同契约返回已有任务；改变内容会报冲突。任务 ID、尝试 ID、run ID、
+会话 ID 分别管理。每次尝试使用独立 Agent 会话，重试不会自动混入别的任务历史。
+
+契约提交后不可修改。需求变更用 `requirements.revise(new_revision, expected_revision)`。
+旧结果仍保留为历史事实，但不能作为新版本任务的当前验收依据。运行中的旧任务会请求取消，
+其后代和传递依赖的消费者同步失效；直接与间接依赖的旧版本结果都不能用于新任务。
+模型调用、写入登记、领取和提交同时检查祖先的状态、尝试身份与租约。
+已发布的需求原文、约束和必要输入不能被压缩插件删除或改写；
+发生这种情况时，在调用模型之前显式失败。
+
+Schema 使用 Draft 2020-12，校验嵌套字段、额外字段和格式。仅允许本地引用；禁止外部引用和资源重定位。
+必要上下文预算目前按 UTF-8 字节声明为 `ExecutionPolicy.required_input_bytes`；超限报错，不能静默截断。
+读取产物前先按其声明的大小计算 Base64 最小开销，必然超预算的内容不加载到内存；组装后仍校验完整输入大小。
+这不是模型 tokenizer 的 token 窗口检测，宿主仍需设置合适的模型窗口和输出预算。
+
+## 模型实际输入、依赖证据与无损压缩
+
+任务输入包含 `contract`、`requirements`、`inputs`、`dependencies` 与 `protocol`。
+`requirements` 保留原始 `source_text` 和版本，`contract.objective` 只是从属目标。
+协议说明使用英文；用户、宿主和上游提供的业务内容不翻译。
+
+每个已验收依赖以 `DependencyContext` 进入模型输入：
+
+- 权威 `status`、`state_version` 与候选 `candidate.output` 分开，不能用候选里的 `done` 代替状态。
+- `scope_id`、`task_id`、`attempt_id`、`contract_hash`、`result_hash` 标识确切来源。
+- `requirements`、`requirement_sources`、`constraints`、`objective` 和 `checks` 保留核对依据。
+- `candidate`、独立 `verifications`、完整产物引用及 `branch_replacements` 保留交付与处置证据。
+
+依赖必须是 accepted 且需求版本仍有效，否则不能作为当前交付依据。
+`inspect_task` / `wait_task` 的观测还会展示失败状态、原因、结算及核对状态；该投影不暴露 worker、
+租约、工作区根路径或执行凭证。权威存储中仍保存完整记录，模型拿到的是专用白名单投影。
+
+上下文以 `$context_ref` 引用完全相同的值，以 `$context_text` 编码原文中的精确重复，
+保留字面值时使用 `$context_literal`。这些是可逆的上下文编码，不能用于候选引用缩写；
+提交参数仍须填写完整值。普通历史可以滚动摘要，必要原文、契约、依赖证据和工具协议记录不能有损摘要。
+发布产物和查询/等待任务使用 `ToolOutput.context_records` 保存必要工具回执，独立于普通 durable 工具清单、
+字符裁剪及条数淘汰；同一资源键的新观测替换旧观测，当前记录仍携带其尝试和失败历史。
+
+`ContextManifest` 记录 task/attempt、契约哈希、需求原文版本、输入产物引用、依赖上下文哈希、
+`prompt_hash`、UTF-8 `prompt_bytes` 与 `builder_version`。`prompt_hash` 用于输入审计，不参与契约 digest。
+所有插件处理之后、供应方调用之前检查必要任务输入和工具证据是否还在实际请求中。
+`required_input_bytes`（默认 64000）约束必要协议字节；模型输入预算另按配置估算消息及工具 Schema，
+保留输出空间。任何一项超限都明确失败，不增大预算或静默删减证据。估算不等于供应方 tokenizer 的精确计数。
+
+## 标准产物引用
+
+此处 `ArtifactRef` 从 `axc_agent_engine.tasks` 导入；不要与通用工具附件的同名引用类型混用。
+模型可见的任务 `ArtifactRef` 统一有八个必填字段：
+`protocol_version`（整数 1）、`scope_id`、`artifact_id`、`content_hash`、`size`（字节）、
+`media_type`、`producer_task_id`、`producer_attempt_id`。
+发布工具返回、候选 Schema 和依赖中的引用使用同一格式；同内容不同生产者的引用不可混用。
+
+委派的 `output_schema` 可直接引用标准定义，不必手写字段：
+
+```json
+{
+  "type": "object",
+  "properties": {"artifact": {"$ref": "#/$defs/ArtifactRef"}},
+  "required": ["artifact"],
+  "additionalProperties": false
+}
+```
+
+根 Schema、嵌套属性或数组 items 都可使用此引用。提交契约前内核将标准定义写入 `$defs` 并固定 digest，
+拒绝覆盖保留定义和外部引用。执行方逐字段复制发布工具返回的引用。
+上例的业务 `output.artifact` **不代替**候选顶层 `artifacts`：要交付的产物还须列入 `CandidateOutput.artifacts`，
+父任务转交时也保留完整引用，验收器才能按交付清单核对。缩写 ID、伪造哈希或无权访问的来源明确拒绝。
+
+## 执行、等待和恢复
+
+- `execute(task_id)` 执行一次可领取的尝试，并返回实际任务记录。已完成任务不会重复运行。
+- `wait(task_id, timeout_seconds=60)` 等待结果；等待到期返回当时的真实状态，执行继续。
+  等待启动的子任务若已把协议/候选失败持久化，返回该失败记录（含 reason、settlement、核对状态），
+  不把失败当成功或自动重试；与查询此前已失败的任务一致。宿主直接 execute 仍抛出原异常，
+  未持久化的错误及意外运行/存储错误继续抛出。
+- `submit_many(tuple[TaskSubmission, ...])` 原子提交依赖图，支持批内前向引用；环和任一无效成员使整批回滚。
+- `execute_many(tuple[task_id, ...])` 保留每项的结果；一项失败或等待者取消不能重写其他项的已完成事实。
+- `serve(poll_interval=0.1)` 是宿主主动运行的后台 worker。它扫描持久就绪记录、恢复过期租约并领取工作。
+- `events(task_id, after_sequence=0)` 读取持久事件；按单任务 sequence 续读，无须从临时聊天中恢复状态。
+
+```python
+import asyncio
+
+worker = asyncio.create_task(engine.tasks.serve())
+# 服务退出时：
+await engine.close()
+await worker
+```
+
+任务记录本身是持久待执行队列，事件与状态在同一事务提交。本实现没有额外的网络通知发送器或 outbox；
+不向瞬时 pub/sub 发布权威任务命令。需要外部消息系统时，由宿主读取事件游标并负责投递和确认。
+
+领取、续租和提交检查所有者、状态版本和 fencing token。多个 worker 竞争同一任务时只有一个执行者。
+父任务等待后代时释放引擎、Agent 和任务并发配额，会话互斥仍保留。
+等待被取消或异常结束时不重新争抢执行配额，避免停止过程被无关任务阻塞。
+`max_depth`、`max_children`、`max_total_tasks`、`max_attempts` 和 `max_result_submissions` 约束委派与结果修正；子任务不能扩张继承的预算。
+执行截止时间为 `execution_timeout_seconds`，与等待超时、工具超时分开。
+
+## 取消与副作用
+
+```python
+record = await engine.tasks.get("counter")
+await engine.tasks.cancel("counter", record.state_version, "用户停止")
+```
+
+取消先持久化请求，再停止本地执行及后代。新的模型调用和工具写入会检查当前租约和祖先状态。
+取消本地协程不代表外部写入已经回滚：无法确认的执行进入 `blocked`，attempt 的 settlement 为
+`outcome_unknown`。工作区不会因此自动删除。
+
+工具执行前持久记录写入意图；失败、超时或中断后未结算的写入阻止候选提交。即使写入已知完成，
+若可能影响工作树外部且业务验收拒绝，仍会阻止自动重试，避免重复收费或重复发布。
+只有本次尝试工作树内的已知效果、且导出补丁已绑定到候选时，验收拒绝按普通失败处理：
+剩余 `max_attempts` 预算允许时进入 `ready`，否则 `failed`。这不改变未知写入和未结算后代的保护。
+宿主仍可核对外部系统后调用：
+
+```python
+record = await engine.tasks.get("counter")
+await engine.tasks.resolve("counter", record.state_version, "safe_to_retry")
+# 或 "stop_with_known_effects"，明确停止而不重试。
+```
+
+这个接口保持为宿主对核对结论的声明，不是引擎自动查询外部系统。模型使用下述独立的 `reconcile_task`，不调用 `resolve`。
+如果取消请求已存在，核对后进入 cancelled；不会因为 safe_to_retry 就忽略用户取消。
+`AttemptRecord.reconciliation_required` 独立记录是否仍需核对；即使 settlement 已是 known，
+验收拒绝且可能涉及外部效果的写入，也不能被后续取消或需求更新直接改写成已结算终态。
+父任务失败、租约恢复或验收拒绝会取消尚未结束的后代；存在未结束或待核对的后代时，必须先处理后代再核对父任务。
+
+重启后调用 `recover()` 或启动 `serve()`，过期的在执行任务进入核对流程。现阶段不自动恢复旧 Agent
+checkpoint：核对允许重试时创建新 attempt/run，旧运行身份、效果意图和事件保留。已有单 Agent checkpoint
+功能继续可用。任务 checkpoint 保存独立于普通 metadata 的 `task_attempt` 标记，普通恢复和分叉入口会直接拒绝，
+不能用它绕过 TaskRuntime 复活任务执行者。关闭运行时会等待尚在提交的领取事务并结算未开始执行的尝试。
+
+## 模型核对未知写入
+
+`inspect_task` / `wait_task` 返回 `blocked` 且 `reconciliation_required=true` 的任务时，模型投影增加
+`unknown_writes`。每项直接来自持久 `TaskEffect`，包含 `effect_id`、`tool_name`、完整原始 `arguments`、
+`started_at`、`partial_result`（无已知部分结果时为 null）。执行前记录参数，执行后记录实际工具输出；
+工具异常、断连和超时不能推断为没有写入。
+
+collaboration 的 `reconcile_task` 使用严格参数：
+
+```json
+{
+  "protocol_version": 1,
+  "task_id": "child",
+  "expected_version": 12,
+  "resolution": "safe_to_retry",
+  "evidence": [{"protocol_version": 1, "tool_call_id": "read-ledger-1", "finding": "The external ledger contains no matching write."}],
+  "effects": [{"protocol_version": 1, "effect_id": "effect-1", "observed": "not_applied"}]
+}
+```
+
+- 普通执行只能核对当前子树的后代；不能核对自己、祖先、兄弟、其他 scope 或已失效祖先尝试的任务。
+- `expected_version` 必须等于当前权威版本；先结算所有后代，否则错误列出未结算 ID。
+- `evidence` 至少一项。引擎核对实际工具调用日志：调用属于核对者当前尝试，声明为 `is_read_only=true`，
+  在目标本次进入 blocked 后发起并成功完成。失败、未完成、旧尝试和不存在的调用均不能充当依据。
+  `finding` 非空，但它仍是模型的判断，内核不声称能证明任意自然语言判断与外部事实一致。
+- `effects` 精确覆盖全部未知 `effect_id`，不能重复、遗漏或增加。`observed` 只能是
+  `applied`、`not_applied`、`partial`。只有全部 `not_applied` 才允许 `safe_to_retry`；
+  同次尝试若另有已知写入、已请求取消、已耗尽 `max_attempts` 或需求版本失效，也不能安全重试。
+- 无效提案在写入前返回可修正工具错误；审批后在同一存储事务重新校验版本、依据、权限和状态。
+  不创建普通外部写意图，也不自动补全证据、猜测效果或重放操作。
+
+核对成功把不可变 `ReconciliationRecord` 写入目标最后一次 `AttemptRecord.reconciliation`，包含提案、
+真实只读调用快照 `observations`、`reconciled_by_task_id`、`reconciled_by_attempt_id`、`created_at`，以及
+`approval: {status: "approved" | "not_required", request_id: string | null}`。原始效果日志保留。
+`safe_to_retry` 转 `ready`；`stop_with_known_effects` 转 `failed`，原因是 `model_reconciled:<resolution>`。
+已请求取消时停止核对保留取消优先级，转 `cancelled`，不会复活任务。核对不是验收：失败子任务仍须按
+`replace_failed_task` 规则被覆盖，新交付仍须宿主独立验收。进入 `ready` 只是允许宿主调度下一次尝试。
+
+只读调用由 `TaskTransaction.read_observations(task_id, attempt_id)` /
+`save_read_observation(task_id, attempt_id, observation)` 持久化在独立证据日志中，完成后不可变。
+读取证据不会增加任务 `state_version`，避免读取本身使乐观锁版本失效。Memory/SQLite 参考存储均实现此接口；
+自定义宿主存储须实现相同原子性和不可变规则。当前 `TaskEffect.arguments` 必填，不兼容缺失原始参数的旧写意图。
+
+### 宿主审批接入
+
+`reconcile_task` 声明 capability `task_reconcile`、风险 `moderate`。宿主须在 Agent 能力策略中授权；
+是否审批由 `human_in_the_loop` 的 `risk_threshold` / `auto_approve` 决定，未加载该插件则记录为无需审批。
+审批请求 `type=approval_request` 的 `reconciliation` 包含目标 ID/目标、`unknown_writes`、提案的
+`resolution/evidence/effects`，以及证据调用的真实工具名、参数和结果摘要 `observations`。
+拒绝返回“用户拒绝了核对结论：<原因>”，模型可补充依据再提交；任务和效果不因此被结算。
+缺少人工交互通道会明确拒绝，不默认为已审批。
+
+宿主通过 `TaskResources.run_options` 为每个任务运行提供 Agent 运行资源：
+
+```python
+from axc_agent_engine import InteractionChannel
+from axc_agent_engine.tasks import TaskRunIdentity
+
+channels: dict[str, tuple[TaskRunIdentity, InteractionChannel]] = {}
+
+def task_run_options(identity: TaskRunIdentity) -> dict:
+    channel = InteractionChannel()
+    channels[identity.run_id] = (identity, channel)
+    return {"interaction_channel": channel}
+
+# TaskResources(..., run_options=task_run_options)
+```
+
+回调必须返回运行选项 dict，其中人工交互资源只有 `interaction_channel`。
+`TaskRunIdentity` 包含 `scope_id/task_id/root_task_id/attempt_id/run_id/kind`：根任务的 `root_task_id`
+等于自身 ID，任意层级子任务指向同一个根 ID，根核对运行仍指向被核对根任务，不要求宿主遍历父链。
+`kind` 为 `execution` 或 `reconciliation`。根核对使用独立 ID 作为 session/attempt/run 身份，
+不得复用普通执行通道，也不得覆盖内核 `run_id`。
+
+宿主为每个通道启动并管理一个出站消费者，用 `async for` 处理 `approval_request`、`question`、
+`request_closed` 和最终 `run_closed`。应答入口独立调用 `channel.reply(request_id, payload)`；
+每个请求最多接受一次回复，不存在或已结束时报 `InteractionRequestClosedError`。
+引擎在 Agent 运行结束时关闭通道，包括失败、取消和根核对无结论；宿主不再扫描任务记录判断提示是否过期。
+通道结束表示该模型运行结束，**不代表任务已通过独立验收**；正常候选的宿主验收发生在其后。
+完整消息字段与取消、超时语义见[人工交互协议](PLUGIN_DECLARATIONS.md#人工交互通道)。
+
+### 根任务的单次核对运行
+
+Engine 的 Agent 执行适配器在根任务因自身未知写入 blocked 后自动启动一次独立核对运行，
+也会在 `recover()` 中处理重启前尚未启动的核对。使用根任务的同一 Agent，但只暴露只读工具和作用于自身的
+`reconcile_task`，不提供结果提交、委派或写工具；即使选择 POR 也直接进入只读 ReAct。
+核对沿用原工作区用于读取，不创建新工作区或提交补丁。必需上下文和只读证据回执受完整性与预算检查保护，
+不依赖模型摘要保留。核对仍受能力门禁、模型轮次、执行超时和同样的审批规则控制。
+
+`TaskRecord.reconciliation_runs` 持久记录独立 `run_id`、目标 `attempt_id`、`blocked_version`、
+所有者、开始/到期时间、状态（`running/completed/no_conclusion`）及错误。
+启动/结论/无结论事件携带 `TaskEvent.reconciliation_run_id`；普通任务事件不会冒用该 ID。
+同一次 blocked 转换最多领取一次，重启、重复 execute 或并发 worker 不能再领取。
+没有结论或运行过期则保持 blocked，原因“核对运行未给出结论”；实际执行错误继续抛出并保存在记录中。
+取消请求不会自动启动新的模型运行；子树仍有未结算后代时根任务也不能跳过它们直接核对自己。
+
+直接构造 `TaskRuntime` 的自定义宿主执行器可显式提供第三个参数 `reconciliation_executor`；
+没有模型执行适配器时不会伪造核对能力，宿主 `resolve` 保持可用。普通 Agent checkpoint 恢复接口仍不能绕过任务核对。
+
+## Agent 工具
+
+collaboration 提供：
+
+| 工具 | 行为 |
+| --- | --- |
+| `agent_list` | 按宿主配置的 allow/deny 规则列出可用 Agent |
+| `delegate_task` | 提交子任务提案；原始需求版本、scope 和父任务由内核确定 |
+| `inspect_task` | 查询当前任务及其后代的模型可见状态、结果和验收投影；拒绝祖先、兄弟及跨 scope 访问 |
+| `wait_task` | 执行或等待后代，等待到期仍返回实际状态 |
+| `cancel_task` | 按 expected_version 提交取消请求 |
+| `publish_task_artifact` | 把 UTF-8 内容写为当前尝试产生的不可变产物 |
+| `reconcile_task` | 用当前尝试的成功只读调用证据核对后代的未知写入；受 `task_reconcile` 能力及宿主审批策略控制 |
+
+swarm 提供 `delegate_tasks`，输入 `DelegationBatch`，每项都必须有输出 Schema 和验收规则。
+模型不能使用旧的 `message`、`description` 字符串调用来绕开契约。
+普通 `agent.chat()` 中不能调用这些委派工具；宿主先创建原始需求和根任务。
+
+工具返回经过权限投影的完整协议记录，不包含执行凭证。任务运行时还自动提供两个内核工具，
+不依赖 collaboration 插件是否加载；普通对话不会收到它们：
+
+- `submit_task_result`：唯一的模型结果提交入口，参数为下列 `CandidateOutput`，其中 `output`
+  的 Schema 来自当前契约。工具 Schema 与受保护上下文中的 `candidate_schema` 一致。
+- `replace_failed_task`：显式记录失败分支的替代关系，参数见下文。
+
+`submit_task_result` 参数示例：
+
+```json
+{
+  "protocol_version": 1,
+  "output": {"count": 1},
+  "completed_requirements": ["R1"],
+  "unfulfilled_requirements": [],
+  "artifacts": []
+}
+```
+
+生产者身份和契约哈希由执行适配器填写。模型不能提交 passed、accepted 或自行签发验收记录。
+最终文本及 `metadata.task_result` 均不再作为模型结果入口；不提取文本 JSON、不剥离代码围栏。
+每次提交（包含参数错误）在当前尝试中计数，契约 `policy.max_result_submissions` 默认 3，子任务不能增加。
+结构或输出 Schema 校验失败会作为工具错误返回，模型可在同一次尝试内修正；上限耗尽时明确失败，
+错误保留最后一次拒绝原因。模型结束但没有合法提交时明确报错“未提交结果”。
+成功提交会立即结束模型循环及本批次剩余工具调用，保存不可变 `attempt.proposed_result`；
+`result_submissions` 持久化，不能通过重建服务清零。最终 `accepted` 仍须独立验收。
+租约、权限、需求版本失效、存储异常或未知写入不会作为可纠正格式错误继续执行。
+
+`replace_failed_task` 参数：
+
+```json
+{"failed_task_id":"old-child","replacement_task_id":"new-child","reason":"Replacement rationale"}
+```
+
+两者必须是当前父尝试的直接子任务。旧任务只能处于 `failed` 或 `cancelled`，且无未结算写入；
+新任务须独立验收为 `accepted`，覆盖旧任务的全部需求 ID 及版本。
+记录保存在 `attempt.branch_replacements`：包含双方任务/尝试身份、替代结果哈希、需求版本、原因和时间。
+相同声明重复提交返回原记录；更改既有声明报错。任务查询、依赖证据及持久工具上下文均携带此记录。
+提交与验收阶段再次核对证据；没有处置的失败分支或仍未接受的依赖会明确列出 ID 和下一步操作。
+`blocked` 分支不因此变成 `failed`：包括验收拒绝但已有写入、未知执行结果的情况，必须先完成模型或宿主核对。
+旧任务状态、验收失败记录和产物历史不会被删除。
+结果只可引用本次尝试产生的产物、显式输入、已验收依赖或当前尝试下已验收子任务交付的产物。
+同一 scope 内无关任务的产物也不能直接夹带进结果。
+
+## 独立验收
+
+验收器是宿主注册的异步 callable：`VerificationInput -> VerificationRecord`。
+注册签名为 `register(verifier_id, verifier, *, description, rule_schema)`，两个声明字段均必填。
+`description` 是给模型看的英文用途与限制；`rule_schema` 是宿主实际接受的本地 Draft 2020-12 JSON Schema。
+注册时校验并复制 Schema。缺少声明或非法 Schema 立即报错；不存在默认验收器。
+`delegate_task` / `delegate_tasks` 的 `checks` 用 `oneOf` 按实际注册的 `verifier_id` 枚举分支，
+每个分支的 `rule` 使用对应宿主 Schema；本地引用在嵌入时重定位。未知验收器或非法 rule 在写入意图之前
+作为工具错误返回，不创建子任务、不登记写入。宿主直接提交非法契约则明确抛错。
+WebUI 的 `expected_result`、`python_function` 和 `discussion_format` 由 WebUI 宿主声明并注册，
+引擎不内置它们的业务规则，也不自动更改模型选择的验收器。
+输入包括候选结果、原始需求版本、不可变产物读取接口和必要子任务/依赖记录；输出绑定 check ID、
+verifier ID、契约哈希和候选内容哈希。每个必需检查必须且只能出现一次。
+验收返回值在写入存储前再次严格校验，不能用未经验证的模型副本把字符串等值冒充布尔结论。
+独立验收不继承父任务的执行绑定或工作区权限。
+
+验证器应运行真实行为测试、比较实际产物或实施独立语义审查。仅校验 JSON 结构不能证明项目满足需求。
+引擎不自动生成“总是通过”的业务验收器。示例里的 discussion_format 只检查发言形式，不代表工程交付通过。
+
+`OrchestrationService(TaskRuntime)` 接受 `OrchestrationPlan`：必须指定独立的 integration_task_id，
+且集成契约依赖全部计划成员并覆盖全部原始需求。工作 Agent 全部 accepted 也不等于集成任务 accepted。
+
+任务模式 POR 的 por_first 使用 `DelegationBatch` 规划，再通过同一任务内核执行和验收。
+任务模式 auto 保持 ReAct 执行，不通过文本中的 goal/steps 猜测权威任务图。
+普通对话的局部 POR 步骤仍是内部推理过程，不具有工程任务验收权。
+
+MultiAgentSession 使用 `SessionConfig`、TaskRuntime 和宿主 `SessionTurn -> TaskSubmission` 工厂。
+每次发言都通过任务验收；任何失败会显式传播，不会在错误后伪装成成功会话。
+Supervisor 只接受 `SupervisorCommand`，禁止名称子串和轮询兜底。
+
+## Git 工作区和集成
+
+```python
+from axc_agent_engine.storage.git_workspaces import GitWorktreeProvider
+from axc_agent_engine.tasks import WorkspaceSpec
+
+provider = GitWorktreeProvider(repository_path, worktree_root, executor_factory)
+# 注入 TaskResources(workspaces=provider, ...)
+workspace = WorkspaceSpec(
+    base_revision="完整的固定 commit hash",
+    allowed_paths=("src", "tests"),
+    apply_dependency_patches=True,  # 集成任务显式选择
+)
+```
+
+`worktree_root` 必须在源仓库之外且已存在。每次尝试获得独立工作树；基准必须为固定 commit，不能用移动分支名。
+依赖补丁按契约声明的顺序应用，冲突显式失败。执行结束导出包含二进制和未忽略新文件的 Git patch，
+写入不可变产物后才提交候选。源仓库工作目录不会被改写。
+
+内置文件写工具检查实际路径、符号链接逃逸和允许范围；导出时再次检查实际修改范围。
+Git worktree 本身不是进程沙箱。shell/python/pip 必须使用宿主注入的 CommandExecutor；
+仅限制 cwd 不代表效果隔离。`WorkspaceHandle.contains_effects` 默认 `False`，表示命令可能产生外部效果。
+`GitWorktreeProvider(..., executor_factory=..., contains_effects=True)` 是宿主对执行器的明确保证：
+所有命令效果都被限制在该尝试工作树内，不能影响外部路径、网络或其他外部系统。
+声明为 True 必须配置 executor_factory；引擎不会从命令文本或 cwd 推测这种保证。
+WebUI 当前仅限制 cwd 的 WorkspaceCommandExecutor 必须保持 False。
+宿主编写的工具及其 capability/is_read_only 声明属于可信边界。
+
+效果记录 `TaskEffect.boundary` 为 `workspace` 或 `external`，默认 `external`。内置
+`file_write/file_edit/file_append` 在实际写入成功后，依据解析后的真实路径生成回执：
+`ToolOutput.metadata.workspace_effect = {attempt_id, path}`，path 是实际目标相对于尝试工作树的路径。
+预览不会生成该回执，模型参数、模型输出中的声明不参与分类。路径逃逸继续拒绝；符号链接指向
+工作树内其他文件时记录实际目标。命令效果只认宿主的 contains_effects 声明，其他写工具保持 external。
+已结算的效果范围和回执不可改写。超时、断连、异常及未确认效果仍须核对，不自动重试。
+
+`AttemptRecord.workspace` 持久保存 root、base_revision、allowed_paths、contains_effects、导出的
+`patch: ArtifactRef | null` 和 `release_status`。只有实际导出并存入产物仓库的 patch 才能登记，
+验收拒绝时还会检查它是否包含在该次候选的 artifacts 中。ready 后重新执行会创建新的尝试工作树，
+不会继续使用失败尝试的目录；旧补丁和独立验收记录仍保留。
+
+宿主无须缓存运行时 WorkspaceHandle，可在任务结束或进程重启后调用：
+
+```python
+workspace = await engine.tasks.release_workspace(task_id, attempt_id)
+assert workspace.release_status == "released"
+```
+
+此接口只面向宿主，不是模型工具。引擎从当前 scope 的持久尝试恢复句柄，校验尝试已结束、
+没有待核对效果、没有正在执行的尝试或核对运行，再调用注入的 `WorkspaceProvider.release(handle)`。
+运行中的旧尝试不能释放；新尝试正在执行时，可以释放已结束且效果已结算的历史尝试工作树。
+重启后必须注入对应的 provider；GitWorktreeProvider 还会验证目录与 scope/task/attempt 身份匹配。
+恢复的释放句柄带原 lease 身份、路径范围和隔离声明，不创建 CommandExecutor。
+
+释放采用持久预约：available → releasing → released，重复释放、并发释放、缺少 provider、
+任务/尝试/工作区不存在以及上述状态不符均明确报错。provider 报错、释放中取消或进程崩溃不会伪装为成功，
+记录保持 releasing，禁止自动重试；宿主须核实实际目录和 provider 状态后处理这次中断回收。
+接口成功只删除尝试工作区，不删除不可变 patch、候选、验收记录，也不应用代码到源仓库。
+有效任务产物没有 TTL 自动淘汰；当前没有自动 GC。存储容量不足时明确失败。
+
+## 运行示例与适用范围
+
+从仓库根目录运行：
+
+```bash
+.venv/bin/python -m examples.10_task_runtime.run
+.venv/bin/pytest tests/tasks tests/plugins/test_collaboration_plugin.py tests/plugins/test_swarm_plugin.py
+```
+
+离线示例使用 SQLite、文件产物存储和独立算术验证器，不调用真实模型。其可信宿主 `TaskExecutor`
+直接返回类型化 `TaskResult`，这是宿主执行端口；模型适配器 `AgentTaskExecutor` 仅接受工具提交，
+不存在最终文本兼容入口。离线示例不能代替真实模型纠错和语义验收。
+讨论示例使用 `python -m examples.06_multi_agent.run_group_chat` 等模块入口，需要宿主模型环境变量。
+
+本机多进程、故障注入和确定性模型替身验证的是协议与执行一致性；它们不等于真实模型项目质量基准，
+也不等于生产跨机器部署验证。生产数据库、身份认证、外部效果查询、进程沙箱和业务验收由宿主接入。
+
+
+## 存储读取与 POR 纠错
+
+自定义 TaskStore 需要同时实现 `read(scope_id, operation)` 和 `transact(scope_id, operation)`。
+只读事务不能写入；TaskTransaction 新增 `select_tasks(statuses, after="", limit=100)`，按 task_id
+升序、排除 after、最多返回 limit 条记录。调度器使用状态分页查询，不再扫描全部历史任务。
+SQLiteTaskStore.initialize 会幂等创建状态索引，原有持久数据无需重写。
+
+任务模式 POR 将子任务的真实状态、验收证据保留在受保护上下文，再交给父任务的工具循环。
+父任务可在权限和剩余预算内委派修正、等待结果、登记 `replace_failed_task`；未知写入必须先核对。
+引擎不自动接受失败任务，不自动重试未知写入，也不放宽父任务的独立验收条件。

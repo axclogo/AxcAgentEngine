@@ -100,7 +100,7 @@ class StreamUsageReporter:
 		events: list[Event] = []
 		if result.cached_tokens > 0:
 			metadata = {"cached_tokens": result.cached_tokens}
-			metadata.update(getattr(result, "usage_metadata", {}) or {})
+			metadata.update(result.usage_metadata)
 			events.append(Event(type=EventType.CACHE_HIT, metadata=metadata))
 		if result.usage_input or result.usage_output:
 			events.append(
@@ -140,6 +140,22 @@ class LLMCaller:
 		统一入口：按 ctx.config.stream 分发到流式或非流式调用。"""
 		messages, tools = self._pm.apply_pre_llm_call(ctx, messages, tools)
 		messages = _provider_messages(messages)
+		from axc_agent_engine.tasks.tool_context import assert_tool_context
+
+		assert_tool_context(ctx, messages)
+		from axc_agent_engine.core.context_budget import assert_context_budget
+
+		assert_context_budget(messages, ctx.runtime.context_token_budget, tools)
+		from axc_agent_engine.tasks.binding import current_binding
+
+		binding = current_binding()
+		required_context = binding.required_prompt if binding is not None else ctx.runtime.required_task_context
+		if binding is not None:
+			await binding.guard()
+		if required_context:
+			from axc_agent_engine.tasks.context import assert_required_context
+
+			assert_required_context(messages, required_context)
 		before_input_tokens = ctx.state.total_input_tokens
 		before_output_tokens = ctx.state.total_output_tokens
 		start = time.time()
@@ -187,8 +203,6 @@ class LLMCaller:
 		"""Run a streamed request with retries and fallback.
 		带重试和 fallback 的流式调用。"""
 		kwargs = self._build_kwargs(ctx, tools)
-		if ctx.config.thinking in ("always", "auto"):
-			kwargs["thinking"] = ctx.config.thinking
 
 		async def run(client: LLMProvider) -> tuple[dict, list[Event]]:
 			return await self._aggregate_stream(ctx, client, messages, tools, stream_sink=stream_sink, **kwargs)
@@ -282,7 +296,7 @@ class LLMCaller:
 	def _build_kwargs(self, ctx: ExecutionContext, tools: list[dict] | None) -> dict:
 		"""Build provider call arguments.
 		构建 LLM 调用参数。"""
-		kwargs: dict[str, Any] = {}
+		kwargs: dict[str, Any] = {"thinking": ctx.config.thinking}
 		if tools:
 			kwargs["parallel_tool_calls"] = ctx.config.parallel_tool_calls
 		llm_options = ctx.runtime.llm_options
@@ -304,9 +318,7 @@ class LLMCaller:
 	def _mark_fallback(self, ctx: ExecutionContext, reason: str) -> None:
 		ctx.state.fallback_triggered = True
 		ctx.state.fallback_reason = reason
-		model_info = model_info_from_models(
-			self._primary, self._fallback, getattr(ctx, "utility_model", None), self._fallback
-		)
+		model_info = model_info_from_models(self._primary, self._fallback, ctx.utility_model, self._fallback)
 		ctx.runtime.model_info = model_info
 		ctx.state.metadata["model"] = model_info.to_dict()
 

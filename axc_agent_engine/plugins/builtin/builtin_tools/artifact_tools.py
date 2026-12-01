@@ -2,23 +2,19 @@
 
 from typing import Any
 
+from axc_agent_engine.storage.artifact_store import ArtifactRead, ArtifactSearchMatch
 from axc_agent_engine.tools.tool_output import ToolOutput
-
-from .artifact_store import ArtifactStoreReader
 
 
 class BuiltinArtifactTools:
-	def __init__(self, artifact_reader: ArtifactStoreReader | None = None) -> None:
-		self._artifact_reader = artifact_reader or ArtifactStoreReader()
-
 	async def read(self, args: dict[str, Any], context: dict[str, Any]) -> ToolOutput:
 		artifact_id = args.get("artifact_id", "")
 		offset = args.get("offset", 0)
 		limit = args.get("limit", 4000)
 		if not artifact_id:
 			return ToolOutput.error("artifact_id cannot be empty")
-		artifact_store = self._artifact_reader.store(context)
-		if not artifact_store:
+		artifact_store = context.get("artifact_store")
+		if artifact_store is None:
 			return ToolOutput.error("ArtifactStore not available")
 		read = await artifact_store.read(artifact_id, offset=offset, limit=limit)
 		if not read.content:
@@ -36,11 +32,11 @@ class BuiltinArtifactTools:
 			return ToolOutput.error("artifact_id cannot be empty")
 		if not query:
 			return ToolOutput.error("query cannot be empty")
-		artifact_store = self._artifact_reader.store(context)
-		if not artifact_store:
+		artifact_store = context.get("artifact_store")
+		if artifact_store is None:
 			return ToolOutput.error("ArtifactStore not available")
 		results = await artifact_store.search(artifact_id, query)
-		rows = [_match_to_dict(item) for item in results]
+		rows = [item.to_dict() for item in results]
 		if not results:
 			return ToolOutput(
 				content={"matches": [], "query": query},
@@ -52,7 +48,7 @@ class BuiltinArtifactTools:
 			content={"matches": rows, "query": query},
 			content_type="json",
 			summary=f"找到 {len(results)} 个 '{query}' 的匹配项",
-			llm_view=_artifact_search_llm_view(query, rows),
+			llm_view=_artifact_search_llm_view(query, results),
 		)
 
 	async def page(self, args: dict[str, Any], context: dict[str, Any]) -> ToolOutput:
@@ -61,8 +57,8 @@ class BuiltinArtifactTools:
 		page_size = args.get("page_size", 4000)
 		if not artifact_id:
 			return ToolOutput.error("artifact_id cannot be empty")
-		artifact_store = self._artifact_reader.store(context)
-		if not artifact_store:
+		artifact_store = context.get("artifact_store")
+		if artifact_store is None:
 			return ToolOutput.error("ArtifactStore not available")
 		read = await artifact_store.read_page(artifact_id, page=page, page_size=page_size)
 		if not read.content:
@@ -74,7 +70,7 @@ class BuiltinArtifactTools:
 		)
 
 
-def _artifact_read_llm_view(read: Any) -> str:
+def _artifact_read_llm_view(read: ArtifactRead) -> str:
 	lines = [
 		f"Artifact: {read.artifact_id}",
 		f"Offset: {read.offset}",
@@ -86,19 +82,13 @@ def _artifact_read_llm_view(read: Any) -> str:
 	return "\n".join(lines)
 
 
-def _artifact_search_llm_view(query: str, results: list[dict[str, Any]]) -> str:
+def _artifact_search_llm_view(query: str, results: list[ArtifactSearchMatch]) -> str:
 	lines = [f"Search results for: {query}", f"Matches: {len(results)}"]
 	for index, item in enumerate(results, start=1):
-		offset = item.get("offset", item.get("position", ""))
-		preview = str(item.get("preview", item.get("text", item.get("content", "")))).strip()
-		location = f" at offset {offset}" if offset != "" else ""
+		offset = item.offset
+		preview = item.text.strip()
+		location = f" at offset {offset}"
 		lines.append(f"{index}. Match{location}")
 		if preview:
 			lines.append(f"   {preview}")
 	return "\n".join(lines)
-
-
-def _match_to_dict(item: Any) -> dict[str, Any]:
-	if hasattr(item, "to_dict"):
-		return item.to_dict()
-	return dict(item)

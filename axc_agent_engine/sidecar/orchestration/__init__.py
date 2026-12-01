@@ -1,20 +1,5 @@
-"""Sidecar orchestration public exports.
-中文：旁路编排公开导出。"""
+"""Task-backed orchestration exports. 基于任务内核的编排导出。"""
 
-from axc_agent_engine.sidecar.orchestration.service import (
-	OrchestrationEventPresenter,
-	OrchestrationTask,
-	OrchestrationTaskRepository,
-	OrchestrationTaskService,
-	OrchestrationTaskStatus,
-	OrchestrationWorker,
-)
+from axc_agent_engine.sidecar.orchestration.service import OrchestrationPlan, OrchestrationService
 
-__all__ = [
-	"OrchestrationEventPresenter",
-	"OrchestrationTask",
-	"OrchestrationTaskRepository",
-	"OrchestrationTaskService",
-	"OrchestrationTaskStatus",
-	"OrchestrationWorker",
-]
+__all__ = ["OrchestrationPlan", "OrchestrationService"]

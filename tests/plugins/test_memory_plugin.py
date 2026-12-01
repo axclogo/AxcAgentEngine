@@ -5,19 +5,22 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from axc_agent_engine.core.context import ExecutionContext
+from axc_agent_engine.core.context import ExecutionContext, ExecutionServices
+from axc_agent_engine.engine import EngineServices, EngineStorage
 from axc_agent_engine.observability.audit import InMemoryAuditSink
 from axc_agent_engine.plugins import PluginContext
 from axc_agent_engine.plugins.builtin.memory.plugin import MemoryPlugin
-from axc_agent_engine.plugins.builtin.memory.support.service import MemoryLayer, char_similarity
+from axc_agent_engine.plugins.builtin.memory.support.service import MemoryAttributes, MemoryLayer, char_similarity
 from axc_agent_engine.storage.in_memory import InMemoryKVStore
+from tests.host import host_engine
+from tests.models import TextProvider
 
 
 @pytest.fixture
 def memory_plugin():
 	llm = AsyncMock()
-	llm.ask = AsyncMock(return_value="0.8|Important fact about the user")
-	ctx = PluginContext(utility_model=llm, kv_store=InMemoryKVStore())
+	llm.ask = AsyncMock(return_value='[{"content":"Important fact about the user","importance":0.8}]')
+	ctx = PluginContext(utility_model=TextProvider(llm.ask), kv_store=InMemoryKVStore())
 	p = MemoryPlugin()
 	p.initialize({"min_content_length": 10}, ctx)
 	return p
@@ -98,7 +101,9 @@ class TestMemoryPlugin:
 		ctx = ExecutionContext()
 		await memory_plugin.on_execution_start(ctx)
 		old_time = (datetime.now(UTC) - timedelta(days=365)).isoformat()
-		item = memory_plugin._scope(ctx)._service.add("ancient fact", layer=MemoryLayer.EPISODIC, importance=0.01)
+		item = memory_plugin._scope(ctx)._service.add(
+			content="ancient fact", attributes=MemoryAttributes(layer=MemoryLayer.EPISODIC, importance=0.01)
+		)
 		item.id = "old1"
 		item.created_at = old_time
 
@@ -333,7 +338,7 @@ async def test_cold_and_concurrent_scopes_reach_only_their_own_model_requests(tm
 
 	import yaml
 
-	from axc_agent_engine import AgentModels, Engine, LLMStreamChunk, PluginRegistry
+	from axc_agent_engine import AgentModels, LLMStreamChunk, PluginRegistry
 	from axc_agent_engine.plugins.builtin import ReActPlugin
 
 	store = InMemoryKVStore()
@@ -375,7 +380,7 @@ async def test_cold_and_concurrent_scopes_reach_only_their_own_model_requests(tm
 			}
 		)
 	)
-	engine = Engine(kv_store=store, plugin_registry=registry)
+	engine = host_engine(plugin_registry=registry, services=EngineServices(storage=EngineStorage(kv_store=store)))
 	try:
 		agent = engine.load_agent_template(str(path)).instantiate(models=AgentModels(default=Model()))
 
@@ -421,7 +426,7 @@ async def test_scope_separators_and_legacy_prefixes():
 	assert [row["content"] for row in rows] == ["legacy from a"]
 
 
-@pytest.mark.parametrize("mode", ["parallel_por", "resume", "legacy_resume"])
+@pytest.mark.parametrize("mode", ["parallel_por", "resume", "missing_scope"])
 async def test_memory_tools_keep_owner_through_parallel_steps_and_restart(tmp_path, mode, monkeypatch):
 	import json
 	from dataclasses import replace
@@ -430,7 +435,6 @@ async def test_memory_tools_keep_owner_through_parallel_steps_and_restart(tmp_pa
 
 	from axc_agent_engine import (
 		AgentModels,
-		Engine,
 		EventType,
 		InMemoryCheckpointStore,
 		LLMMessage,
@@ -507,7 +511,12 @@ async def test_memory_tools_keep_owner_through_parallel_steps_and_restart(tmp_pa
 	)
 
 	def make(interrupt=False):
-		engine = Engine(plugin_registry=registry, kv_store=kv, checkpoint_store=checkpoints)
+		engine = host_engine(
+			plugin_registry=registry,
+			services=EngineServices(
+				storage=EngineStorage(kv_store=kv), execution=ExecutionServices(checkpoint_store=checkpoints)
+			),
+		)
 		return engine, engine.load_agent_template(str(path)).instantiate(models=AgentModels(default=Model(interrupt)))
 
 	identity = {"region": "east", "tenant_id": "red"}
@@ -521,7 +530,7 @@ async def test_memory_tools_keep_owner_through_parallel_steps_and_restart(tmp_pa
 					break
 			saved = await checkpoints.latest("r")
 			assert saved.state["plugin_scopes"] == {"memory": "default|region=east|tenant_id=red"}
-			if mode == "legacy_resume":
+			if mode == "missing_scope":
 				await checkpoints.save(
 					replace(
 						saved,
@@ -533,7 +542,7 @@ async def test_memory_tools_keep_owner_through_parallel_steps_and_restart(tmp_pa
 			await engine.close()
 	engine, agent = make()
 	try:
-		if mode == "legacy_resume":
+		if mode == "missing_scope":
 			before = await checkpoints.list("r")
 			with monkeypatch.context() as guard:
 
@@ -543,13 +552,16 @@ async def test_memory_tools_keep_owner_through_parallel_steps_and_restart(tmp_pa
 				guard.setattr(MemoryPlugin, "on_execution_start", unexpected)
 				guard.setattr(Model, "stream", unexpected)
 				for incomplete in [None, {"region": "east"}, {"region": "east", "tenant_id": "  "}]:
-					with pytest.raises(ValueError, match="original resume metadata"):
+					with pytest.raises(ValueError, match="original resume metadata|required plugin scope"):
 						await agent.resume("r", metadata=incomplete)
 			assert await checkpoints.list("r") == before
+			with pytest.raises(ValueError, match="required plugin scope"):
+				await agent.resume("r", metadata=identity)
+			return
 		stream = (
 			agent.stream("run", metadata=identity)
 			if mode == "parallel_por"
-			else agent.resume_stream("r", metadata=identity if mode == "legacy_resume" else None)
+			else agent.resume_stream("r", metadata=identity if mode == "missing_scope" else None)
 		)
 		events = [event async for event in stream]
 		assert events[-1].type == EventType.DONE
@@ -562,21 +574,6 @@ async def test_memory_tools_keep_owner_through_parallel_steps_and_restart(tmp_pa
 		listed = (await loaded._tool_memory_list({}, {"exec_ctx": ctx})).content["memories"]
 		assert any(row["content"] == "written by red" for row in listed) == (tenant == "red")
 	assert (await loaded._tool_memory_list({}, {})).content["count"] == 0
-
-
-def test_legacy_memory_scope_uses_original_metadata_and_preserves_unisolated_agents():
-	plugin = MemoryPlugin()
-	plugin.initialize({"scope_keys": ["agent_name", "tenant_id", "region"]}, PluginContext())
-	saved = {"agent_name": "host", "tenant_id": "red"}
-	assert plugin.restore_legacy_scope(saved, {"region": "east"}) == "default|agent_name=host|tenant_id=red|region=east"
-	with pytest.raises(ValueError, match="conflicts.*tenant_id"):
-		plugin.restore_legacy_scope(saved, {"tenant_id": "blue", "region": "east"})
-
-	plugin.initialize({"scope_keys": ["agent_name"], "session_scope": True}, PluginContext())
-	assert (
-		plugin.restore_legacy_scope({"agent_name": "host", "session_id": "s"}, {})
-		== "default|agent_name=host|session_id=s"
-	)
 
 
 async def test_memory_tools_deduplicate_and_report_empty_results(memory_plugin):

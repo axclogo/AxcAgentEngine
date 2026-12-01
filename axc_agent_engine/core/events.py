@@ -21,6 +21,8 @@ class EventType(str, Enum):
 	CACHE_HIT = "cache_hit"
 	COST_UPDATE = "cost_update"
 	STATE_CHANGE = "state_change"
+	CONTEXT_COMPACTED = "context_compacted"
+	CONTEXT_COMPACTION_FAILED = "context_compaction_failed"
 	PLAN_CREATED = "plan_created"
 	STEP_START = "step_start"
 	STEP_COMPLETED = "step_completed"
@@ -37,9 +39,27 @@ STREAM_EVENTS = frozenset({EventType.STREAM_START, EventType.STREAM_DELTA, Event
 THINKING_EVENTS = frozenset({EventType.THINKING_START, EventType.THINKING_DELTA, EventType.THINKING_END})
 TOOL_EVENTS = frozenset({EventType.TOOL_CALL, EventType.TOOL_RESULT, EventType.TOOL_ARGS_PREVIEW})
 PLAN_EVENTS = frozenset({EventType.PLAN_CREATED, EventType.STEP_START, EventType.STEP_COMPLETED})
-SYSTEM_EVENTS = frozenset({EventType.CACHE_HIT, EventType.COST_UPDATE, EventType.STATE_CHANGE})
+SYSTEM_EVENTS = frozenset(
+	{
+		EventType.CACHE_HIT,
+		EventType.COST_UPDATE,
+		EventType.STATE_CHANGE,
+		EventType.CONTEXT_COMPACTED,
+		EventType.CONTEXT_COMPACTION_FAILED,
+	}
+)
 SUB_AGENT_EVENTS = frozenset({EventType.SUB_AGENT_START, EventType.SUB_AGENT_STEP, EventType.SUB_AGENT_COMPLETE})
 TERMINAL_EVENTS = frozenset({EventType.DONE, EventType.ERROR, EventType.CANCELLED})
+
+
+@dataclass(frozen=True)
+class SubAgentOutcome:
+	"""Completed child execution evidence. 已完成子运行的结果证据。"""
+
+	success: bool
+	duration_ms: int
+	error: str
+	result: str
 
 
 @dataclass
@@ -182,25 +202,17 @@ class Event:
 		)
 
 	@classmethod
-	def sub_agent_complete(
-		cls,
-		agent_name: str,
-		success: bool,
-		duration_ms: int,
-		error: str,
-		result: str,
-		metadata: dict[str, Any],
-	) -> "Event":
+	def sub_agent_complete(cls, agent_name: str, metadata: dict[str, Any], *, outcome: SubAgentOutcome) -> "Event":
 		"""Create SUB_AGENT_COMPLETE.
 		中文：创建子 Agent 完成事件。"""
 		return cls(
 			type=EventType.SUB_AGENT_COMPLETE,
-			content=result,
+			content=outcome.result,
 			metadata={
 				"agent_name": agent_name,
-				"success": success,
-				"duration_ms": duration_ms,
-				"error": error,
+				"success": outcome.success,
+				"duration_ms": outcome.duration_ms,
+				"error": outcome.error,
 				**deepcopy(metadata),
 			},
 		)

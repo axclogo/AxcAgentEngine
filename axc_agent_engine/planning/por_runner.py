@@ -9,14 +9,19 @@ import asyncio
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field, replace
 
-from axc_agent_engine.core.errors import LLMError
 from axc_agent_engine.core.events import Event, EventType
 from axc_agent_engine.core.react_loop import ReActTurnResult, por_visible_event
 from axc_agent_engine.core.schema import StepStatus
-from axc_agent_engine.planning.checkpointing import plan_from_state, plan_to_state, save_plan_checkpoint
+from axc_agent_engine.llm.calls import model_run
+from axc_agent_engine.planning.checkpointing import (
+	PlanCheckpointCursor,
+	plan_from_state,
+	plan_to_state,
+	save_plan_checkpoint,
+)
 from axc_agent_engine.planning.graph_runtime import PORGraphRuntime
 from axc_agent_engine.planning.graph_state import PORGraphResult, PORGraphState
-from axc_agent_engine.planning.observer import observe_step
+from axc_agent_engine.planning.observer import StepOutcome, observe_step
 from axc_agent_engine.planning.planner import Plan, PlanStep
 from axc_agent_engine.planning.planning_service import PlanningService
 from axc_agent_engine.planning.replanner import replan, should_replan
@@ -68,21 +73,17 @@ class StepRunner:
 		if self._ctx.state.current_round >= self._ctx.config.max_rounds:
 			step.status = StepStatus.FAILED
 			return "步骤超过总轮次限制", collected_events
-		try:
-			turn_result: ReActTurnResult
-			async for item in self._shared_kernel.run_step(
-				max_rounds=max_step_rounds,
-				step_timeout=self._ctx.config.step_timeout,
-				emit_tool_events=False,
-				event_filter=por_visible_event,
-			):
-				if isinstance(item, ReActTurnResult):
-					turn_result = item
-				else:
-					collected_events.append(item)
-		except (LLMError, OSError, RuntimeError, ValueError) as e:
-			step.status = StepStatus.FAILED
-			return f"LLM 调用失败：{e}", collected_events
+		turn_result: ReActTurnResult
+		async for item in self._shared_kernel.run_step(
+			max_rounds=max_step_rounds,
+			step_timeout=self._ctx.config.step_timeout,
+			emit_tool_events=False,
+			event_filter=por_visible_event,
+		):
+			if isinstance(item, ReActTurnResult):
+				turn_result = item
+			else:
+				collected_events.append(item)
 		content = turn_result.content
 		if turn_result.failed:
 			step.status = StepStatus.FAILED
@@ -102,7 +103,7 @@ class StepRunner:
 		step.status = StepStatus.RUNNING
 		configured_max = max(_MIN_STEP_ROUNDS, self._ctx.config.max_rounds // _MAX_STEP_ROUNDS_RATIO)
 		collected_events: list[Event] = []
-		try:
+		with model_run(child_ctx, self._pm):
 			turn_result: ReActTurnResult
 			async for item in child_kernel.run_step(
 				max_rounds=configured_max,
@@ -115,8 +116,6 @@ class StepRunner:
 					turn_result = item
 				else:
 					collected_events.append(item)
-		except (LLMError, OSError, RuntimeError, ValueError) as e:
-			return self._isolated_result(step, f"LLM 调用失败：{e}", collected_events, child_ctx, failed=True)
 		return self._isolated_result(step, turn_result.content, collected_events, child_ctx, failed=turn_result.failed)
 
 	def _isolated_result(
@@ -148,6 +147,8 @@ class StepRunner:
 
 		child_messages = ChildMessageStore()
 		child_messages.init_system_prompt(self._ctx.config.system_prompt)
+		if self._ctx.runtime.required_task_context:
+			child_messages.append({"role": "user", "content": self._ctx.runtime.required_task_context})
 		child_messages.append({"role": "user", "content": build_step_prompt(plan, step)})
 		return child_messages, self._ctx.fork_for_child({"por_step_id": step.step_id})
 
@@ -199,7 +200,7 @@ class PORExecutionService:
 	async def _restore_phase(self, state: PORGraphState, snapshot: dict) -> None:
 		phase = snapshot.get("phase")
 		metadata = snapshot.get("metadata", {})
-		failed_id = metadata.get("replan_step_id")
+		failed_id = state.plan.revision_step_id or metadata.get("replan_step_id")
 		if failed_id is None and phase not in {"step_failed", "finalize", "goal_done"}:
 			return
 		if await self._apply_input(state):
@@ -207,20 +208,16 @@ class PORExecutionService:
 		if phase == "step_failed" or failed_id is not None:
 			cursor = snapshot.get("cursor", {}).get("current_step_id", snapshot.get("current_step_id"))
 			step_id = _checkpoint_step_id(failed_id if failed_id is not None else cursor)
-			if step_id is None or not any(
-				step.step_id == step_id and step.status == StepStatus.FAILED for step in state.plan.steps
-			):
+			if step_id is None or not any(step.step_id == step_id for step in state.plan.steps):
 				state.error = "Failed POR checkpoint requires its failed step ID"
 				return
 			if should_replan(state.plan):
 				await self._do_replan(step_id)
 				state.plan = self._plan
+			else:
+				state.error = "POR replanning limit exceeded"
 		elif phase == "finalize":
 			summary = metadata.get("summary")
-			if summary is None:
-				last = self._messages.get_recent(1)
-				if last and last[0].get("role") == "assistant" and not last[0].get("tool_calls"):
-					summary = last[0].get("content")
 			if not isinstance(summary, str):
 				state.error = "Finalized POR checkpoint is missing its saved summary"
 				return
@@ -284,7 +281,9 @@ class PORExecutionService:
 			state.next_steps = steps[: min(remaining, self._max_parallel_steps)]
 			state.current_step = state.next_steps[0] if len(state.next_steps) == 1 else None
 			return
-		unfinished = [step.step_id for step in state.plan.steps if step.status != StepStatus.DONE]
+		unfinished = [
+			step.step_id for step in state.plan.steps if step.status not in (StepStatus.DONE, StepStatus.SUPERSEDED)
+		]
 		if unfinished:
 			state.error = f"计划没有可执行步骤，未完成的步骤：{unfinished}"
 			return
@@ -341,9 +340,14 @@ class PORExecutionService:
 				state.emit(event)
 			state.finalized = True
 			return
-		if any(step.status == StepStatus.FAILED for step in state.next_steps) and should_replan(self._plan):
-			failed_id = next(step.step_id for step in state.next_steps if step.status == StepStatus.FAILED)
-			await self._do_replan(failed_id)
+		trigger = self._plan.revision_step_id
+		if trigger is None:
+			trigger = next((step.step_id for step in state.next_steps if step.status == StepStatus.FAILED), None)
+		if trigger is not None:
+			if not should_replan(self._plan):
+				state.error = "POR replanning limit exceeded"
+				return
+			await self._do_replan(trigger)
 			state.plan = self._plan
 		state.should_continue = True
 
@@ -362,11 +366,7 @@ class PORExecutionService:
 
 		async def execute(step: PlanStep):
 			local = replace(step)
-			try:
-				output = await self._execute_step_isolated(local)
-			except (LLMError, OSError, RuntimeError, ValueError) as exc:
-				local.status = StepStatus.FAILED
-				output = StepExecutionResult(step_id=step.step_id, result=f"Step execution error: {exc}", isolated=True)
+			output = await self._execute_step_isolated(local)
 			return step, local.status, output
 
 		goal_done = False
@@ -384,7 +384,12 @@ class PORExecutionService:
 				goal_done = goal_done or achieved
 				if failed_id is None and step.status == StepStatus.FAILED:
 					failed_id = step.step_id
-				state.goal_achieved = goal_done and failed_id is None and not get_remaining_count(state.plan)
+				state.goal_achieved = (
+					goal_done
+					and failed_id is None
+					and self._plan.revision_step_id is None
+					and not get_remaining_count(state.plan)
+				)
 				self._unmerged -= 1
 				await self._save_step_progress(step, state.goal_achieved, failed_id)
 				state.emit(event)
@@ -403,16 +408,21 @@ class PORExecutionService:
 		处理步骤结果：observe → mark → replan，返回 (event, goal_achieved)。"""
 		remaining = get_remaining_count(self._plan)
 		observation = await observe_step(
-			step.step_id,
-			step.status,
-			step_result,
-			step.description,
-			self._plan.goal,
-			remaining,
-			self._ctx.utility_model,
+			plan_goal=self._plan.goal,
+			remaining_steps=remaining,
+			llm=self._ctx.utility_model,
+			step=StepOutcome(
+				step_id=step.step_id,
+				step_status=step.status,
+				step_result=step_result,
+				step_description=step.description,
+			),
 		)
-		failed = step.status == StepStatus.FAILED or not observation.step_ok or observation.action == "replan"
-		goal_done = not failed and observation.action == "done"
+		failed = step.status == StepStatus.FAILED or not observation.step_ok
+		if observation.action == "replan":
+			self._plan.revision_step_id = step.step_id
+			self._plan.revision_reason = observation.reason
+		goal_done = not failed and observation.action == "done" and self._plan.revision_step_id is None
 		if failed:
 			mark_step_failed(self._plan, step.step_id, step_result)
 		else:
@@ -451,7 +461,7 @@ class PORExecutionService:
 			summary_parts.append(f"- 步骤 {s.step_id}：{s.result}")
 		history = self._messages.get_all()
 		history.append({"role": "user", "content": "请根据计划执行结果给出最终摘要。\n" + "\n".join(summary_parts)})
-		messages = self._pm.transform_messages(history, self._ctx, "")
+		messages = await self._pm.transform_messages(history, self._ctx, "")
 		message, _ = await self._llm.call(self._ctx, messages, None)
 		content = message.get("content", "") or "\n".join(summary_parts)
 		self._messages.append({"role": "assistant", "content": content})
@@ -499,13 +509,11 @@ class PORExecutionService:
 		last = await store.latest(run_id)
 		sequence = last.sequence + 1 if last else 1
 		await save_plan_checkpoint(
-			store,
-			run_id,
-			sequence,
-			self._plan,
+			store=store,
+			plan=self._plan,
 			status=status,
-			current_step_id=current_step_id,
 			metadata={"phase": phase, **(metadata or {})},
+			cursor=PlanCheckpointCursor(run_id=run_id, sequence=sequence, current_step_id=current_step_id),
 		)
 
 

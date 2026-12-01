@@ -18,6 +18,7 @@ from axc_agent_engine.core.llm_caller import LLMCaller
 from axc_agent_engine.core.message_store import MessageStore
 from axc_agent_engine.core.plugin_manager import PluginManager
 from axc_agent_engine.core.run_context import checkpoint_owner_conflict
+from axc_agent_engine.llm.calls import model_run
 from axc_agent_engine.plugins.strategy import (
 	ExecutionLoop,
 	ExecutionStrategyPlugin,
@@ -39,16 +40,18 @@ class Executor:
 		registry: ToolRegistry,
 		plugin_manager: PluginManager,
 		ctx: ExecutionContext,
-		routing_mode: str = "auto",
 		strategy: ExecutionStrategyPlugin | None = None,
 	) -> None:
+		from axc_agent_engine.tasks.result_tools import task_registry
+
+		registry = task_registry(registry)
 		self._pm = plugin_manager
 		self._ctx = ctx
 		self._messages = MessageStore()
 		self._checkpoint_recorder = CheckpointRecorder(ctx, self._messages)
 		self._lifecycle = ExecutionRunLifecycle(plugin_manager, ctx)
 		stream_bridge = StreamLLMBridge(llm_caller, ctx)
-		self._strategy = strategy or select_strategy(plugin_manager.plugins, "", routing_mode)[0]
+		self._strategy = strategy if strategy is not None else select_strategy(plugin_manager.plugins, "")[0]
 		self._runtime = StrategyRuntime(
 			llm_caller,
 			registry,
@@ -146,28 +149,12 @@ class Executor:
 				raise ValueError("Resume cannot change stored plugin scopes")
 			self._ctx.runtime.plugin_scopes = resolved
 		else:
-			self._restore_scopes(scopes, metadata, resume_metadata)
+			self._pm.validate_scopes(scopes)
+			self._ctx.runtime.plugin_scopes = dict(scopes)
 		self._ctx.state.metadata.update(owner)
 		for key, value in metadata.items():
 			if key != "run_id" and value not in ("", None):
 				self._ctx.state.metadata[key] = value
-
-	def _restore_scopes(self, scopes: dict, metadata: dict, supplied: dict) -> None:
-		if not isinstance(scopes, dict) or not all(
-			isinstance(k, str) and isinstance(v, str) and v.strip() for k, v in scopes.items()
-		):
-			raise ValueError("Invalid checkpoint plugin_scopes")
-		self._ctx.runtime.plugin_scopes = dict(scopes)
-		saved = {
-			**metadata,
-			"agent_name": metadata.get("agent_name") or self._ctx.state.metadata.get("agent_name", ""),
-			"session_id": metadata.get("session_id") or self._ctx.state.metadata.get("session_id", ""),
-		}
-		for plugin in self._pm.plugins:
-			if plugin.name not in scopes:
-				resolved = plugin.restore_legacy_scope(saved, supplied)
-				if resolved is not None:
-					self._ctx.runtime.plugin_scopes[plugin.name] = resolved
 
 	async def run_stream(self, user_message: str) -> AsyncGenerator[Event, None]:
 		"""Stream a run and persist its terminal state. 输出运行事件并保存终止状态。"""
@@ -188,6 +175,8 @@ class Executor:
 		try:
 			async with aclosing(self._run(user_message)) as events:
 				async for event in events:
+					while self._ctx.runtime.pending_events:
+						yield self._ctx.runtime.pending_events.pop(0)
 					if event.type in TERMINAL_EVENTS:
 						break
 					yield event
@@ -198,6 +187,8 @@ class Executor:
 			)
 			raise
 		except Exception as exc:
+			while self._ctx.runtime.pending_events:
+				yield self._ctx.runtime.pending_events.pop(0)
 			await self._save_checkpoint("execution", CheckpointStatus.FAILED, {"phase": "exception", "error": str(exc)})
 			await self._lifecycle.error(exc)
 			raise
@@ -209,6 +200,12 @@ class Executor:
 		yield event
 
 	async def _run(self, message: str) -> AsyncGenerator[Event, None]:
+		with model_run(self._ctx, self._pm):
+			async with aclosing(self._run_bound(message)) as events:
+				async for event in events:
+					yield event
+
+	async def _run_bound(self, message: str) -> AsyncGenerator[Event, None]:
 		result = error = ""
 		try:
 			restoring = self._restored_from_checkpoint
@@ -220,7 +217,7 @@ class Executor:
 				if not message:
 					message = extract_last_user_message(self._messages.get_all())
 			timeout = self._ctx.config.total_timeout
-			deadline = self._runtime._start_time + timeout if timeout else None
+			deadline = self._runtime.started_at + timeout if timeout else None
 			while True:
 				stream = stream_until(
 					self._loop.run(message, state), deadline, Event.error(f"总执行超时（{timeout}s）")
@@ -256,6 +253,7 @@ class Executor:
 		finally:
 			self._inbox.open = False
 			await self._lifecycle.end(result, error)
+		event.metadata["usage"] = _usage_metadata(self._ctx)
 		yield event
 
 	async def _record_terminal(self, event: Event) -> None:
@@ -285,7 +283,7 @@ class Executor:
 			event.metadata["unprocessed_message_ids"] = list(self._inbox.entries)[-len(pending) :]
 
 	async def _start(self, user_message: str) -> None:
-		self._runtime._start_time = asyncio.get_running_loop().time()
+		self._runtime.started_at = asyncio.get_running_loop().time()
 		restoring = self._restored_from_checkpoint
 		self._restored_from_checkpoint = False
 		if not restoring:
@@ -358,6 +356,10 @@ class Executor:
 		)
 
 	async def _persist(self, kind: str, status: CheckpointStatus, fields: dict, writes: dict) -> None:
+		from axc_agent_engine.tasks.binding import current_binding
+
+		if binding := current_binding():
+			fields["task_attempt"] = binding.lease.model_dump(mode="json")
 		state = deepcopy(fields["strategy_state"]) if "strategy_state" in fields else self._strategy_state
 		if fields.pop("forkable", False) and self._ctx.services.checkpoint_store and not writes:
 			fields.update(self._pm.fork_checkpoint_fields(self._ctx))

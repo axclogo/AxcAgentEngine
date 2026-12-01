@@ -7,6 +7,7 @@ from axc_agent_engine.core.context import ExecutionContext
 from axc_agent_engine.core.errors import ExecutionTimeoutError, SchemaError
 from axc_agent_engine.core.message_store import MessageStore
 from axc_agent_engine.core.plugin_manager import BasePlugin, PluginManager, PreToolCallDecision
+from axc_agent_engine.core.run_request import RunContext
 from axc_agent_engine.core.schema import ToolDefinition
 from axc_agent_engine.engine import AgentModels, Engine, _apply_overrides, _is_yaml_value
 from axc_agent_engine.planning.checkpointing import plan_from_state
@@ -33,22 +34,23 @@ from axc_agent_engine.storage.in_memory import (
 )
 from axc_agent_engine.tools.executor import execute_tool
 from axc_agent_engine.tools.name_mapping import ToolNameMapper, ToolNameMappingConfig, ToolNameMappingError
-from axc_agent_engine.tools.orchestrator import _argument_timeout, _effective_orchestration_timeout
+from axc_agent_engine.tools.orchestrator import _effective_orchestration_timeout
 from axc_agent_engine.tools.registry import ToolRegistry
 from axc_agent_engine.tools.runtime import tool_runtime
 from axc_agent_engine.tools.tool_output import ToolOutput
+from tests.models import scripted_text_model
 
 
 def test_run_context_factory_and_options_copy_boundaries():
 	from axc_agent_engine.core.run_context import call_context_factory, copy_run_options, normalize_run_context
 	from axc_agent_engine.core.run_request import RunOptions
 
-	approval_queue = object()
-	options = {"approval_queue": approval_queue, "nested": {"v": 1}}
+	interaction_channel = object()
+	options = {"interaction_channel": interaction_channel, "nested": {"v": 1}}
 	copied = copy_run_options(options)
 	options["nested"]["v"] = 2
 
-	assert copied["approval_queue"] is approval_queue
+	assert copied["interaction_channel"] is interaction_channel
 	assert copied["nested"] == {"v": 1}
 	assert call_context_factory(None, "factory") == {}
 	assert call_context_factory(lambda a: {"a": a}, "factory", 3) == {"a": 3}
@@ -245,7 +247,7 @@ async def test_sandbox_local_rejects_missing_command_and_timeout_cleanup(tmp_pat
 
 @pytest.mark.asyncio
 async def test_tool_executor_validation_retry_timeout_and_contract(monkeypatch):
-	missing_execute = ToolDefinition(name="missing")
+	missing_execute = ToolDefinition(name="missing", display_name="测试工具")
 	result = await execute_tool(missing_execute, {}, "tc")
 	assert not result.success and "no execute" in result.error
 
@@ -253,6 +255,7 @@ async def test_tool_executor_validation_retry_timeout_and_contract(monkeypatch):
 		name="strict",
 		parameters={"type": "object", "properties": {"n": {"type": "integer", "minimum": 2, "maximum": 3}}},
 		execute=lambda args, ctx: ToolOutput.text("ok"),
+		display_name="测试工具",
 	)
 	assert "below minimum" in (await execute_tool(strict, {"n": 1}, "tc")).error
 	assert "above maximum" in (await execute_tool(strict, {"n": 4}, "tc")).error
@@ -263,14 +266,14 @@ async def test_tool_executor_validation_retry_timeout_and_contract(monkeypatch):
 		nonlocal calls
 		calls += 1
 		if calls == 1:
-			raise RuntimeError("temporary network reset")
+			return ToolOutput.error("temporary network reset")
 		return ToolOutput.text("ok")
 
 	async def no_sleep(delay):
 		return None
 
 	monkeypatch.setattr("axc_agent_engine.tools.executor.asyncio.sleep", no_sleep)
-	retry_tool = ToolDefinition(name="retry", is_read_only=True, execute=flaky)
+	retry_tool = ToolDefinition(name="retry", is_read_only=True, execute=flaky, display_name="测试工具")
 	assert (await execute_tool(retry_tool, {}, "tc")).success is True
 	assert calls == 2
 
@@ -278,13 +281,15 @@ async def test_tool_executor_validation_retry_timeout_and_contract(monkeypatch):
 		return "bad"
 
 	with pytest.raises(TypeError, match="ToolOutput"):
-		await execute_tool(ToolDefinition(name="contract", execute=bad_contract), {}, "tc")
+		await execute_tool(ToolDefinition(name="contract", execute=bad_contract, display_name="测试工具"), {}, "tc")
 
 	async def timeout(args, ctx):
 		raise TimeoutError()
 
-	timed_out = await execute_tool(ToolDefinition(name="timeout", execute=timeout, timeout=3), {}, "tc")
-	assert "timeout (3s)" in timed_out.error
+	with pytest.raises(TimeoutError):
+		await execute_tool(
+			ToolDefinition(name="timeout", execute=timeout, timeout=3, display_name="测试工具"), {}, "tc"
+		)
 
 
 def test_tool_name_mapping_error_and_clear_paths():
@@ -302,11 +307,15 @@ def test_tool_orchestration_timeout_helpers():
 	ctx = ExecutionContext()
 	ctx.runtime.step_timeout = 3
 	registry = ToolRegistry()
-	registry.register(ToolDefinition(name="agent_call", execute=lambda args, ctx: ToolOutput.text("ok")))
-	runtime = tool_runtime({"name": "agent_call", "arguments": {"timeout": 10}, "id": "tc"}, ctx, registry)
+	registry.register(
+		ToolDefinition(name="wait_task", execute=lambda args, ctx: ToolOutput.text("ok"), display_name="测试工具")
+	)
+	runtime = tool_runtime(
+		{"name": "wait_task", "arguments": {"task_id": "child", "timeout_seconds": 10}, "id": "tc"}, ctx, registry
+	)
 	assert _effective_orchestration_timeout(ctx, runtime) == 300
-	runtime.arguments = {"timeout": "bad"}
-	assert _argument_timeout(runtime.arguments) == 0
+	runtime.arguments = {"task_id": "child", "timeout_seconds": "bad"}
+	assert _effective_orchestration_timeout(ctx, runtime) == 300
 
 
 def test_planning_validation_and_routing_edges():
@@ -332,6 +341,7 @@ async def test_planning_checkpoint_and_replan_error_edges():
 	with pytest.raises(SchemaError, match="steps must be objects"):
 		plan_from_state({"payload": {"plan": {"goal": "g", "steps": ["bad"]}}})
 
+	@scripted_text_model
 	class BadLLM:
 		async def ask(self, prompt):
 			raise RuntimeError("down")
@@ -345,9 +355,10 @@ async def test_planning_checkpoint_and_replan_error_edges():
 		],
 	)
 	plan.steps[1].status = plan.steps[1].status.FAILED
-	result = await replan(plan, 2, BadLLM())
-	assert result.replan_count == 1
-	assert result.steps[2].status.value == "skipped"
+	with pytest.raises(RuntimeError, match="down"):
+		await replan(plan, 2, BadLLM())
+	assert plan.replan_count == 0
+	assert plan.steps[2].status.value == "pending"
 
 
 @pytest.mark.asyncio
@@ -375,11 +386,11 @@ async def test_text_false_cannot_authorize_a_tool(structured):
 		await PluginManager([Guard()]).apply_pre_tool_call(ExecutionContext(), "write", {})
 
 
-def test_transform_and_stop_reject_invalid_plugin_results():
+async def test_transform_and_stop_reject_invalid_plugin_results():
 	class InvalidPlugin(BasePlugin):
 		name = "invalid"
 
-		def transform_messages(self, messages, ctx, current_message):
+		async def transform_messages(self, messages, ctx, current_message):
 			return None
 
 		def should_stop(self, ctx):
@@ -388,7 +399,7 @@ def test_transform_and_stop_reject_invalid_plugin_results():
 	manager = PluginManager([InvalidPlugin()])
 	ctx = ExecutionContext()
 	with pytest.raises(TypeError, match="transform_messages"):
-		manager.transform_messages([], ctx, "hello")
+		(await manager.transform_messages([], ctx, "hello"))
 	with pytest.raises(TypeError, match="should_stop"):
 		manager.check_should_stop(ctx)
 
@@ -408,4 +419,4 @@ def test_run_options_reject_mistyped_or_unknown_fields(options):
 	from axc_agent_engine.core.run_request import RunRequest
 
 	with pytest.raises((ValueError, TypeError), match=next(iter(options))):
-		RunRequest.create("hello", run_options=options)
+		RunRequest.create(user_message="hello", context=RunContext(run_options=options))

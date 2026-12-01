@@ -12,7 +12,7 @@ from pydantic import ConfigDict
 from pydantic.dataclasses import dataclass
 
 
-@dataclass(config=ConfigDict(strict=True))
+@dataclass(config=ConfigDict(strict=True, extra="forbid"))
 class CompressionBoundary:
 	"""Persistent summary boundary for one agent/session. 一个 Agent 会话的持久化摘要边界。"""
 
@@ -20,7 +20,7 @@ class CompressionBoundary:
 	session_id: str
 	summary: str = ""
 	round_count: int = 0
-	compressed_rounds: int = 0
+	rounds_covered: int = 0
 	last_message_index: int = 0
 	buffer: list[str] = field(default_factory=list)
 	file_cache: list[dict[str, Any]] = field(default_factory=list)
@@ -45,7 +45,7 @@ class CompressionBoundaryStore(Protocol):
 
 
 class InMemoryCompressionBoundaryStore:
-	"""No-database compression boundary fallback. 无需数据库的压缩边界存储。"""
+	"""In-memory compression boundary storage. 压缩边界内存存储。"""
 
 	def __init__(self) -> None:
 		self._items: dict[tuple[str, str], CompressionBoundary] = {}
@@ -71,50 +71,33 @@ class KVCompressionBoundaryStore:
 	"""CompressionBoundaryStore backed by the generic KVStore protocol. 使用 KVStore 持久化压缩边界。"""
 
 	def __init__(self, kv_store: Any, prefix: str = "compress:boundary:") -> None:
+		if kv_store is None:
+			raise ValueError("KVCompressionBoundaryStore requires a KV store")
 		self.kv_store = kv_store
 		self.prefix = prefix
 
 	async def load(self, agent_name: str, session_id: str) -> CompressionBoundary | None:
-		if not self.kv_store or not session_id:
+		data = await self.kv_store.get(self._key(agent_name, session_id))
+		if data is None:
 			return None
-		key = self._key(agent_name, session_id)
-		data = await self.kv_store.get(key)
-		legacy = f"{self.prefix}{agent_name}:{session_id}"
-		if data is None and key != legacy:
-			data = await self.kv_store.get(legacy)
-		if isinstance(data, dict) and (data.get("agent_name"), data.get("session_id")) == (agent_name, session_id):
-			return CompressionBoundary.from_dict(data)
-		return None
+		boundary = CompressionBoundary.from_dict(data)
+		if (boundary.agent_name, boundary.session_id) != (agent_name, session_id):
+			raise ValueError("Compression boundary belongs to another agent or session")
+		return boundary
 
 	async def save(self, boundary: CompressionBoundary) -> None:
-		if not self.kv_store or not boundary.session_id:
-			return
+		key = self._key(boundary.agent_name, boundary.session_id)
 		boundary.updated_at = time.time()
-		await self.kv_store.set(self._key(boundary.agent_name, boundary.session_id), boundary.to_dict())
+		await self.kv_store.set(key, boundary.to_dict())
 
 	async def delete(self, agent_name: str, session_id: str) -> None:
-		if self.kv_store and session_id:
-			key = self._key(agent_name, session_id)
-			await self.kv_store.delete(key)
-			legacy = f"{self.prefix}{agent_name}:{session_id}"
-			if legacy != key:
-				data = await self.kv_store.get(legacy)
-				if isinstance(data, dict) and (data.get("agent_name"), data.get("session_id")) == (
-					agent_name,
-					session_id,
-				):
-					await self.kv_store.delete(legacy)
+		await self.kv_store.delete(self._key(agent_name, session_id))
 
 	async def clear(self, agent_name: str) -> None:
-		if not self.kv_store:
-			return
-		for prefix in (f"{self.prefix}{agent_name}:", f"v2:{self.prefix}{quote(agent_name, safe='')}:"):
-			for key in await self.kv_store.list_keys(prefix):
-				data = await self.kv_store.get(key)
-				if isinstance(data, dict) and data.get("agent_name") == agent_name:
-					await self.kv_store.delete(key)
+		for key in await self.kv_store.list_keys(f"v2:{self.prefix}{quote(agent_name, safe='')}:"):
+			await self.kv_store.delete(key)
 
 	def _key(self, agent_name: str, session_id: str) -> str:
-		encoded = f"{quote(agent_name, safe='')}:{quote(session_id, safe='')}"
-		prefix = self.prefix if encoded == f"{agent_name}:{session_id}" else f"v2:{self.prefix}"
-		return f"{prefix}{encoded}"
+		if not session_id:
+			raise ValueError("Persistent compression boundary requires a session ID")
+		return f"v2:{self.prefix}{quote(agent_name, safe='')}:{quote(session_id, safe='')}"

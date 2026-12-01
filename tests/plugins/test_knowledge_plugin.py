@@ -3,6 +3,7 @@ import pytest
 from axc_agent_engine.plugins import PluginContext
 from axc_agent_engine.plugins.builtin.knowledge.plugin import (
 	KnowledgePlugin,
+	SearchOptions,
 	_merge_filters,
 	_normalize_document,
 	_normalize_response,
@@ -108,12 +109,9 @@ async def test_knowledge_mounted_index_normalizes_dict_trace_and_merges_filters(
 	)
 
 	payload = await plugin._hybrid_search_payload(
-		"query",
-		top_k=5,
-		candidate_k=0,
+		query="query",
 		filters={"source": "docs", "tenant": "override"},
-		min_score=0.5,
-		include_trace=True,
+		options=SearchOptions(top_k=5, candidate_k=0, min_score=0.5, include_trace=True),
 	)
 
 	assert [item["id"] for item in payload["results"]] == ["high"]
@@ -167,7 +165,7 @@ async def test_knowledge_fail_fast_resource_contract_edges(tmp_path):
 
 	trace = KnowledgePlugin()
 	trace.initialize({}, PluginContext(resources={"knowledge.index": TraceIndex()}))
-	payload = await trace._hybrid_search_payload("x", include_trace=True)
+	payload = await trace._hybrid_search_payload(query="x", options=SearchOptions(include_trace=True))
 	assert payload["results"][0]["id"] == "trace"
 
 
@@ -197,7 +195,7 @@ async def test_knowledge_mounted_documents_sequence_and_provider_errors():
 	plugin.initialize({}, PluginContext(resources={"knowledge.documents": Provider()}))
 	await plugin.on_execution_start(None)
 
-	payload = await plugin._hybrid_search_payload("beta", top_k=5, include_trace=True)
+	payload = await plugin._hybrid_search_payload(query="beta", options=SearchOptions(top_k=5, include_trace=True))
 	bad = KnowledgePlugin()
 	bad.initialize({}, PluginContext(resources={"knowledge.documents": object()}))
 	malformed = KnowledgePlugin()
@@ -244,7 +242,7 @@ async def test_knowledge_vector_store_requires_embedding_and_searches_when_mount
 			}
 		),
 	)
-	payload = await plugin._hybrid_search_payload("q", candidate_k=3, include_trace=True)
+	payload = await plugin._hybrid_search_payload(query="q", options=SearchOptions(candidate_k=3, include_trace=True))
 	empty = KnowledgePlugin()
 	empty.initialize(
 		{},
@@ -317,7 +315,9 @@ async def test_empty_knowledge_results_and_reranker_selection(tmp_path):
 
 	(tmp_path / "doc.md").write_text("alpha guide")
 	ctx = PluginContext(workspace=str(tmp_path), utility_model=AsyncMock())
-	ctx.utility_model.ask.return_value = "[]"
+	from tests.models import TextProvider
+
+	ctx.utility_model = TextProvider(AsyncMock(return_value="[]"))
 	plugin = KnowledgePlugin()
 	plugin.initialize({"sources": ["doc.md"], "query_rewrite": {"enabled": True}, "rerank": {"mode": "llm"}}, ctx)
 	assert plugin.inject_context(ExecutionContext()) == ""

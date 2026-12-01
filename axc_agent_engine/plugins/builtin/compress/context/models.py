@@ -11,8 +11,6 @@ class ContextSummary:
 	"""Structured summary state for older conversation history. 较早会话历史的结构化摘要。"""
 
 	content: str = ""
-	failures: int = 0
-	broken: bool = False
 
 
 @dataclass

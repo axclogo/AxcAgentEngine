@@ -3,16 +3,16 @@
 ## Supported Versions
 
 Security fixes are applied to the latest released minor version unless a release
-note says otherwise. Pre-1.0 APIs may still change, but security fixes are
-treated as high priority.
+note says otherwise. Unreleased source changes require their own validation;
+a local candidate version does not imply a published security release.
 
 ## Reporting a Vulnerability
 
 Do not open a public issue for a suspected vulnerability.
 
-Report security issues by emailing the maintainers listed in the project
-repository, or by using GitHub private vulnerability reporting when it is
-enabled for the repository.
+Use GitHub private vulnerability reporting when enabled, or a private contact
+channel explicitly published by the repository maintainers. Do not include
+secrets or exploit details in a public issue to request that channel.
 
 Please include:
 
@@ -59,6 +59,8 @@ Tools with a non-empty capability are denied unless that capability is listed in
 
 ## Dependency Security
 
-CI runs dependency auditing. Hosts should still audit optional dependencies used
-in their deployment, especially `api`, `knowledge`, MCP, and sandbox-related
-extras.
+This checkout does not contain a GitHub Actions security-audit workflow. Run
+dependency and secret audits explicitly before release, as described in the
+[release checklist](docs/RELEASE_CHECKLIST.md). Hosts must also audit their actual
+deployment dependencies, including the `api`, `mcp`, and `workflow` extras and
+external sandbox/provider integrations. Knowledge has no separate install extra.

@@ -4,12 +4,10 @@ place logic here when multiple plugins already use the same behavior.
 
 from __future__ import annotations
 
-import logging
-import math
+from dataclasses import dataclass
 from typing import Any
 
-from axc_agent_engine.core.errors import ConfigValueError
-from axc_agent_engine.core.events import Event, EventType
+from axc_agent_engine.core.errors import ConfigValueError, ErrorEnvelope
 
 
 def string_array(value: Any, field: str) -> list[str]:
@@ -50,19 +48,6 @@ def artifact_store_from_context(context: dict, plugin_ctx: Any = None) -> Any:
 	return plugin_ctx.artifact_store if plugin_ctx is not None else None
 
 
-def agent_event_callback(exec_ctx: Any):
-	"""English: Bridge dispatcher envelopes into run event sink. 中文：转发子 Agent 事件到当前运行流。"""
-	event_sink = getattr(getattr(exec_ctx, "runtime", None), "event_sink", None) if exec_ctx else None
-	if not event_sink:
-		return None
-
-	def callback(envelope: Any) -> None:
-		event_type = EventType(envelope.type)
-		event_sink(Event(type=event_type, content=envelope.content, metadata=envelope.metadata))
-
-	return callback
-
-
 async def command_log_artifact(path: str, store: Any, metadata: dict):
 	"""Register a complete on-disk stream. 为完整的磁盘输出创建制品引用。"""
 	if store is None:
@@ -77,13 +62,7 @@ async def command_log_artifact(path: str, store: Any, metadata: dict):
 
 
 async def externalize_text(
-	content: Any,
-	artifact_store: Any,
-	threshold_bytes: int,
-	metadata: dict[str, Any],
-	logger: logging.Logger,
-	source: str,
-	preview_chars: int = 0,
+	content: Any, artifact_store: Any, threshold_bytes: int, metadata: dict[str, Any]
 ) -> tuple[Any, Any]:
 	"""Externalize oversized text into ArtifactStore and return (payload, artifact_ref).
 	把超阈值文本外置到 ArtifactStore。"""
@@ -95,7 +74,19 @@ async def externalize_text(
 	return {"artifact_id": ref.id, "size": ref.size, "externalized": True}, ref
 
 
-def bounded_timeout(value: Any) -> float:
-	if type(value) not in (float, int) or (isinstance(value, float) and not math.isfinite(value)):
-		raise ConfigValueError("timeout must be a finite number")
-	return max(1.0, min(value, 3600.0))
+@dataclass(frozen=True)
+class ToolAuditIdentity:
+	"""Tool name and declared authority. 工具名称与声明权限。"""
+
+	tool_name: str
+	capability: str
+	risk_level: str
+
+
+@dataclass(frozen=True)
+class ToolAuditOutcome:
+	"""Authorization decision and its evidence. 授权决定及其证据。"""
+
+	allowed: bool
+	metadata: dict[str, Any]
+	error: ErrorEnvelope | None = None

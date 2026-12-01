@@ -15,7 +15,7 @@ class TestValidateArguments:
 		async def noop(args, ctx):
 			return ToolOutput.text("ok")
 
-		return ToolDefinition(name="test", parameters=parameters, execute=noop)
+		return ToolDefinition(name="test", parameters=parameters, execute=noop, display_name="测试工具")
 
 	def test_no_schema(self):
 		tool = self._make_tool({})
@@ -221,6 +221,7 @@ class TestExecuteToolValidation:
 			name="test_tool",
 			parameters={"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]},
 			execute=noop,
+			display_name="测试工具",
 		)
 		result = await execute_tool(tool, {}, "call-1")
 		assert not result.success
@@ -235,6 +236,7 @@ class TestExecuteToolValidation:
 			name="echo",
 			parameters={"type": "object", "properties": {"msg": {"type": "string"}}, "required": ["msg"]},
 			execute=echo,
+			display_name="测试工具",
 		)
 		result = await execute_tool(tool, {"msg": "hello"}, "call-2")
 		assert result.success
@@ -242,7 +244,7 @@ class TestExecuteToolValidation:
 
 	@pytest.mark.asyncio
 	async def test_no_execute_function(self):
-		tool = ToolDefinition(name="broken", parameters={})
+		tool = ToolDefinition(name="broken", parameters={}, display_name="测试工具")
 		result = await execute_tool(tool, {}, "call-3")
 		assert not result.success
 		assert "no execute function" in result.error
@@ -256,6 +258,7 @@ class TestExecuteToolValidation:
 			name="typed",
 			parameters={"type": "object", "properties": {"count": {"type": "integer"}}, "required": ["count"]},
 			execute=noop,
+			display_name="测试工具",
 		)
 		result = await execute_tool(tool, {"count": "not-int"}, "call-4")
 		assert not result.success

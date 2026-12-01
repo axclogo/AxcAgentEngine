@@ -9,7 +9,7 @@ from copy import deepcopy
 from typing import Any
 
 ContextFactory = Callable[..., dict[str, Any]]
-RUNTIME_RUN_OPTION_KEYS = frozenset({"approval_queue", "response_queue"})
+RUNTIME_RUN_OPTION_KEYS = frozenset({"interaction_channel"})
 
 
 def dict_or_empty(value: dict | None, name: str) -> dict[str, Any]:

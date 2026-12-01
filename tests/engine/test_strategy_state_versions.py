@@ -9,11 +9,14 @@ from pathlib import Path
 
 import pytest
 
-from axc_agent_engine import AgentModels, Engine, Event, InMemoryCheckpointStore, PluginRegistry
+from axc_agent_engine import AgentModels, Event, InMemoryCheckpointStore, PluginRegistry
+from axc_agent_engine.core.context import ExecutionServices
+from axc_agent_engine.engine import EngineServices
 from axc_agent_engine.plugins.config_schema import config_schema
 from axc_agent_engine.plugins.strategy import ExecutionStrategyPlugin
 from axc_agent_engine.plugins.testing import assert_stream_contract
 from axc_agent_engine.runtime.checkpoint import Checkpoint
+from tests.host import host_engine
 
 
 class Writer(ExecutionStrategyPlugin):
@@ -48,7 +51,9 @@ class Reader(Writer):
 def host(path, plugin, store, provider):
 	registry = PluginRegistry()
 	registry.register(plugin)
-	engine = Engine(plugin_registry=registry, checkpoint_store=store)
+	engine = host_engine(
+		plugin_registry=registry, services=EngineServices(execution=ExecutionServices(checkpoint_store=store))
+	)
 	agent = engine.load_agent_template(str(path)).instantiate(models=AgentModels(default=provider))
 	return engine, agent
 
@@ -81,6 +86,11 @@ async def test_restore_snapshot_from_previous_process(tmp_path, mock_llm):
 			("unversioned", {k: v for k, v in checkpoint.state.items() if k != "state_version"}),
 		]:
 			await store.save(replace(checkpoint, run_id=run_id, state=state))
+			if run_id == "unversioned":
+				with pytest.raises(ValueError, match="state_version"):
+					await agent.resume(run_id)
+				assert (await store.latest(run_id)).sequence == checkpoint.sequence
+				continue
 			await assert_stream_contract(agent.resume_stream(run_id), content="saved in another process")
 			after = await store.latest(run_id)
 			assert after.sequence > checkpoint.sequence

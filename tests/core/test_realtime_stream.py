@@ -7,11 +7,11 @@ import pytest
 
 from axc_agent_engine.core.context import ExecutionConfig, ExecutionContext, ExecutionState
 from axc_agent_engine.core.events import EventType
-from axc_agent_engine.core.executor import Executor
 from axc_agent_engine.core.llm_caller import LLMCaller
 from axc_agent_engine.core.plugin_manager import PluginManager
 from axc_agent_engine.core.schema import LLMMessage, LLMResponse, LLMStreamChunk, LLMUsage
 from axc_agent_engine.tools.registry import ToolRegistry
+from tests.host import host_executor
 
 
 class SlowProvider:
@@ -39,7 +39,7 @@ class TestRealtimeStream:
 	async def test_stream_deltas_are_realtime_and_ordered(self):
 		pm = PluginManager([])
 		ctx = ExecutionContext(config=ExecutionConfig(stream=True), state=ExecutionState())
-		executor = Executor(
+		executor = host_executor(
 			llm_caller=LLMCaller(SlowProvider(), None, pm),
 			registry=ToolRegistry(),
 			plugin_manager=pm,
@@ -114,7 +114,7 @@ class TestRealtimeStream:
 		pm = PluginManager([])
 		fallback = FallbackProvider()
 		ctx = ExecutionContext(config=ExecutionConfig(stream=True), state=ExecutionState())
-		executor = Executor(
+		executor = host_executor(
 			llm_caller=LLMCaller(PrimaryProvider(), fallback, pm),
 			registry=ToolRegistry(),
 			plugin_manager=pm,
@@ -151,7 +151,7 @@ class TestRealtimeStream:
 
 		pm = PluginManager([])
 		ctx = ExecutionContext(config=ExecutionConfig(stream=False), state=ExecutionState())
-		executor = Executor(
+		executor = host_executor(
 			llm_caller=LLMCaller(SyncProvider(), None, pm),
 			registry=ToolRegistry(),
 			plugin_manager=pm,

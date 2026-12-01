@@ -1,0 +1,232 @@
+"""Host operations and events share persisted boundaries. 宿主操作和事件共用持久化边界。"""
+
+import asyncio
+from pathlib import Path
+from typing import Any
+
+import pytest
+import yaml
+
+from axc_agent_engine import AgentModels, Engine, EventType, LLMStreamChunk, PluginRegistry
+from axc_agent_engine.engine import EngineServices, EngineStorage
+from axc_agent_engine.plugins.builtin.compress.plugin import CompressPlugin
+from axc_agent_engine.storage.in_memory import InMemoryKVStore
+from tests.host import host_engine
+
+
+def make_engine(tmp_path: Path, model: Any, config: dict | None) -> tuple[Engine, Any]:
+	async def stream(*args: Any, **kwargs: Any) -> Any:
+		reply = await model.chat(*args, **kwargs)
+		yield LLMStreamChunk(content_delta=reply.message.content, finish_reason="stop")
+
+	model.stream = stream
+	registry = PluginRegistry()
+	registry.register(CompressPlugin)
+	engine = host_engine(
+		plugin_registry=registry, services=EngineServices(storage=EngineStorage(kv_store=InMemoryKVStore()))
+	)
+	path = tmp_path / "agent.yaml"
+	plugins = {"compress": {"enabled": True, **config}} if config is not None else {}
+	path.write_text(yaml.safe_dump({"name": "a", "plugins": plugins}))
+	agent = engine.load_agent_template(str(path)).instantiate(models=AgentModels(default=model))
+	return engine, agent
+
+
+async def test_rolling_summary_events_and_manual_boundary(tmp_path: Path, mock_llm: Any) -> None:
+	mock_llm.ask.side_effect = ["first", "second", "manual"]
+	engine, agent = make_engine(tmp_path, mock_llm, {"summary": {"after_rounds": 2}})
+	try:
+		assert await engine.get_compaction_state("a", "s") is None
+		for index in range(5):
+			events = [event async for event in agent.stream(f"message-{index}", session_id="s")]
+			compacted = [e for e in events if e.type == EventType.CONTEXT_COMPACTED]
+			assert len(compacted) == int(index in (1, 3))
+			if compacted:
+				meta = compacted[0].metadata
+				assert meta["agent_name"] == "a" and meta["session_id"] == "s" and meta["trigger"] == "auto"
+				assert meta["rounds_covered"] == index + 1 and meta["created_at"] > 0
+				assert meta["tokens_before"] > 0 and meta["tokens_after"] > 0
+		prompt = mock_llm.ask.call_args_list[1].args[0]
+		assert "first" in prompt and "message-2" in prompt and "message-0" not in prompt
+		before = await engine.get_compaction_state("a", "s")
+		assert (before.summary, before.rounds_covered, before.round_count) == ("second", 4, 5)
+		state = await engine.compact_session("a", "s")
+		assert (state.summary, state.rounds_covered, state.round_count) == ("manual", 5, 5)
+		assert state == await engine.get_compaction_state("a", "s")
+		assert "second" in mock_llm.ask.call_args.args[0] and "message-4" in mock_llm.ask.call_args.args[0]
+		queued = [engine.events.get_nowait() for _ in range(engine.events.qsize())]
+		assert [e.metadata["trigger"] for e in queued] == ["auto", "auto", "manual"]
+		with pytest.raises(ValueError, match="没有可压缩"):
+			await engine.compact_session("a", "s")
+	finally:
+		await engine.close()
+
+
+@pytest.mark.parametrize(
+	"config,message",
+	[
+		(None, "exactly one loaded provider"),
+		({"summary": {"enabled": False}}, "摘要已关闭"),
+		({}, "没有可压缩"),
+		({"boundary": {"enabled": False}}, "持久化已关闭"),
+	],
+)
+async def test_manual_rejects_unavailable_operation(
+	tmp_path: Path, mock_llm: Any, config: dict | None, message: str
+) -> None:
+	engine, _ = make_engine(tmp_path, mock_llm, config)
+	try:
+		with pytest.raises(ValueError, match=message):
+			await engine.compact_session("a", "s")
+		if config is None:
+			with pytest.raises(ValueError, match=message):
+				await engine.get_compaction_state("a", "s")
+	finally:
+		await engine.close()
+
+
+async def test_manual_rejects_running_session_without_waiting(tmp_path: Path, mock_llm: Any) -> None:
+	entered, release = asyncio.Event(), asyncio.Event()
+	reply = mock_llm.chat.return_value
+
+	async def chat(*args: Any, **kwargs: Any) -> Any:
+		entered.set()
+		await release.wait()
+		return reply
+
+	mock_llm.chat.side_effect = chat
+	engine, agent = make_engine(tmp_path, mock_llm, {})
+	run = asyncio.create_task(agent.chat("input", session_id="s"))
+	try:
+		await asyncio.wait_for(entered.wait(), 1)
+		with pytest.raises(RuntimeError, match="Session is busy"):
+			await asyncio.wait_for(engine.compact_session("a", "s"), 0.1)
+	finally:
+		release.set()
+		await run
+		await engine.close()
+
+
+async def test_failure_event_and_unchanged_persisted_summary(tmp_path: Path, mock_llm: Any) -> None:
+	engine, agent = make_engine(tmp_path, mock_llm, {"summary": {"after_rounds": 2}})
+	try:
+		await agent.chat("one", session_id="s")
+		await engine.compact_session("a", "s")
+		await agent.chat("two", session_id="s")
+		previous = await engine.get_compaction_state("a", "s")
+		mock_llm.ask.side_effect = RuntimeError("provider unavailable")
+		with pytest.raises(RuntimeError, match="provider unavailable"):
+			await engine.compact_session("a", "s")
+		assert await engine.get_compaction_state("a", "s") == previous
+		failed = engine.events.get_nowait()
+		assert failed.type == EventType.CONTEXT_COMPACTED
+		failed = engine.events.get_nowait()
+		assert failed.type == EventType.CONTEXT_COMPACTION_FAILED
+		assert failed.metadata == {
+			"agent_name": "a",
+			"session_id": "s",
+			"trigger": "manual",
+			"error": "provider unavailable",
+		}
+		events = []
+		with pytest.raises(RuntimeError, match="provider unavailable"):
+			async for event in agent.stream("three", session_id="s"):
+				events.append(event)
+		assert events[-1].type == EventType.CONTEXT_COMPACTION_FAILED
+		assert events[-1].metadata["trigger"] == "auto"
+	finally:
+		await engine.close()
+
+
+async def test_host_operation_contract_and_identity_errors(
+	tmp_path: Path, mock_llm: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+	from unittest.mock import AsyncMock
+
+	engine, agent = make_engine(tmp_path, mock_llm, {})
+	try:
+		assert engine.plugin_registry.get_plugin_declaration("compress").host_operations
+		assert engine.resources is not None
+		with pytest.raises(ValueError, match="Agent is not loaded"):
+			await engine.get_compaction_state("missing", "s")
+		with pytest.raises(ValueError, match="nonempty"):
+			await engine.compact_session("a", "")
+		monkeypatch.setattr(agent, "call_host_operation", AsyncMock(return_value={"summary": "fake"}))
+		with pytest.raises(TypeError, match="CompactionState"):
+			await engine.get_compaction_state("a", "s")
+		monkeypatch.setattr(agent, "call_host_operation", AsyncMock(return_value=None))
+		with pytest.raises(RuntimeError, match="did not produce"):
+			await engine.compact_session("a", "s")
+	finally:
+		await engine.close()
+
+
+async def test_manual_compaction_excludes_same_session_only(tmp_path: Path, mock_llm: Any) -> None:
+	entered, release = asyncio.Event(), asyncio.Event()
+
+	async def summarize(prompt: str) -> str:
+		entered.set()
+		await release.wait()
+		return "manual summary"
+
+	engine, agent = make_engine(tmp_path, mock_llm, {})
+	await agent.chat("history", session_id="s")
+	mock_llm.ask.side_effect = summarize
+	operation = asyncio.create_task(engine.compact_session("a", "s"))
+	try:
+		await asyncio.wait_for(entered.wait(), 1)
+		with pytest.raises(RuntimeError, match="Session is busy"):
+			await engine.compact_session("a", "s")
+		assert await asyncio.wait_for(agent.chat("parallel", session_id="other"), 1) == "hello"
+		with pytest.raises(ValueError, match="nonempty"):
+			async with agent._session_gate.exclusive(""):
+				pytest.fail("empty scope admitted")
+	finally:
+		release.set()
+		await operation
+		await engine.close()
+
+
+async def test_compaction_survives_reloading_agent(tmp_path: Path, mock_llm: Any) -> None:
+	engine, agent = make_engine(tmp_path, mock_llm, {"summary": {"after_rounds": 2}})
+	try:
+		await agent.chat("old one", session_id="s")
+		await agent.chat("old two", session_id="s")
+		await agent.chat("new one", session_id="s")
+		before = await engine.get_compaction_state("a", "s")
+		await engine.unload_agent("a")
+		engine.load_agent_template(str(tmp_path / "agent.yaml")).instantiate(models=AgentModels(default=mock_llm))
+		assert await engine.get_compaction_state("a", "s") == before
+		state = await engine.compact_session("a", "s")
+		assert state.rounds_covered == state.round_count == 3
+		assert "test response" in mock_llm.ask.call_args.args[0] and "new one" in mock_llm.ask.call_args.args[0]
+	finally:
+		await engine.close()
+
+
+@pytest.mark.parametrize("failure", ["empty", "storage"])
+async def test_summary_or_storage_failure_preserves_boundary(
+	tmp_path: Path, mock_llm: Any, failure: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+	from unittest.mock import AsyncMock
+
+	engine, agent = make_engine(tmp_path, mock_llm, {})
+	try:
+		await agent.chat("initial", session_id="s")
+		await engine.compact_session("a", "s")
+		await agent.chat("pending", session_id="s")
+		before = await engine.get_compaction_state("a", "s")
+		if failure == "empty":
+			mock_llm.ask.return_value = " "
+			error, message = ValueError, "empty summary"
+		else:
+			plugin = next(p for p in agent._plugin_manager.plugins if p.name == "compress")
+			monkeypatch.setattr(plugin._boundary_store, "save", AsyncMock(side_effect=OSError("disk failure")))
+			error, message = OSError, "disk failure"
+		with pytest.raises(error, match=message):
+			await engine.compact_session("a", "s")
+		assert await engine.get_compaction_state("a", "s") == before
+		last = [engine.events.get_nowait() for _ in range(engine.events.qsize())][-1]
+		assert last.type == EventType.CONTEXT_COMPACTION_FAILED
+	finally:
+		await engine.close()

@@ -13,7 +13,7 @@ from typing import Any
 
 
 @dataclass
-class ArtifactRef:
+class ToolArtifactRef:
 	"""Reference to an externally stored artifact.
 	已存储 artifact 的引用，大内容存储在外部。"""
 
@@ -29,7 +29,7 @@ class ArtifactRef:
 		return {"id": self.id, "kind": self.kind, "size": self.size, "metadata": deepcopy(self.metadata)}
 
 	@classmethod
-	def from_dict(cls, d: dict[str, Any]) -> ArtifactRef:
+	def from_dict(cls, d: dict[str, Any]) -> ToolArtifactRef:
 		return cls(id=d["id"], kind=d["kind"], size=d["size"], metadata=deepcopy(d.get("metadata", {})))
 
 
@@ -44,18 +44,22 @@ class ToolOutput:
 	content_type: str = "text"  # English: text | json | table | file | error. 中文：内容类型枚举。
 	summary: str = ""
 	llm_view: str = ""
-	artifacts: list[ArtifactRef] = field(default_factory=list)
+	artifacts: list[ToolArtifactRef] = field(default_factory=list)
 	metadata: dict[str, Any] = field(default_factory=dict)
 	is_error: bool = False
+	context_records: dict[str, dict] = field(default_factory=dict)
 
 	def __post_init__(self) -> None:
 		self.content = deepcopy(self.content)
 		self.llm_view = str(self.llm_view) if self.llm_view else ""
-		self.artifacts = [ArtifactRef.from_dict(artifact.to_dict()) for artifact in self.artifacts]
+		self.artifacts = [ToolArtifactRef.from_dict(artifact.to_dict()) for artifact in self.artifacts]
 		self.metadata = deepcopy(self.metadata)
+		self.context_records = deepcopy(self.context_records)
 
-	def context_view(self, max_chars: int = 0) -> str:
+	def context_view(self) -> str:
 		"""English: LLM context view. 中文：写入 LLM 上下文的完整工具结果视图。"""
+		if self.context_records:
+			return json.dumps(self.content, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
 		if self.is_error:
 			content_str = self._content_as_str()
 			return f"[错误] {content_str}"
@@ -71,11 +75,11 @@ class ToolOutput:
 			view += f"\n[附件：{refs}]"
 		return view
 
-	def display_view(self, max_chars: int = 0) -> str:
+	def display_view(self) -> str:
 		"""English: UI/event display view. 中文：用于事件和 UI 展示的结果视图。"""
 		return self._content_as_str()
 
-	def durable_summary(self, max_chars: int = 4000) -> str:
+	def durable_summary(self) -> str:
 		"""English: Return long-lived tool facts. 中文：返回后续轮次必须保留的工具结果摘要。"""
 		value = self.metadata.get("durable_summary", "")
 		if not value:
@@ -93,9 +97,10 @@ class ToolOutput:
 			content_type=self.content_type,
 			summary=self.summary,
 			llm_view=self.llm_view,
-			artifacts=[ArtifactRef.from_dict(artifact.to_dict()) for artifact in self.artifacts],
+			artifacts=[ToolArtifactRef.from_dict(artifact.to_dict()) for artifact in self.artifacts],
 			metadata={**deepcopy(self.metadata), **deepcopy(metadata)},
 			is_error=self.is_error,
+			context_records=self.context_records,
 		)
 
 	def _content_as_str(self) -> str:
@@ -112,6 +117,7 @@ class ToolOutput:
 			"artifacts": [a.to_dict() for a in self.artifacts],
 			"metadata": deepcopy(self.metadata),
 			"is_error": self.is_error,
+			"context_records": deepcopy(self.context_records),
 		}
 
 	@classmethod
@@ -121,9 +127,10 @@ class ToolOutput:
 			content_type=d.get("content_type", "text"),
 			summary=d.get("summary", ""),
 			llm_view=d.get("llm_view", ""),
-			artifacts=[ArtifactRef.from_dict(a) for a in d.get("artifacts", [])],
+			artifacts=[ToolArtifactRef.from_dict(a) for a in d.get("artifacts", [])],
 			metadata=deepcopy(d.get("metadata", {})),
 			is_error=d.get("is_error", False),
+			context_records=d.get("context_records", {}),
 		)
 
 	@classmethod

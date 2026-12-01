@@ -17,65 +17,36 @@ from typing import Any
 
 import yaml
 
-from axc_agent_engine.agent import Agent
-from axc_agent_engine.core.context import ExecutionServices
+from axc_agent_engine.agent import Agent, AgentDefinition, AgentResources, AgentScheduling
+from axc_agent_engine.core.compaction import CompactionState
+from axc_agent_engine.core.context import ExecutionPorts, ExecutionServices
 from axc_agent_engine.core.errors import ConfigError, PluginInitError, SchemaError
+from axc_agent_engine.core.events import Event
 from axc_agent_engine.core.run_context import dict_or_empty
 from axc_agent_engine.core.schema import AgentConfig
 from axc_agent_engine.core.session_manager import SessionManager
+from axc_agent_engine.llm.models import AgentModels
 from axc_agent_engine.llm.provider import LLMProvider
 from axc_agent_engine.plugins.context import PluginContext, agent_info_from_runtime, model_info_from_models
-from axc_agent_engine.plugins.loader import initialized_plugins
+from axc_agent_engine.plugins.loader import PluginCleanup, initialized_plugins
 from axc_agent_engine.plugins.registry import PluginRegistry
 from axc_agent_engine.runtime.concurrency import ConcurrencyConfig, ExecutionLimiter
 from axc_agent_engine.runtime.input import InputProvider, PassthroughInputProvider
-from axc_agent_engine.runtime.policy import PolicyEvaluator
 from axc_agent_engine.runtime.resources import ResourceRegistry, ensure_resource_registry
 from axc_agent_engine.runtime.run_control import RunControlRegistry
-from axc_agent_engine.runtime.sandbox_models import CommandExecutor
-from axc_agent_engine.storage.artifact_store import ArtifactStore
 from axc_agent_engine.storage.protocols import (
-	AuditSink,
-	CheckpointStore,
 	KVStore,
-	MessageBus,
 	MessagePersistence,
 	SpanStore,
 )
+from axc_agent_engine.tasks.execution import AgentTaskExecutor
+from axc_agent_engine.tasks.requirements import RequirementService
+from axc_agent_engine.tasks.runtime import TaskResources, TaskRuntime
 from axc_agent_engine.tools.name_mapping import ToolNameMappingConfig
 from axc_agent_engine.tools.registry import ToolRegistry
 from axc_agent_engine.workflow import WorkflowRuntime
 
 logger = logging.getLogger(__name__)
-
-_RESOURCE_OVERRIDE_PATHS = {
-	"plugins.knowledge.index",
-	"plugins.knowledge.documents",
-	"plugins.knowledge.embedding",
-	"plugins.knowledge.vector_store",
-	"plugins.knowledge.reranker",
-	"plugins.graph.store",
-	"plugins.skill.catalog",
-	"plugins.tracing.exporter",
-}
-
-
-@dataclass(frozen=True)
-class AgentModels:
-	"""Model objects bound to one Agent instance.
-	中文：绑定到单个 Agent 实例的模型对象。"""
-
-	default: LLMProvider
-	utility: LLMProvider | None = None
-	fallback: LLMProvider | None = None
-
-	def __post_init__(self) -> None:
-		if self.default is None:
-			raise ConfigError("AgentModels.default is required")
-
-	@property
-	def utility_or_default(self) -> LLMProvider:
-		return self.utility or self.default
 
 
 class AgentConfigLoader:
@@ -94,6 +65,31 @@ class AgentConfigLoader:
 		return path, config, _system_prompt(config, path)
 
 
+@dataclass(frozen=True)
+class EngineStorage:
+	"""Host-owned persistence ports. 宿主持有的持久化端口。"""
+
+	kv_store: KVStore | None = None
+	message_persistence: MessagePersistence | None = None
+	span_store: SpanStore | None = None
+
+
+@dataclass(frozen=True)
+class EngineServices:
+	"""Host infrastructure, independent of plugin selection. 宿主基础设施独立于插件选择。"""
+
+	storage: EngineStorage | None = None
+	execution: ExecutionPorts | None = None
+	input_provider: InputProvider | None = None
+	workflow_runtime_factory: Callable[[], WorkflowRuntime] | None = None
+
+	def __post_init__(self) -> None:
+		if isinstance(self.execution, ExecutionServices) and any(
+			getattr(self.execution, name) is not None for name in ("run_control", "task_runtime", "event_queue")
+		):
+			raise ValueError("EngineServices cannot inject engine-owned run_control, task_runtime or event_queue")
+
+
 class Engine:
 	"""Agent 执行引擎。
 
@@ -102,59 +98,86 @@ class Engine:
 
 	def __init__(
 		self,
-		kv_store: KVStore | None = None,
-		message_persistence: MessagePersistence | None = None,
-		span_store: SpanStore | None = None,
-		message_bus: MessageBus | None = None,
-		artifact_store: ArtifactStore | None = None,
-		audit_sink: AuditSink | None = None,
-		checkpoint_store: CheckpointStore | None = None,
-		command_executor: CommandExecutor | None = None,
-		policy_evaluator: PolicyEvaluator | None = None,
-		workflow_runtime_factory: Callable[[], WorkflowRuntime] | None = None,
-		input_provider: InputProvider | None = None,
+		*,
 		resources: dict[str, object] | ResourceRegistry | None = None,
 		concurrency: ConcurrencyConfig | None = None,
 		plugin_registry: PluginRegistry | None = None,
+		task_resources: TaskResources | None = None,
+		services: EngineServices | None = None,
 	) -> None:
-		from axc_agent_engine.core.dispatcher import AgentMessageDispatcher
-
+		services = services if services is not None else EngineServices()
+		execution = services.execution if services.execution is not None else ExecutionPorts()
+		storage = services.storage if services.storage is not None else EngineStorage()
+		self.events: asyncio.Queue[Event] = asyncio.Queue()
 		self._config_loader = AgentConfigLoader()
-		self._kv_store = kv_store
-		self._message_persistence = message_persistence
-		self._span_store = span_store
-		self._message_bus = message_bus
-		self._artifact_store = artifact_store
-		self._audit_sink = audit_sink
-		self._checkpoint_store = checkpoint_store
-		self._command_executor = command_executor
-		self._workflow_runtime_factory = workflow_runtime_factory
-		self._policy_evaluator = policy_evaluator
-		self._input_provider = input_provider or PassthroughInputProvider()
+		self._bind_host_ports(services, storage, execution)
 		self._resources = ensure_resource_registry(resources)
 		self._run_control = RunControlRegistry()
 		self._concurrency = concurrency or ConcurrencyConfig()
-		self._plugin_registry = plugin_registry or PluginRegistry()
+		self._plugin_registry = PluginRegistry() if plugin_registry is None else plugin_registry
 		self._engine_limiter = ExecutionLimiter(
 			self._concurrency.max_engine_concurrent_runs,
 			self._concurrency.queue_timeout,
 			name="engine",
 		)
-		self._dispatcher: AgentMessageDispatcher | None = None
-		if message_bus:
-			self._dispatcher = AgentMessageDispatcher(message_bus=message_bus)
 		self._execution_services = ExecutionServices(
-			artifact_store=artifact_store,
-			message_bus=message_bus,
-			dispatcher=self._dispatcher,
-			audit_sink=audit_sink,
-			checkpoint_store=checkpoint_store,
-			command_executor=command_executor,
-			policy_evaluator=policy_evaluator,
+			event_queue=self.events,
+			artifact_store=execution.artifact_store,
+			message_bus=execution.message_bus,
+			audit_sink=execution.audit_sink,
+			checkpoint_store=execution.checkpoint_store,
+			command_executor=execution.command_executor,
+			policy_evaluator=execution.policy_evaluator,
 			run_control=self._run_control,
 		)
 		self._agents: dict[str, Agent] = {}
-		self._pending_plugin_closes: set[asyncio.Task] = set()
+		self._closed = False
+		self._close_task: asyncio.Task | None = None
+		task_executor = AgentTaskExecutor(self.get_agent, task_resources.run_options if task_resources else None)
+		self._tasks = (
+			TaskRuntime(task_resources, task_executor, task_executor.reconcile) if task_resources is not None else None
+		)
+		self._execution_services.task_runtime = self._tasks
+		self._pending_plugin_closes: set[PluginCleanup] = set()
+
+	def _bind_host_ports(self, services: EngineServices, storage: EngineStorage, execution: ExecutionPorts) -> None:
+		self._kv_store = storage.kv_store
+		self._message_persistence = storage.message_persistence
+		self._span_store = storage.span_store
+		self._message_bus = execution.message_bus
+		self._artifact_store = execution.artifact_store
+		self._workflow_runtime_factory = services.workflow_runtime_factory
+		self._input_provider = (
+			PassthroughInputProvider() if services.input_provider is None else services.input_provider
+		)
+
+	async def get_compaction_state(self, agent_name: str, session_id: str) -> CompactionState | None:
+		return await self._compaction_operation("get_compaction_state", agent_name, session_id)
+
+	async def compact_session(self, agent_name: str, session_id: str) -> CompactionState:
+		state = await self._compaction_operation("compact_session", agent_name, session_id)
+		if state is None:
+			raise RuntimeError("Compaction did not produce a boundary")
+		return state
+
+	async def _compaction_operation(self, operation: str, agent_name: str, session_id: str) -> CompactionState | None:
+		agent = self.get_agent(agent_name)
+		if agent is None:
+			raise ValueError(f"Agent is not loaded: {agent_name}")
+		result = await agent.call_host_operation(operation, session_id)
+		if result is not None and not isinstance(result, CompactionState):
+			raise TypeError("Compaction operation must return CompactionState or None")
+		return result
+
+	@property
+	def tasks(self) -> TaskRuntime:
+		if self._tasks is None:
+			raise ValueError("TaskResources must be explicitly injected into Engine")
+		return self._tasks
+
+	@property
+	def requirements(self) -> RequirementService:
+		return self.tasks.requirements
 
 	@property
 	def resources(self) -> ResourceRegistry:
@@ -181,32 +204,15 @@ class Engine:
 		overrides: dict[str, Any] | None = None,
 	) -> Agent:
 		config, system_prompt = template._materialize(overrides)
+		if self._closed:
+			raise RuntimeError("Engine is closed")
+		if config.name in self._agents:
+			raise ConfigError(f"Agent is already loaded: {config.name}; unload it before replacement")
 		resources = self._build_instance_resources(mounts)
 		agent_default = models.default
 		agent_fallback = models.fallback
 		agent_utility = models.utility_or_default
-		plugin_ctx = PluginContext(
-			default_model=agent_default,
-			fallback_model=agent_fallback,
-			utility_model=agent_utility,
-			kv_store=self._kv_store,
-			message_persistence=self._message_persistence,
-			span_store=self._span_store,
-			message_bus=self._message_bus,
-			artifact_store=self._artifact_store,
-			resources=resources,
-			dispatcher=self._dispatcher,
-			workspace=config.runtime.workspace,
-			agent_getter=self.get_agent,
-			agent_lister=self.list_agents,
-			model_info=model_info_from_models(agent_default, agent_fallback, agent_utility),
-			agent_info=agent_info_from_runtime(
-				name=config.name,
-				description=config.description,
-				workspace=config.runtime.workspace,
-				routing_mode=config.runtime.routing.mode,
-			),
-		)
+		plugin_ctx = self._plugin_context(config, models, resources)
 		# Plugins can register tools during initialization. 插件可在初始化阶段注册工具。
 		registry = ToolRegistry(name_mapping=self._provider_tool_name_mapping(agent_default))
 		plugin_ctx.tool_registry = registry
@@ -215,28 +221,54 @@ class Engine:
 			plugins_raw, plugin_ctx, self._plugin_registry, self._pending_plugin_closes
 		) as active_plugins:
 			agent = Agent(
-				name=config.name,
-				description=config.description,
-				system_prompt=system_prompt,
-				runtime=config.runtime,
 				plugins=active_plugins,
-				default_model=agent_default,
-				fallback_model=agent_fallback,
-				utility_model=agent_utility,
-				session_manager=SessionManager(config.name, persistence=self._message_persistence),
-				registry=registry,
-				services=self._execution_services,
-				input_provider=self._input_provider,
-				workflow_runtime=self._workflow_runtime_factory() if self._workflow_runtime_factory else None,
-				engine_limiter=self._engine_limiter,
-				metadata=dict_or_empty(metadata, "metadata"),
+				definition=AgentDefinition(
+					name=config.name,
+					description=config.description,
+					system_prompt=system_prompt,
+					runtime=config.runtime,
+					metadata=dict_or_empty(metadata, "metadata"),
+				),
+				models=AgentModels(default=agent_default, fallback=agent_fallback, utility=agent_utility),
+				resources=AgentResources(
+					session_manager=SessionManager(config.name, persistence=self._message_persistence),
+					registry=registry,
+					services=self._execution_services,
+					input_provider=self._input_provider,
+					scheduling=AgentScheduling(
+						workflow_runtime=self._workflow_runtime_factory() if self._workflow_runtime_factory else None,
+						engine_limiter=self._engine_limiter,
+					),
+				),
 			)
 			if agent._strategy.name in plugins_raw and not plugins_raw[agent._strategy.name]["enabled"]:
 				raise PluginInitError(f"Execution strategy {agent._strategy.name} is disabled")
-			if self._dispatcher:
-				self._dispatcher.run_agent_consumer(agent)
 			self._agents[config.name] = agent
 		return agent
+
+	def _plugin_context(self, config: AgentConfig, models: AgentModels, resources: ResourceRegistry) -> PluginContext:
+		return PluginContext(
+			task_runtime=self._tasks,
+			default_model=models.default,
+			fallback_model=models.fallback,
+			utility_model=models.utility_or_default,
+			kv_store=self._kv_store,
+			message_persistence=self._message_persistence,
+			span_store=self._span_store,
+			message_bus=self._message_bus,
+			artifact_store=self._artifact_store,
+			resources=resources,
+			workspace=config.runtime.workspace,
+			agent_getter=self.get_agent,
+			agent_lister=self.list_agents,
+			model_info=model_info_from_models(models.default, models.fallback, models.utility_or_default),
+			agent_info=agent_info_from_runtime(
+				name=config.name,
+				description=config.description,
+				workspace=config.runtime.workspace,
+				strategy=config.runtime.strategy,
+			),
+		)
 
 	def get_agent(self, name: str) -> Agent | None:
 		return self._agents.get(name)
@@ -250,24 +282,44 @@ class Engine:
 		return self._run_control.cancel(run_id, reason)
 
 	async def unload_agent(self, name: str) -> None:
-		agent = self._agents.pop(name, None)
-		if agent:
-			if self._dispatcher:
-				await self._dispatcher.stop_consumer(name)
+		agent = self._agents.get(name)
+		if agent is not None:
 			await agent.close()
+			if self._agents.get(name) is agent:
+				self._agents.pop(name)
 
-	async def close(self, timeout: float = 30.0) -> None:
-		"""Stop consumers, close agents and await pending rollback. 停止消费者、关闭 Agent 并等待回滚。"""
-		if self._dispatcher:
-			await self._dispatcher.stop_all()
+	async def close(self) -> None:
+		"""Stop task workers, close agents and await pending rollback. 停止任务执行、关闭 Agent 并等待回滚。"""
 		for agent in self._agents.values():
-			await agent.close()
-		self._agents.clear()
-		await self._finish_plugin_closes()
+			agent.check_shutdown()
+		for agent in self._agents.values():
+			agent.stop_admission()
+		self._closed = True
+		if self._close_task is None or self._close_task.done() and self._close_task.exception() is not None:
+			self._close_task = asyncio.create_task(self._close_resources())
+		await asyncio.shield(self._close_task)
+
+	async def _close_resources(self) -> None:
+		operations = [self.unload_agent(name) for name in tuple(self._agents)]
+		if self._tasks is not None:
+			operations.insert(0, self._tasks.close())
+		operations.append(self._finish_plugin_closes())
+		results = await asyncio.gather(*operations, return_exceptions=True)
+		errors = [error for error in results if isinstance(error, BaseException)]
+		if errors:
+			raise BaseExceptionGroup("Engine cleanup failed", errors)
 
 	async def _finish_plugin_closes(self) -> None:
-		if self._pending_plugin_closes:
-			await asyncio.shield(asyncio.gather(*self._pending_plugin_closes))
+		pending = tuple(self._pending_plugin_closes)
+		results = await asyncio.gather(*(cleanup.finish() for cleanup in pending), return_exceptions=True)
+		errors = []
+		for cleanup, result in zip(pending, results):
+			if isinstance(result, BaseException):
+				errors.append(result)
+			else:
+				self._pending_plugin_closes.discard(cleanup)
+		if errors:
+			raise BaseExceptionGroup("Plugin rollback failed", errors)
 
 	@staticmethod
 	def _provider_tool_name_mapping(provider: LLMProvider) -> ToolNameMappingConfig | None:
@@ -324,8 +376,11 @@ class AgentTemplate:
 		"""Finish pending rollback before a failed bind returns. 绑定失败时等待异步回滚完成。"""
 		try:
 			return self.instantiate(models=models, mounts=mounts, metadata=metadata, overrides=overrides)
-		except BaseException:
-			await self._engine._finish_plugin_closes()
+		except BaseException as original:
+			try:
+				await self._engine._finish_plugin_closes()
+			except (BaseExceptionGroup, asyncio.CancelledError) as cleanup:
+				raise BaseExceptionGroup("Agent initialization and rollback failed", [original, cleanup]) from None
 			raise
 
 	def _materialize(self, overrides: dict[str, Any] | None = None) -> tuple[AgentConfig, str]:
@@ -352,8 +407,6 @@ def _system_prompt(config: AgentConfig, path: Path) -> str:
 def _apply_overrides(raw: dict[str, Any], overrides: dict[str, Any]) -> None:
 	for path, value in overrides.items():
 		path = str(path)
-		if path in _RESOURCE_OVERRIDE_PATHS:
-			raise SchemaError(f"{path} is a runtime resource; bind it with mounts, not overrides")
 		if not _is_yaml_value(value):
 			raise SchemaError("Agent overrides only accept YAML-serializable values; bind runtime objects with mounts")
 		parts = str(path).split(".")

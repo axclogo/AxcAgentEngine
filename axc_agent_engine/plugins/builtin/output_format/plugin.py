@@ -8,6 +8,7 @@ from axc_agent_engine.core.errors import ErrorCategory, ErrorEnvelope, PluginErr
 from axc_agent_engine.core.schema import ToolDefinition
 from axc_agent_engine.plugins.base import BasePlugin
 from axc_agent_engine.plugins.builtin.config_schemas import OUTPUT_FORMAT_CONFIG_SCHEMA
+from axc_agent_engine.plugins.builtin.declarations import CAPABILITY_DECLARATIONS, TOOL_DECLARATIONS, TOOL_DESCRIPTIONS
 from axc_agent_engine.plugins.builtin.output_format.support import OutputFormatService
 
 if TYPE_CHECKING:
@@ -29,6 +30,8 @@ class OutputFormatPlugin(BasePlugin):
 	priority = 95
 	version = "1.0.0"
 	config_schema = OUTPUT_FORMAT_CONFIG_SCHEMA
+	tool_declarations = TOOL_DECLARATIONS["output_format"]
+	capability_declarations = CAPABILITY_DECLARATIONS["output_format"]
 
 	def initialize(self, config: dict, plugin_ctx: "PluginContext") -> None:
 		self._type = config.get("type", "")
@@ -90,7 +93,8 @@ class OutputFormatPlugin(BasePlugin):
 		return [
 			ToolDefinition(
 				name="output_format_validate",
-				description="根据已配置的输出格式契约校验草稿内容。",
+				display_name="校验输出格式",
+				description=TOOL_DESCRIPTIONS["output_format_validate"],
 				parameters={
 					"type": "object",
 					"properties": {

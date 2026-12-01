@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from axc_agent_engine.core.errors import LLMError
+from axc_agent_engine.llm.calls import auxiliary_text
 
 
 @dataclass(frozen=True)
@@ -216,9 +217,11 @@ class OutputRepairer:
 		if self.repair_timeout:
 			import asyncio
 
-			result = await asyncio.wait_for(self.utility_model.ask(prompt), timeout=self.repair_timeout)
+			result = await asyncio.wait_for(
+				auxiliary_text(self.utility_model, prompt, purpose="support.service"), timeout=self.repair_timeout
+			)
 		else:
-			result = await self.utility_model.ask(prompt)
+			result = await auxiliary_text(self.utility_model, prompt, purpose="support.service")
 		return strip_code_fence(result.strip()) if result else self.local_repair(content)
 
 	def local_repair(self, content: str) -> str:

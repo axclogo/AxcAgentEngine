@@ -4,8 +4,10 @@ from __future__ import annotations
 
 from typing import Any
 
+from axc_agent_engine.core.context_budget import message_tokens
 from axc_agent_engine.plugins.builtin.compress.context.models import PackedContext
-from axc_agent_engine.plugins.builtin.compress.context.normalizer import estimate_tokens, public_message
+from axc_agent_engine.plugins.builtin.compress.context.normalizer import public_message
+from axc_agent_engine.tasks.errors import TaskError, TaskErrorCode
 
 
 def pack_context(
@@ -27,9 +29,10 @@ def pack_context(
 	required_groups = _required_groups(messages, groups)
 	selected_groups = set(required_groups)
 	used = sum(_group_tokens(messages, groups[index]) for index in required_groups)
+	if used > budget:
+		raise TaskError(TaskErrorCode.REQUIRED_INPUT_OVERFLOW, "Required messages exceed the context window budget")
 
 	# English: Prefer the newest optional context; 中文：优先保留最新的可选上下文。
-	# English: Required groups may exceed budget to preserve semantics; 中文：必需分组可超预算保留，以维持请求语义。
 	for group_index in range(len(groups) - 1, -1, -1):
 		if group_index in selected_groups:
 			continue
@@ -71,14 +74,21 @@ def _tool_call_groups(messages: list[dict[str, Any]]) -> dict[int, list[int]]:
 	for index, message in enumerate(messages):
 		if message.get("role") != "tool":
 			continue
-		assistant_index = call_to_assistant.get(message.get("tool_call_id"))
+		assistant_index = call_to_assistant.get(message.get("tool_call_id", ""))
 		if assistant_index is not None:
 			grouped.setdefault(assistant_index, {assistant_index}).add(index)
 	return {index: sorted(group) for index, group in grouped.items()}
 
 
 def _required_groups(messages: list[dict[str, Any]], groups: list[list[int]]) -> set[int]:
-	required = {i for i, group in enumerate(groups) if any(messages[index].get("role") == "system" for index in group)}
+	required = {
+		i
+		for i, group in enumerate(groups)
+		if any(
+			messages[index].get("role") == "system" and not messages[index].get("metadata", {}).get("optional_context")
+			for index in group
+		)
+	}
 	for group_index in range(len(groups) - 1, -1, -1):
 		if any(messages[index].get("role") == "user" for index in groups[group_index]):
 			required.add(group_index)
@@ -94,9 +104,5 @@ def _pinned_message(message: dict[str, Any]) -> bool:
 	return isinstance(metadata, dict) and bool(metadata.get("durable") or metadata.get("durable_summary"))
 
 
-def _message_tokens(message: dict[str, Any]) -> int:
-	return int(message.get("token_estimate") or estimate_tokens(message.get("content", "")))
-
-
 def _group_tokens(messages: list[dict[str, Any]], group: list[int]) -> int:
-	return sum(_message_tokens(messages[index]) for index in group)
+	return sum(message_tokens(messages[index]) for index in group)

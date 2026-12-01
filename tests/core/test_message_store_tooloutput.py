@@ -2,7 +2,7 @@
 
 from axc_agent_engine.core.message_store import MessageStore
 from axc_agent_engine.tools.executor import ToolResult
-from axc_agent_engine.tools.tool_output import ArtifactRef, ToolOutput
+from axc_agent_engine.tools.tool_output import ToolArtifactRef, ToolOutput
 
 
 class TestMessageStoreToolOutput:
@@ -53,7 +53,7 @@ class TestMessageStoreToolOutput:
 
 	def test_append_with_artifacts_shows_refs(self):
 		ms = MessageStore()
-		ref = ArtifactRef(id="abc123", kind="text", size=5000)
+		ref = ToolArtifactRef(id="abc123", kind="text", size=5000)
 		output = ToolOutput(content="data", content_type="text", artifacts=[ref])
 		results = [ToolResult(tool_call_id="1", tool_name="t", arguments={}, output=output, success=True)]
 		ms.append_tool_results(results)

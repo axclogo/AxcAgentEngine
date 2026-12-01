@@ -5,9 +5,10 @@ from typing import ClassVar
 import pytest
 import yaml
 
-from axc_agent_engine import AgentModels, BasePlugin, Engine, PluginRegistry
+from axc_agent_engine import AgentModels, BasePlugin, PluginRegistry
 from axc_agent_engine.core.errors import PluginInitError
 from axc_agent_engine.plugins.config_schema import config_schema
+from tests.host import host_engine
 
 
 def host(tmp_path, log, *, failure="", circular=False):
@@ -48,7 +49,7 @@ def host(tmp_path, log, *, failure="", circular=False):
 	)
 	registry = PluginRegistry()
 	registry.register_many([Child, Dependency])
-	engine = Engine(plugin_registry=registry)
+	engine = host_engine(plugin_registry=registry)
 	return engine, engine.load_agent_template(str(path))
 
 
@@ -56,7 +57,7 @@ async def test_initialization_and_close_respect_dependencies(tmp_path, mock_llm)
 	log = []
 	engine, template = host(tmp_path, log)
 	agent = template.instantiate(models=AgentModels(default=mock_llm))
-	assert agent.inspect()["plugins"] == ["dep", "child"]
+	assert [name for name in agent.inspect()["plugins"] if name != "por"] == ["dep", "child"]
 	await engine.close()
 	assert log == ["open dep", "open child", "close child", "close dep"]
 
@@ -68,15 +69,20 @@ async def test_rollback_in_same_loop_finishes_before_engine_close(tmp_path, mock
 	with pytest.raises(expected, match=f"{failure} failed"):
 		template.instantiate(models=AgentModels(default=mock_llm))
 	assert engine.list_agents() == []
-	await engine.close()
+	if failure == "init":
+		with pytest.raises(ExceptionGroup, match="Engine cleanup"):
+			await engine.close()
+	else:
+		await engine.close()
 	assert log == ["open dep", "open child", "close child", "close dep"]
 
 
 def test_sync_failure_releases_before_return(tmp_path, mock_llm):
 	log = []
 	_, template = host(tmp_path, log, failure="init")
-	with pytest.raises(PluginInitError, match="init failed"):
+	with pytest.raises(ExceptionGroup, match="initialization and rollback") as error:
 		template.instantiate(models=AgentModels(default=mock_llm))
+	assert isinstance(error.value.exceptions[0], PluginInitError)
 	assert log == ["open dep", "open child", "close child", "close dep"]
 
 

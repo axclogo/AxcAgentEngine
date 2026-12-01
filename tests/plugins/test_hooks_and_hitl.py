@@ -1,11 +1,14 @@
 import asyncio
 
 import pytest
+from pydantic import ValidationError
 
+from axc_agent_engine import InteractionRequestClosedError
 from axc_agent_engine.core.context import ExecutionContext
 from axc_agent_engine.plugins.builtin.hooks.plugin import HooksPlugin, _safe_eval_condition
 from axc_agent_engine.plugins.builtin.human_in_the_loop.plugin import HumanInTheLoopPlugin, _risk_level
 from axc_agent_engine.tools.tool_output import ToolOutput
+from tests.interaction_fixtures import interaction_channel
 
 
 async def test_hooks_pre_tool_transform_reject_and_llm_filters():
@@ -122,96 +125,100 @@ async def test_hitl_tools_auto_approval_reject_and_ask_human():
 	assert plugin.get_tools() == []
 
 	plugin.initialize({"auto_approve": ["safe_tool"], "timeout": 0.01}, None)
-	allowed, _ = await plugin.pre_tool_call(ExecutionContext(), "safe_tool", {})
+	allowed, _ = await _hitl_call(plugin, ExecutionContext(), "safe_tool", {})
 	assert allowed is True
 
 	ctx = ExecutionContext()
-	decision = await plugin.pre_tool_call(ctx, "shell_command", {"command": "rm -rf /"})
+	decision = await _hitl_call(plugin, ctx, "shell_command", {"command": "rm -rf /"})
 	assert not decision.allowed
 
-	request_q = asyncio.Queue()
-	response_q = asyncio.Queue()
-	await response_q.put("yes")
-	result = await plugin._ask_human(
-		{"question": "Continue?", "options": ["yes", "no"]},
-		{"request_queue": request_q, "response_queue": response_q},
+	channel = interaction_channel()
+	task = asyncio.create_task(
+		plugin._ask_human(
+			{"question": "Continue?", "options": ["yes", "no"]},
+			{"interaction_channel": channel},
+		)
 	)
-	assert result.content["answer"] == "yes"
-	assert (await request_q.get())["type"] == "ask_human"
+	request = await anext(channel)
+	assert request["type"] == "question" and request["options"] == ["yes", "no"]
+	channel.reply(request["request_id"], {"answer": "yes"})
+	assert (await task).content["answer"] == "yes"
 	assert (await plugin._ask_human({}, {})).is_error
 	assert (await plugin._ask_human({"question": "q"}, {})).is_error
+	assert decision.reason == "当前运行环境没有配置人工交互通道"
 	assert _risk_level("dangerous") == 2
 
 
-async def test_hitl_queue_approval_response():
+async def test_hitl_channel_approval_response():
 	plugin = HumanInTheLoopPlugin()
 	plugin.initialize({"timeout": 1}, None)
 	ctx = ExecutionContext()
-	ctx.runtime.approval_queue = asyncio.Queue()
-
-	async def approve():
-		req = await ctx.runtime.approval_queue.get()
-		await ctx.runtime.approval_queue.put({"type": "response", "request_id": req["request_id"], "approved": True})
-
-	task = asyncio.create_task(approve())
-	allowed, _ = await plugin.pre_tool_call(ctx, "shell_command", {"command": "rm file"})
-	await task
+	ctx.runtime.interaction_channel = interaction_channel()
+	task = asyncio.create_task(_hitl_call(plugin, ctx, "shell_command", {"command": "rm file"}))
+	request = await anext(ctx.runtime.interaction_channel)
+	assert request["type"] == "approval_request"
+	ctx.runtime.interaction_channel.reply(request["request_id"], {"approved": True})
+	allowed, _ = await task
 	assert allowed is True
+	with pytest.raises(InteractionRequestClosedError):
+		ctx.runtime.interaction_channel.reply(request["request_id"], {"approved": True})
 
 
-async def test_hitl_queue_rejection_timeout_listener_and_resolve_paths():
+async def test_hitl_rejection_and_timeout_close_requests():
 	plugin = HumanInTheLoopPlugin()
 	plugin.initialize({"timeout": 0.01}, None)
 	ctx = ExecutionContext()
-	ctx.runtime.approval_queue = asyncio.Queue()
-
-	decision = await plugin.pre_tool_call(ctx, "shell_command", {"command": "rm -rf /"})
-	assert not decision.allowed
-	assert decision.code == "tool.rejected_by_human_in_the_loop"
-
+	ctx.runtime.interaction_channel = interaction_channel()
+	decision = await _hitl_call(plugin, ctx, "shell_command", {"command": "rm -rf /"})
+	assert not decision.allowed and decision.code == "tool.rejected_by_human_in_the_loop"
+	request = await anext(ctx.runtime.interaction_channel)
+	assert await anext(ctx.runtime.interaction_channel) == {
+		"type": "request_closed",
+		"request_id": request["request_id"],
+		"reason": "timeout",
+	}
+	with pytest.raises(InteractionRequestClosedError):
+		ctx.runtime.interaction_channel.reply(request["request_id"], {"approved": True})
 	plugin.initialize({"timeout": 1}, None)
-	ctx.runtime.approval_queue = asyncio.Queue()
-
-	async def reject():
-		req = await ctx.runtime.approval_queue.get()
-		await ctx.runtime.approval_queue.put(
-			{"type": "response", "request_id": req["request_id"], "approved": False, "reason": "no"}
-		)
-
-	task = asyncio.create_task(reject())
-	decision = await plugin.pre_tool_call(ctx, "shell_command", {"command": "rm file"})
-	await task
-	assert not decision.allowed
-	assert decision.reason == "no"
-
-	future = asyncio.get_running_loop().create_future()
-	plugin._pending_approvals["manual"] = future
-	plugin.resolve_approval("manual", True)
-	assert future.result()["approved"] is True
-	plugin.resolve_approval("missing", True)
+	task = asyncio.create_task(_hitl_call(plugin, ctx, "shell_command", {"command": "rm file"}))
+	request = await anext(ctx.runtime.interaction_channel)
+	ctx.runtime.interaction_channel.reply(request["request_id"], {"approved": False, "reason": "no"})
+	decision = await task
+	assert not decision.allowed and decision.reason == "no"
 
 
 async def test_hitl_ask_human_timeout():
 	plugin = HumanInTheLoopPlugin()
 	plugin.initialize({"timeout": 0.01}, None)
-	request_q = asyncio.Queue()
-	response_q = asyncio.Queue()
-	result = await plugin._ask_human(
-		{"question": "Continue?"}, {"request_queue": request_q, "response_queue": response_q}
-	)
+	channel = interaction_channel()
+	result = await plugin._ask_human({"question": "Continue?"}, {"interaction_channel": channel})
 	assert result.is_error
-	assert (await request_q.get())["question"] == "Continue?"
+	request = await anext(channel)
+	assert request["question"] == "Continue?"
+	assert await anext(channel) == {"type": "request_closed", "request_id": request["request_id"], "reason": "timeout"}
 
 
 async def test_approval_rejects_text_false_at_host_boundary():
 	plugin = HumanInTheLoopPlugin()
 	plugin.initialize({"timeout": 1}, None)
 	ctx = ExecutionContext()
-	ctx.runtime.approval_queue = asyncio.Queue()
-	task = asyncio.create_task(plugin.pre_tool_call(ctx, "shell_command", {"command": "rm file"}))
-	req = await ctx.runtime.approval_queue.get()
-	await ctx.runtime.approval_queue.put({"type": "response", "request_id": req["request_id"], "approved": "false"})
-	with pytest.raises(TypeError, match="boolean"):
-		await task
-	assert not plugin._pending_approvals
-	assert await plugin.pre_tool_call(ctx, "get_time", {}) == (True, {})
+	ctx.runtime.interaction_channel = interaction_channel()
+	task = asyncio.create_task(_hitl_call(plugin, ctx, "shell_command", {"command": "rm file"}))
+	request = await anext(ctx.runtime.interaction_channel)
+	with pytest.raises(ValidationError):
+		ctx.runtime.interaction_channel.reply(request["request_id"], {"approved": "false"})
+	ctx.runtime.interaction_channel.reply(request["request_id"], {"approved": False})
+	assert not (await task).allowed
+	assert await _hitl_call(plugin, ctx, "get_time", {}) == (True, {})
+
+
+async def _hitl_call(plugin: HumanInTheLoopPlugin, ctx: ExecutionContext, name: str, args: dict) -> object:
+	from axc_agent_engine.core.schema import ToolDefinition
+	from axc_agent_engine.tools.runtime import ToolCallRuntime, pop_current_tool_runtime, push_current_tool_runtime
+
+	runtime = ToolCallRuntime(name, args, "call", "actor", "session", ToolDefinition(name=name, display_name=name))
+	key = push_current_tool_runtime(ctx, runtime)
+	try:
+		return await plugin.pre_tool_call(ctx, name, args)
+	finally:
+		pop_current_tool_runtime(ctx, key)

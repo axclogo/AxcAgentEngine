@@ -2,7 +2,8 @@
 
 from axc_agent_engine import BasePlugin, ToolDefinition, ToolOutput
 from axc_agent_engine.core.context import ExecutionContext
-from axc_agent_engine.plugins.config_schema import config_field, config_schema
+from axc_agent_engine.plugins import ToolDeclaration
+from axc_agent_engine.plugins.config_schema import PluginConfigField, config_schema
 from axc_agent_engine.plugins.context import PluginContext
 
 
@@ -13,12 +14,14 @@ class StatsPlugin(BasePlugin):
 	display_name = "统计插件"
 	priority = 50
 	version = "1.0.0"
+	tool_declarations = (ToolDeclaration("get_stats", "查看执行统计", description="Return execution statistics."),)
+	capability_declarations = ()
 
 	config_schema = config_schema(
 		name,
 		display_name,
 		"报告每次运行的统计信息。",
-		[config_field("greeting", "前缀", "string", "输出前缀。", default="📊")],
+		[PluginConfigField(key="greeting", label="前缀", type="string", description="输出前缀。", default="📊")],
 	)
 
 	def initialize(self, config: dict, ctx: PluginContext) -> None:
@@ -29,10 +32,11 @@ class StatsPlugin(BasePlugin):
 		return [
 			ToolDefinition(
 				name="get_stats",
-				description="获取当前执行的统计信息",
+				description=self.tool_declarations[0].description,
 				parameters={"type": "object", "properties": {}},
 				is_read_only=True,
 				execute=self._tool_get_stats,
+				display_name="查看执行统计",
 			)
 		]
 

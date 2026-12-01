@@ -22,6 +22,7 @@ class StepStatus(StrEnum):
 	DONE = "done"
 	FAILED = "failed"
 	SKIPPED = "skipped"
+	SUPERSEDED = "superseded"
 
 
 class RiskLevel(StrEnum):
@@ -69,11 +70,18 @@ class ToolDefinition:
 	description: str = ""
 	parameters: dict[str, Any] = field(default_factory=lambda: {"type": "object", "properties": {}})
 	execute: Callable[..., Awaitable["ToolOutput"]] | None = None
+	preview: Callable[..., Awaitable["ToolOutput"]] | None = None
+	on_call: Callable[[dict[str, Any]], Awaitable[None]] | None = None
+	ends_run: bool = False
+	tracks_effects: bool = True
+	validate_arguments: Callable[[dict[str, Any]], Awaitable[None]] | None = None
 	is_read_only: bool = False
 	timeout: float | None = 120
+	orchestration_timeout: Callable[[dict[str, Any]], float] | None = None
 	deferred: bool = False
 	capability: str = ""  # Capability 枚举值；空字符串表示不限制
 	risk_level: str = "safe"  # RiskLevel 枚举值
+	display_name: str = ""  # Human-readable tool label. 中文工具显示名。
 
 	def __post_init__(self) -> None:
 		self.parameters = deepcopy(self.parameters)
@@ -156,13 +164,6 @@ class LLMStreamChunk:
 # ── Pydantic 配置模型 ──
 
 
-class RoutingConfig(BaseModel):
-	"""Execution routing policy. 执行路由策略。"""
-
-	mode: str = Field(default="auto", pattern=r"^(auto|react_only|por_first)$")
-	model_config = {"extra": "forbid"}
-
-
 class ConcurrencyRuntimeConfig(BaseModel):
 	"""Optional runtime backpressure for one Agent. 单个 Agent 可选的运行限流配置。"""
 
@@ -184,7 +185,6 @@ class RuntimeConfig(BaseModel):
 	step_timeout: int = Field(default=300, ge=0)
 	total_timeout: int = Field(default=600, ge=0)
 	allowed_capabilities: list[str] = Field(default_factory=list)
-	routing: RoutingConfig = Field(default_factory=RoutingConfig)
 	concurrency: ConcurrencyRuntimeConfig = Field(default_factory=ConcurrencyRuntimeConfig)
 	model_config = {"extra": "forbid"}
 

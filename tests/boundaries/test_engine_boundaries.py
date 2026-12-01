@@ -10,10 +10,12 @@ from axc_agent_engine import (
 	ResourceRegistry,
 	ResourceTypeError,
 )
-from axc_agent_engine.agent import Agent
+from axc_agent_engine.agent import AgentDefinition, AgentResources
 from axc_agent_engine.core.input_messages import extract_last_user_message
 from axc_agent_engine.core.schema import LLMMessage, LLMResponse, RuntimeConfig
+from axc_agent_engine.llm.models import AgentModels
 from axc_agent_engine.plugins.base import BasePlugin
+from tests.host import host_agent
 
 
 class CaptureLLM:
@@ -112,7 +114,12 @@ class TestInputProvider:
 			async def process(self, messages, context):
 				return InputProviderResult(messages=[{"role": "user", "content": "processed"}])
 
-		agent = Agent("a", "", "", RuntimeConfig(), [], mock_llm, None, input_provider=Provider())
+		agent = host_agent(
+			plugins=[],
+			definition=AgentDefinition(name="a", description="", system_prompt="", runtime=RuntimeConfig()),
+			models=AgentModels(default=mock_llm, fallback=None),
+			resources=AgentResources(input_provider=Provider()),
+		)
 		await agent.chat("raw")
 		assert mock_llm.chat.call_args.args[0][-1]["content"] == "processed"
 
@@ -122,7 +129,12 @@ class TestInputProvider:
 			async def process(self, messages, context):
 				return InputProviderResult(messages=[*messages, {"role": "user", "content": context["agent_name"]}])
 
-		agent = Agent("agent-name", "", "", RuntimeConfig(), [], mock_llm, None, input_provider=Provider())
+		agent = host_agent(
+			plugins=[],
+			definition=AgentDefinition(name="agent-name", description="", system_prompt="", runtime=RuntimeConfig()),
+			models=AgentModels(default=mock_llm, fallback=None),
+			resources=AgentResources(input_provider=Provider()),
+		)
 		await agent.chat_with_messages([{"role": "user", "content": "raw"}])
 		assert mock_llm.chat.call_args.args[0][-1]["content"] == "agent-name"
 
@@ -135,7 +147,11 @@ class TestInputProvider:
 			{"type": "file_ref", "ref": "artifact-1", "metadata": {"kind": "pdf"}},
 		]
 		llm = CaptureLLM()
-		agent = Agent("agent-name", "", "", RuntimeConfig(), [], llm, None)
+		agent = host_agent(
+			plugins=[],
+			definition=AgentDefinition(name="agent-name", description="", system_prompt="", runtime=RuntimeConfig()),
+			models=AgentModels(default=llm, fallback=None),
+		)
 		await agent.chat_with_messages([{"role": "user", "content": content}])
 		normalized = llm.messages[0][-1]["content"]
 		assert normalized[0] == {"type": "text", "text": "describe this"}
@@ -145,7 +161,11 @@ class TestInputProvider:
 
 	@pytest.mark.asyncio
 	async def test_agent_rejects_invalid_multimodal_part(self):
-		agent = Agent("agent-name", "", "", RuntimeConfig(), [], CaptureLLM(), None)
+		agent = host_agent(
+			plugins=[],
+			definition=AgentDefinition(name="agent-name", description="", system_prompt="", runtime=RuntimeConfig()),
+			models=AgentModels(default=CaptureLLM(), fallback=None),
+		)
 		with pytest.raises(ValueError, match="unsupported message content part type"):
 			await agent.chat_with_messages([{"role": "user", "content": [{"type": "audio_url", "url": "x"}]}])
 
@@ -157,8 +177,8 @@ class TestInputProvider:
 		assert extract_last_user_message([{"role": "user", "content": content}]) == "text goal"
 
 	@pytest.mark.asyncio
-	async def test_agent_maps_runtime_queues_and_stream_idle_timeout_from_run_options(self):
-		import asyncio
+	async def test_agent_maps_interaction_channel_and_stream_idle_timeout_from_run_options(self):
+		from axc_agent_engine import InteractionChannel
 
 		captured_ctx = []
 
@@ -168,17 +188,19 @@ class TestInputProvider:
 			async def on_execution_start(self, exec_ctx):
 				captured_ctx.append(exec_ctx)
 
-		req_q = asyncio.Queue()
-		resp_q = asyncio.Queue()
-		agent = Agent("agent-name", "", "", RuntimeConfig(), [CapturePlugin()], CaptureLLM(), None)
+		channel = InteractionChannel()
+		agent = host_agent(
+			plugins=[CapturePlugin()],
+			definition=AgentDefinition(name="agent-name", description="", system_prompt="", runtime=RuntimeConfig()),
+			models=AgentModels(default=CaptureLLM(), fallback=None),
+		)
 		await agent.chat(
 			"raw",
 			run_options={
 				"stream_idle_timeout": 7,
-				"approval_queue": req_q,
-				"response_queue": resp_q,
+				"interaction_channel": channel,
 			},
 		)
 		assert captured_ctx[0].config.stream_idle_timeout == 7
-		assert captured_ctx[0].runtime.approval_queue is req_q
-		assert captured_ctx[0].runtime.response_queue is resp_q
+		assert captured_ctx[0].runtime.interaction_channel is channel
+		assert await anext(channel) == {"type": "run_closed"}

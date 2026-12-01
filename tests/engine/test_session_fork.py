@@ -7,13 +7,17 @@ from dataclasses import replace
 import pytest
 
 from axc_agent_engine import Event, EventType, InMemoryCheckpointStore, LLMStreamChunk, ToolDefinition
-from axc_agent_engine.core.context import ExecutionContext
+from axc_agent_engine.core.context import ExecutionContext, ExecutionServices
+from axc_agent_engine.engine import EngineServices
 from axc_agent_engine.plugins.builtin import MemoryPlugin, PORPlugin, ReActPlugin
 from axc_agent_engine.tools.tool_output import ToolOutput
 from tests.engine.test_live_input import EXAMPLES, CountPlugin, PausedModel, collect, host
+from tests.host import host_engine
+from tests.models import scripted_text_model
 
 
 async def test_historical_fork_restarts_without_ancestors_or_replayed_input(tmp_path):
+	@scripted_text_model
 	class SummaryModel(PausedModel):
 		async def ask(self, prompt, **kwargs):
 			return "summary of first turn"
@@ -175,7 +179,9 @@ async def test_mid_round_fork_has_independent_cancellation_receipts_and_tools(tm
 		return ToolOutput.text("saved")
 
 	driver = PORPlugin if strategy == "por" else ReActPlugin
-	monkeypatch.setattr(driver, "get_tools", lambda _: [ToolDefinition(name="write", execute=write)])
+	monkeypatch.setattr(
+		driver, "get_tools", lambda _: [ToolDefinition(name="write", execute=write, display_name="测试工具")]
+	)
 
 	class Model(PausedModel):
 		async def stream(self, messages, tools=None, **options):
@@ -235,16 +241,35 @@ async def test_exact_cut_rejects_dangling_history_and_legacy_snapshot(tmp_path):
 
 
 async def test_external_private_recall_disables_forks_only_for_that_configuration(tmp_path):
+	import json
+
+	from axc_agent_engine import AgentModels, PluginRegistry
+	from axc_agent_engine.plugins.builtin import CompressPlugin
+	from tests.plugins.test_recall_resource_contract import RecallResource
+
 	model, store = PausedModel(), InMemoryCheckpointStore()
 	model.release.set()
 	config = {"react": {"enabled": True}, "compress": {"enabled": True, "recall": {"resource": "host-index"}}}
-	async with host(tmp_path, config, model, store) as (_, agent):
+	path = tmp_path / "recall.yaml"
+	path.write_text(json.dumps({"name": "host", "plugins": config}))
+	registry = PluginRegistry()
+	registry.register_many([ReActPlugin, CompressPlugin])
+	engine = host_engine(
+		resources={"host-index": RecallResource()},
+		plugin_registry=registry,
+		services=EngineServices(execution=ExecutionServices(checkpoint_store=store)),
+	)
+	try:
+		agent = engine.load_agent_template(str(path)).instantiate(models=AgentModels(default=model))
 		await collect(agent.stream("original", metadata={"run_id": "r"}))
 		done = await store.latest("r")
 		assert not done.forkable
 		with pytest.raises(ValueError, match="cannot be forked.*compress"):
 			await agent.fork_run("r", done.id)
 		assert await agent.resume("r") == "original"
+
+	finally:
+		await engine.close()
 
 
 async def test_custom_migration_runs_once_and_source_stays_at_recorded_version(tmp_path):

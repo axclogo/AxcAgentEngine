@@ -5,7 +5,9 @@ import sys
 import pytest
 import yaml
 
-from axc_agent_engine import AgentModels, Engine, EventType, PluginRegistry
+from axc_agent_engine import AgentModels, EventType, PluginRegistry
+from axc_agent_engine.core.context import ExecutionServices
+from axc_agent_engine.engine import EngineServices, EngineStorage
 from axc_agent_engine.plugins.builtin import (
 	AVAILABLE_BUILTIN_PLUGINS,
 	OutputFormatPlugin,
@@ -15,20 +17,26 @@ from axc_agent_engine.plugins.builtin import (
 from axc_agent_engine.plugins.builtin.graph.support import InMemoryGraphStore
 from axc_agent_engine.plugins.builtin.output_format.plugin import OutputContractError
 from axc_agent_engine.storage.in_memory import InMemoryKVStore, InMemoryMessageBus, InMemorySpanStore
-from tests.engine.test_engine_dispatcher_lifecycle import SequenceLLMProvider, _response
+from tests.engine.test_engine_task_lifecycle import SequenceLLMProvider, _response
+from tests.host import host_engine
 from tests.planning.test_routing_integration import PLAN_CONTENT
 from tests.plugins.test_mcp_plugin import SERVER_CODE
 
 
 @pytest.fixture
 async def builtin_host(tmp_path):
+	from axc_agent_engine.storage.memory_tasks import InMemoryTaskStore
+	from tests.tasks.test_runtime import resources
+
 	registry = PluginRegistry()
 	registry.register_many(AVAILABLE_BUILTIN_PLUGINS.values())
-	engine = Engine(
+	engine = host_engine(
+		task_resources=resources(InMemoryTaskStore()),
 		plugin_registry=registry,
-		kv_store=InMemoryKVStore(),
-		message_bus=InMemoryMessageBus(),
-		span_store=InMemorySpanStore(),
+		services=EngineServices(
+			storage=EngineStorage(kv_store=InMemoryKVStore(), span_store=InMemorySpanStore()),
+			execution=ExecutionServices(message_bus=InMemoryMessageBus()),
+		),
 	)
 	plugins = {name: {"enabled": True} for name in AVAILABLE_BUILTIN_PLUGINS}
 	plugins["mcp"]["servers"] = [{"name": "local", "command": sys.executable, "args": ["-c", SERVER_CODE]}]
@@ -49,7 +57,11 @@ async def test_official_plugins_run_together(builtin_host, strategy):
 	echo = {"type": "function", "id": "echo", "function": {"name": "mcp_local_echo", "arguments": '{"text":"ok"}'}}
 	responses = [_response(tool_calls=[echo])] if strategy == "react" else [_response(PLAN_CONTENT), _response("step")]
 	provider = SequenceLLMProvider([*responses, _response("complete")])
-	provider.ask.return_value = '{"action":"done","step_ok":true,"goal_achieved":true}'
+	provider.ask.side_effect = lambda prompt, **kwargs: (
+		"[]"
+		if prompt.startswith("Extract facts worth retaining")
+		else '{"action":"done","step_ok":true,"goal_achieved":true}'
+	)
 	agent = await builtin_host.instantiate_async(
 		models=AgentModels(default=provider),
 		mounts={
@@ -72,7 +84,7 @@ async def test_official_plugins_run_together(builtin_host, strategy):
 async def test_output_contract_checks_delivered_text(tmp_path, mock_llm, append_stats):
 	registry = PluginRegistry()
 	registry.register_many([OutputFormatPlugin, PostProcessPlugin, ReActPlugin])
-	engine = Engine(plugin_registry=registry)
+	engine = host_engine(plugin_registry=registry)
 	plugins = {
 		"react": {"enabled": True},
 		"output_format": {"enabled": True, "type": "text", "strict": True, "auto_repair": False, "max_output_chars": 5},

@@ -25,7 +25,7 @@
 
 ---
 
-AxcAgentEngine is a headless agent execution engine. Strategy plugins supply the loop. The bundled **ReAct** strategy runs model and tool rounds. **POR** plans, schedules steps by dependency, observes results, and replans. Hosts can supply their own loop. The engine manages live input, cancellation, and checkpoints.
+AxcAgentEngine is a headless agent execution engine. Strategy plugins supply the loop. The bundled **ReAct** strategy runs model and tool rounds. **POR** plans, schedules steps by dependency, observes results, and replans. Hosts can supply their own loop. The engine manages live input, cancellation, checkpoints and durable contract-based A2A collaboration with independent host acceptance.
 
 ## 🚀 Quick Start
 
@@ -75,6 +75,8 @@ Examples 01–07 register `PORPlugin`, enable `plugins.por`, and set `runtime.st
 ## ✨ Features
 
 - **POR strategy plugin** — choose `por_first` (default) to plan immediately or `auto` to start in ReAct and switch when the model produces a plan
+- **Durable A2A** - versioned original requirements, protected evidence, canonical artifact references, strict tool submission and bounded correction before independent acceptance
+- **File changes and compaction** - tool/approval diffs, rolling summaries, explicit events and host-only manual compaction
 - **ReAct strategy plugin** - standard think / call / observe loop
 - **Plugin system** - explicit class registration and YAML-driven loading
 - **Tool protocol** - every tool returns `ToolOutput`; read-only runs concurrent, write serial; safe function-name mapping
@@ -82,8 +84,8 @@ Examples 01–07 register `PORPlugin`, enable `plugins.por`, and set `runtime.st
 - **OpenAI compatible** - provider protocol + OpenAI-compatible HTTP client and API subset
 - **Memory & knowledge** - four-layer memory (KV, dedup, decay, graph hooks) + plugin-owned hybrid retrieval
 - **Runtime binding** - models, mounted resources, request metadata, and YAML overrides stay in separate channels
-- **MCP** - stdio, JSON-RPC HTTP, official SDK transports
-- **Human-in-the-loop** - approval queue and `ask_human` tool
+- **MCP** - stdio, SSE / Streamable HTTP, official SDK transports
+- **Human-in-the-loop** - paired `InteractionChannel` requests, replies and closure notifications
 - **Session operations** - read, message, stop, and create host-owned sessions through `plugins.sessions`
 - **Sidecar suite** - multi-agent, simulation, eval, cost, failure mining, trace distillation
 
@@ -100,11 +102,13 @@ Examples 01–07 register `PORPlugin`, enable `plugins.por`, and set `runtime.st
 | Parallel tools | read concurrent, write serial |
 | Tool output | enforced `ToolOutput` |
 | Tool name mapping | provider-side model-safe mapping |
-| Context compression | built-in `compress` plugin |
+| Context compression | Rolling summaries, protected task evidence and host manual compaction |
+| Durable A2A | `TaskRuntime`, versioned contracts, tool submission and independent verifiers |
+| File changes | `FileChange` receipts and hash-checked HITL previews |
 | Memory | four layers + KV persistence + dedup + decay |
 | Knowledge | plugin-owned retrieval over local sources or mounted indexes/resources |
-| MCP | stdio / JSON-RPC HTTP / official SDK |
-| Human approval | approval queue + `ask_human` |
+| MCP | stdio / SSE / Streamable HTTP / official SDK |
+| Human approval | `InteractionChannel` + `ask_human` |
 | Sidecar | multi-agent / simulation / eval / cost / failure mining / distillation |
 | API server | OpenAI Chat Completions compatible subset |
 
@@ -116,10 +120,12 @@ Examples 01–07 register `PORPlugin`, enable `plugins.por`, and set `runtime.st
 | --- | --- |
 | [Architecture](docs/ARCHITECTURE.md) | Engine and plugin boundaries |
 | [API](docs/API.md) | HTTP API subset notes |
+| [Task runtime](docs/TASK_RUNTIME.md) | A2A contracts, information preservation, correction and acceptance |
+| [Plugin declarations](docs/PLUGIN_DECLARATIONS.md) | Tools, file-change receipts and compaction host APIs |
 | [Plugin development](docs/PLUGIN_DEVELOPMENT.md) | Build your own plugin |
 | [Session operations](docs/SESSIONS.md) | Host-owned session tools |
 | [Security model](docs/SECURITY_MODEL.md) | Capabilities, risk, workspace |
-| [Examples](examples/README.md) | 7 end-to-end demos |
+| [Examples](examples/README.md) | 11 integration examples (offline and model-backed) |
 | [Contributing](CONTRIBUTING.md) / [Security](SECURITY.md) / [LICENSE](LICENSE) | Apache-2.0 |
 
 ## Agent YAML
@@ -164,7 +170,7 @@ plugins:
     summary:
       after_rounds: 8
     durable_tools:
-      names: ["agent_call", "knowledge_search"]
+      names: ["wait_task", "knowledge_search"]
       keep: 12
 
   risk_guard:
@@ -273,7 +279,7 @@ Use this for host-side trace or audit correlation. Do not encode external correl
 
 ## Cancellation and Usage
 
-Every run receives a `run_id` through `run_options.run_id`, `metadata.run_id`, or engine generation. Hosts should cancel a run through the Engine so nested `agent_call`, swarm, sidecar-owned Agent runs, and active tools share the same cancellation signal:
+Every single-Agent run has a `run_id` and can be stopped through Engine. Durable collaboration tasks and descendants use `engine.tasks.cancel(task_id, expected_version, reason)`. Run cancellation does not prove task acceptance or external rollback; inspect task settlement.
 
 ```python
 engine.cancel_run("run_abc", reason="user_cancelled")
@@ -315,7 +321,7 @@ Unsupported part types fail immediately. Official plugins do not fetch host medi
 
 - `content` remains the structured tool payload for hosts, UI, artifacts, and programmatic handling.
 - `llm_view` is an optional text view written for LLM reasoning. Use it when structured JSON would be harder for the model to read.
-- `context_view()` is written into `MessageStore` for the next LLM round. It prefers `durable_summary`, then `llm_view`, then full `content`, and preserves artifact refs. `summary` is metadata, not a replacement for the LLM view.
+- `context_view()` is written into `MessageStore` for the next LLM round. Protected `context_records` select the structured JSON payload directly; other outputs prefer `durable_summary`, then `llm_view`, then full `content`, and preserve generic artifact refs. `summary` is metadata, not a replacement for the LLM view.
 - `display_view()` is used by `tool_result` events for host/UI display. It exposes full content; UI preview limits belong in the host UI layer.
 - New code should call `context_view()` or `display_view()` explicitly.
 
@@ -323,11 +329,11 @@ Hosts should not monkey patch `ToolOutput` to change LLM context behavior.
 
 Tool implementations must not use default truncation, omission, or count-only `llm_view` text. List-style tools must include item identifiers such as names, paths, or ids. Content-style tools must return full content unless the caller explicitly requested ranges or pages. Oversized results should be externalized to an `ArtifactStore` artifact and the `llm_view` must include the `artifact_id` and tell the model to use `artifact_read` or `artifact_page`; it must not emit vague omitted text.
 
-Official high-signal tools such as `agent_list`, `agent_call`, `knowledge_search`, `graph_search`, `memory_search`, `swarm_dispatch`, `file_read`, `file_list`, `file_glob`, `file_tree`, `list_traces`, `get_trace`, and `artifact_search` provide LLM-friendly `llm_view` text while keeping structured `content` for hosts.
+Tools can provide a complete `llm_view` while keeping structured `content` for hosts. A2A task observations and artifact references use structured protocol payloads and protected `context_records`; they must survive history compression without relying on an LLM summary. Human-facing `summary` text is not authoritative task evidence.
 
 ## ArtifactStore
 
-`ArtifactStore` is the host-owned storage boundary for large tool results and generated artifacts. The engine defines the protocol and ships `InMemoryArtifactStore` for local development. Production hosts should inject a durable backend through `Engine(artifact_store=...)`.
+`ArtifactStore` is the host-owned storage boundary for large tool results and generated artifacts. The engine defines the protocol and ships `InMemoryArtifactStore` for local development. Production hosts should inject a durable backend through `Engine(services=EngineServices(execution=ExecutionServices(artifact_store=...)))`.
 
 The protocol supports text, bytes, and file-reference artifacts:
 
@@ -338,17 +344,61 @@ The protocol supports text, bytes, and file-reference artifacts:
 
 Artifacts can carry `run_id`, `expires_at`, and `durable` metadata. Non-durable artifacts should be garbage-collected by run/session policy; durable artifacts are retained by host policy.
 
-## Durable Tool Results and Sub-Agent Events
+This generic `ArtifactStore` is separate from the immutable `TaskArtifactStore` used by contract tasks. Task artifacts have complete provenance references and no automatic TTL/GC.
 
-The `compress` plugin preserves assistant tool calls and their matching tool results as atomic groups. Durable tool results are also saved into the compression boundary and reinjected after context packing. By default, `agent_call` and `knowledge_search` are durable; domain tools can opt in with `compress.durable_tools.names`, `compress.durable_tools.capabilities`, or `ToolOutput.with_metadata({"durable": True, "durable_summary": "..."})`.
+## File Changes and Context Compaction
 
-`collaboration.agent_call` streams child Agent activity back to the parent run as standard events:
+File write/append/edit tools expose `FileChange` receipts, and approval requests carry dry-run diffs with an
+execution-time hash check. The compress plugin supports rolling summaries, `context_compacted` /
+`context_compaction_failed` events, and host-only `get_compaction_state` / `compact_session` operations.
+See [plugin declarations](docs/PLUGIN_DECLARATIONS.md) for fields and explicit failure conditions.
 
-- `sub_agent_start`
-- `sub_agent_step`
-- `sub_agent_complete`
+## Durable Tasks and A2A
 
-Stable fields include `parent_tool_call_id`, `sub_run_id`, `agent_name`, `agent_id`, `step.type`, `tool_call_id`, `tool_name`, `content`, `artifacts`, `error`, and `duration_ms`. Frontends should render these events directly. They should not parse `agent_call` tool results to invent a child execution timeline.
+A2A here means collaboration inside this engine, not an implementation of an external A2A network standard.
+Hosts explicitly supply `TaskResources` (scope, task store, immutable artifact store and verifier registry).
+The `collaboration` plugin provides discovery, delegation, inspection, waiting, cancellation and artifact publication;
+`swarm` submits batches. The kernel adds `submit_task_result` and `replace_failed_task` only to task-bound runs.
+Ordinary `agent.chat()` is not a contract task, and a `done` event is not acceptance.
+
+The protocol reduces information loss at these boundaries:
+
+| Boundary | Implemented mechanism |
+| --- | --- |
+| Parent → child | Immutable `requirements[].source_text` and requirement revisions travel with the contract. The kernel inherits constraints; the local objective cannot override them. Duplicate inherited IDs and expanded permissions/budgets are rejected. |
+| Dependency → consumer | `DependencyContext` separates authoritative `status` and independent `verifications` from the candidate's claims. Task/attempt identities, requirement versions, contract/result hashes, artifact references and branch dispositions remain available. Worker credentials and internal workspace roots are excluded from this projection. |
+| Tool result → compressed request | Required task input and `ToolOutput.context_records` are protected separately from ordinary conversation summaries. Exact repeated data uses lossless reference encoding; protected records are not truncated or evicted by the ordinary durable-result limit. The engine checks the actual request after plugin hooks. Required UTF-8 bytes and the configured estimated model input budget are checked separately; overflow fails explicitly. |
+| Published artifact → delivery | `ArtifactRef` has one eight-field format, including `protocol_version`, scope, hash, size and producer task/attempt. Delegated output schemas can use `{"$ref":"#/$defs/ArtifactRef"}`; the engine freezes the canonical definition before contract hashing. Copy full references; IDs are not expanded or guessed. |
+| Model → result | Only `submit_task_result` submits a candidate. Its schema embeds the contract's output schema. Invalid submissions return specific tool errors within `policy.max_result_submissions` (default 3); a valid submission stops the model loop. No terminal-text JSON extraction or code-fence removal. |
+| Failed branch → parent | `replace_failed_task` records an explicit replacement by an accepted direct child covering the same requirement revisions. Failure history stays visible. Unhandled failures and unresolved writes still prevent acceptance; evidence-backed `reconcile_task` or host resolution must settle blocked tasks first. |
+| Candidate → accepted | Hosts register verifiers with an English description and a rule schema. Delegation exposes the actual verifier IDs and rule schemas; invalid selections fail before writes. Every required check must pass independently against the exact candidate and contract. |
+
+```mermaid
+flowchart LR
+    A[Versioned requirements and contract] --> B[Agent and tools]
+    B --> C[submit_task_result]
+    C -->|Correctable validation error within limit| B
+    C -->|Valid candidate| D[Independent host verification]
+    D -->|Pass all required checks| E[accepted]
+    D -->|Reject or unresolved effects| F[failed or blocked]
+```
+
+Durable task/attempt identities, idempotent submission, leases and fencing prevent stale writers from replacing
+current results. Requirement changes invalidate current delivery eligibility without erasing historical acceptance.
+Read authoritative state and `engine.tasks.events(task_id, after_sequence)`; do not infer success from chat text.
+Uncertain writes are never replayed automatically. A superior Agent reads the actual external state and submits
+`reconcile_task` with persisted read-call evidence and an observation for every unknown effect. Host HITL policy
+controls approval. A blocked root with its own unknown writes gets one separate read-only reconciliation run;
+no conclusion leaves it blocked. Reconciliation preserves original effects and does not replace independent acceptance.
+See [reconciliation and approval integration](docs/TASK_RUNTIME.md#模型核对未知写入).
+
+Model-facing protocol text is English; user requirements, constraints, upstream content and artifacts remain in their
+original language. These mechanisms preserve evidence and enforce structure. They do not prove the model understood
+arbitrary natural-language conflicts or that a host's business checks cover every requirement.
+
+See [Task runtime](docs/TASK_RUNTIME.md) for host setup, schemas, correction, recovery and workspaces,
+and [plugin declarations](docs/PLUGIN_DECLARATIONS.md) for discoverable interfaces.
+Run `python -m examples.10_task_runtime.run` for an offline host-executor example; it does not measure model quality.
 
 ## API
 
@@ -358,7 +408,7 @@ The HTTP API is an OpenAI Chat Completions compatible subset.
 - `GET /v1/agents`
 - `GET /v1/capabilities`
 
-Request-level `tools` and `tool_choice` are intentionally unsupported. Tools come from Agent YAML and plugins so the engine can enforce capabilities, risk metadata, plugin hooks, workspace policy, and audit events.
+Request-level `tools` and `tool_choice` are intentionally unsupported. Conversation tools come from Agent YAML and registered plugins; task-bound runs additionally receive kernel protocol tools. This lets the engine enforce capabilities, risk metadata, plugin hooks, workspace policy, and audit events.
 
 Clients should not assume full OpenAI parity; call `/v1/capabilities` first. See [docs/API.md](docs/API.md).
 
@@ -384,7 +434,7 @@ agent = engine.load_agent_template("./agents/my_agent.yaml").instantiate(models=
 | `builtin_tools` | Basic tools and artifact paging |
 | `knowledge` | Ingestion, semantic chunking, hybrid retrieval, citations, rerank |
 | `memory` | Memory, governance tools, sensitive-data policy, decay, TTL |
-| `output_format` | Final output contracts, validation, repair, audit |
+| `output_format` | Conversation output formatting, validation, repair and audit; not A2A acceptance |
 | `post_process` | Optionally append round and token counts before final output validation |
 | `graph` | Entity/relation graph search and CRUD |
 | `skill` | Load skills, run scripts through sandbox |
@@ -425,37 +475,21 @@ Sidecars live under `axc_agent_engine.sidecar` and are invoked explicitly by the
 | `sidecar.cost_optimizer` | Cost estimation and optimization findings |
 
 ```python
-from axc_agent_engine import AgentModels, Engine
-from axc_agent_engine.sidecar import OrchestrationTaskService
-from axc_agent_engine.storage.in_memory import InMemoryMessageBus
+from axc_agent_engine.sidecar import OrchestrationService
 
-engine = Engine(message_bus=InMemoryMessageBus())
-models = AgentModels(default=main_model, utility=utility_model)
-red = engine.load_agent_template("./agents/red.yaml").instantiate(models=models)
-blue = engine.load_agent_template("./agents/blue.yaml").instantiate(models=models)
-
-service = OrchestrationTaskService(
-    agent_getter=engine.get_agent,
-    agent_lister=engine.list_agents,
-    dispatcher=engine._dispatcher,
-    utility_model=utility_model,
-)
-
-task = await service.run_task(
-    agent_names=[red.name, blue.name],
-    mode="redblue",
-    topic="Plugin marketplace security tabletop",
-    max_rounds=3,
-)
+# engine has explicit TaskResources; plan is an OrchestrationPlan supplied by the host.
+# Its integration contract depends on all plan tasks and covers their requirements.
+result = await OrchestrationService(engine.tasks).execute(plan)
+assert result.status == "accepted"  # Only after the integration verifier passes.
 ```
 
-Sidecar components that create internal Agent runs accept standard run context:
+Sidecar entry points use explicit host context or per-turn contracts:
 
-- `EvalRunner.run_cases(..., run_options, metadata, case_run_options, case_metadata)`
-- `MultiAgentSession.run/stream(..., run_options, metadata, agent_run_options, agent_metadata)`
-- `SimulationRunner.run/stream(..., run_options, metadata, actor_run_options, actor_metadata)`
+- `EvalRunner.run_cases(..., context=EvalRunContext(run_options=..., metadata=..., case_run_options=..., case_metadata=...))`
+- `MultiAgentSession(agents, runtime, contract_factory, SessionConfig(...))` uses explicit per-turn contracts.
+- `SimulationRunner.run/stream(..., context=SimulationRunContext(run_options=..., metadata=..., actor_run_options=..., actor_metadata=...))`
 
-Factory metadata supplements the base metadata for each case, agent, or actor. `EvalCase.metadata` remains evaluation/scoring metadata and is not request metadata.
+Eval/simulation factory metadata supplements the base metadata for each case or actor. MultiAgentSession instead obtains each turn’s contract from its host factory. `EvalCase.metadata` remains evaluation/scoring metadata and is not request metadata.
 
 ## Runtime Flow
 
@@ -475,10 +509,12 @@ flowchart TD
     J --> K["Plugin.get_tools()"]
     K --> L["Register ToolDefinition"]
     L --> M["Agent bound to selected strategy"]
-    M --> N["Start configured dispatcher consumer"]
+    M --> N["Register for task execution"]
 ```
 
-### One agent run
+### Ordinary conversation run
+
+Contract task execution follows the A2A flow above; task-mode POR uses `ContractPORLoop`, and a final text reply does not submit a result.
 
 ```mermaid
 flowchart TD
@@ -504,9 +540,6 @@ flowchart TD
     S --> T["ToolOutput -> MessageStore role=tool"]
     T --> U["tool_result event"]
     U --> H
-    S -->|agent_call / swarm| V["Child Agent dispatcher"]
-    V --> W["sub_agent_start / sub_agent_step / sub_agent_complete"]
-    W --> H
     I --> Q
     Q --> X["done/cancelled event with usage"]
     X --> Y["tracing spans saved with metadata and parent_span_id"]
@@ -516,23 +549,26 @@ flowchart TD
 
 ```python
 from axc_agent_engine import BasePlugin, ToolDefinition, ToolOutput
-from axc_agent_engine.plugins.config_schema import config_field, config_schema
+from axc_agent_engine.plugins.config_schema import PluginConfigField, config_schema
+from axc_agent_engine.plugins import ToolDeclaration
 
 class MyPlugin(BasePlugin):
     name = "my_plugin"
     display_name = "My Plugin"
     priority = 30
     phase = "core"
+    tool_declarations = (ToolDeclaration("my_tool", "我的工具", description="Look up matching records for a query."),)
+    capability_declarations = ()
     config_schema = config_schema(
         "my_plugin",
         "My Plugin",
         "Configuration for MyPlugin.",
         [
-            config_field(
-                "api_url",
-                "接口地址",
-                "string",
-				"插件调用的后端接口地址。",
+            PluginConfigField(
+                key="api_url",
+                label="接口地址",
+                type="string",
+                description="插件调用的后端接口地址。",
 				label_en="API URL",
 				default="http://localhost:5000",
 			),
@@ -547,8 +583,12 @@ class MyPlugin(BasePlugin):
     def get_tools(self) -> list[ToolDefinition]:
         return [ToolDefinition(
             name="my_tool",
-            description="Does something useful",
-            parameters={"type": "object", "properties": {"query": {"type": "string"}}},
+            display_name="我的工具",
+            description=self.tool_declarations[0].description,
+            parameters={
+                "type": "object", "properties": {"query": {"type": "string"}},
+                "required": ["query"], "additionalProperties": False,
+            },
             execute=self._execute,
         )]
 
@@ -566,6 +606,7 @@ class MyPlugin(BasePlugin):
 ```
 
 Plugins must inherit `BasePlugin`, declare `config_schema`, and return tools as `ToolDefinition` instances. `ToolRegistry` does not accept dicts.
+Plugins also declare tools and capability risks at class level. See the [3.4.0 interfaces and complete builtin inventory](docs/PLUGIN_DECLARATIONS.md).
 
 Hosts can inspect registered plugin schemas through `registry.list_plugin_config_schemas()` or `registry.get_plugin_config_schema("my_plugin")`. The loader validates YAML against that schema before calling `initialize(config, ctx)` and rejects unknown fields.
 
@@ -596,19 +637,19 @@ Inspect the assembled agent with the CLI's bundled plugin registry. This command
 axc inspect --agent examples/01_basic_chat/agent.yaml
 ```
 
-`strategy.reason` reports `explicit` for a named selection, `single_enabled` for one enabled strategy, or `runtime_routing` for an older routing template. The output includes plugin initialization order, registered tools, and capability permissions. Tools discovered during a run appear after discovery. A custom policy reports `null` for a tool's static permission. Hosts supplying their own plugins, mounts or policies can inspect the bound agent with `agent.inspect()`.
+`strategy.reason` reports `explicit` for a named selection, `single_enabled` for one enabled strategy; a missing strategy is a configuration error. The output includes plugin initialization order, registered tools, and capability permissions. Tools discovered during a run appear after discovery. A custom policy reports `null` for a tool's static permission. Hosts supplying their own plugins, mounts or policies can inspect the bound agent with `agent.inspect()`.
 
 ## Design Decisions
 
 - **Execution strategies supply the loop.** Executor manages each run. Hosts can select an official ReAct or POR driver or register their own [execution strategy](docs/PLUGIN_DEVELOPMENT.md#execution-strategies).
-- **POR state transitions live in pydantic-graph.** `PORGraphRuntime` owns the plan/step/observe/replan loop; services execute work and persist checkpoints.
+- **Conversation POR state transitions live in pydantic-graph.** `PORGraphRuntime` owns the plan/step/observe/replan loop; services execute work and persist checkpoints.
 - **Workflow resume is a runtime boundary.** `MemoryWorkflowRuntime` is the default; `BurrWorkflowRuntime` is selected explicitly by the host after installing the workflow extra.
 - **Plugins are the runtime extension boundary.** Knowledge, memory, graph, MCP, output repair, skills belong in plugins.
 - **Orchestration is sidecar.** Multi-agent sessions, simulation, mode adapters are host-driven.
 - **Evaluation is sidecar.** EvalRunner, stores, matchers, reports are host-driven test framework pieces.
 - **Explicit plugin loading.** Hosts register the classes they need from the official catalog. Templates enable them with `enabled: true`.
 - **Plugin schema is mandatory.** A plugin without `config_schema` cannot be registered.
-- **Tools come from plugins.** The engine core embeds no business tools.
+- **Business tools come from plugins.** Task-bound kernel tools handle result submission and branch disposition; the core embeds no business tools.
 - **Tools must return `ToolOutput`.** Non-`ToolOutput` returns are rejected.
 - **Tool definitions must be `ToolDefinition`.** No dicts.
 - **Deployment-specific protocols stay out.** External APIs, deployment databases, auth flows, and service discovery belong in host plugins.
@@ -634,7 +675,9 @@ The release gate requires at least 95% total coverage. The engine-body coverage 
 Give the run a unique ID before starting the stream. The host can submit more text while a model or tool is working. Use the same agent, session, run ID and message ID when retrying delivery.
 
 ```python
-async for event in agent.stream("Review both reports", session_id="review", metadata={"run_id": "review-42"}):
+from axc_agent_engine import EventType
+
+async for event in agent.stream("Review both reports", session_id="review", run_options={"run_id": "review-42"}):
     if event.type == EventType.STEP_START and event.step_id == 1:
         receipt = await agent.send_message("review-42", "Focus on the second report",
                                            session_id="review", message_id="change-1")

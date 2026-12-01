@@ -42,7 +42,7 @@ The loader validates configuration, missing dependencies, and cycles before the 
 initialize(config, plugin_ctx)
 on_execution_start(exec_ctx)
 inject_context(exec_ctx)
-transform_messages(messages, exec_ctx, current_message)
+await transform_messages(messages, exec_ctx, current_message)
 pre_llm_call(exec_ctx, messages, tools)
 post_llm_call(exec_ctx, messages, response, duration_ms)
 pre_tool_call(exec_ctx, tool_name, arguments)
@@ -74,21 +74,23 @@ Plugins must declare `config_schema`. Plugins without a schema cannot be registe
 
 ```python
 from axc_agent_engine import BasePlugin
-from axc_agent_engine.plugins.config_schema import config_field, config_schema
+from axc_agent_engine.plugins.config_schema import PluginConfigField, config_schema
 
 class MyPlugin(BasePlugin):
     name = "my_plugin"
     display_name = "我的插件"
+    tool_declarations = ()
+    capability_declarations = ()
     config_schema = config_schema(
         "my_plugin",
         "我的插件",
         "配置示例。",
         [
-            config_field(
-                "api_url",
-                "接口地址",
-                "string",
-				"插件调用的后端接口地址。",
+            PluginConfigField(
+                key="api_url",
+                label="接口地址",
+                type="string",
+                description="插件调用的后端接口地址。",
 				label_en="API URL",
 				default="http://localhost:5000",
 			),
@@ -111,31 +113,127 @@ compress_schema = registry.get_plugin_config_schema("compress")
 注册表会自动补充通用字段 `enabled`。启用的插件必须能注册、初始化并满足依赖，否则 Agent 加载直接失败；加载器会在初始化之前拒绝未声明的 YAML 字段。
 The registry automatically adds the shared `enabled` field. Enabled plugins must be registered, initialize successfully, and have all dependencies loaded; otherwise Agent loading fails. The loader rejects undeclared YAML fields before initialization.
 
+## Static declarations (3.4.0)
+
+Third-party plugins must declare their complete tool surface and required
+capabilities on the plugin class. Declarations must not depend on `__init__`,
+`initialize`, host resources, or an Agent instance. Use empty tuples for plugins
+with no tools/capabilities; inherited empty declarations only describe an empty
+surface. Include tools hidden behind configuration or optional mounts.
+
+第三方插件也必须提供类级工具与能力声明；无工具或无能力时填写空元组。声明不能依赖构造、
+初始化、宿主资源或 Agent 实例。配置或资源开关控制的工具仍须全部列出。
+
+```python
+from axc_agent_engine import BasePlugin, ToolDefinition, ToolOutput
+from axc_agent_engine.plugins import CapabilityDeclaration, ToolDeclaration
+from axc_agent_engine.plugins.config_schema import config_schema
+
+class MyToolsPlugin(BasePlugin):
+    name = "my_tools"
+    display_name = "我的工具"
+    config_schema = config_schema(name, display_name, "工具配置。", [])
+    tool_declarations = (
+        ToolDeclaration("lookup", "查询资料", "lookup_read", "safe",
+                        description="Look up reference material and return matching records."),
+    )
+    capability_declarations = (CapabilityDeclaration("lookup_read", "safe"),)
+    depends_on = []
+    dynamic_tools = False
+
+    def get_tools(self):
+        return [ToolDefinition(
+            name="lookup", display_name="查询资料",
+            description=self.tool_declarations[0].description,
+            capability="lookup_read", risk_level="safe",
+            is_read_only=True, execute=self.lookup,
+        )]
+
+    async def lookup(self, args, context):
+        return ToolOutput.text("查询结果")
+```
+
+Tool declarations contain `name`, `display_name`, required keyword-only `description`, `capability`, `risk_level`, and `produces_file_changes`.
+Use the English `description` for model tools and `display_name` for human-facing labels.
+Plugins also declare host-only operations through `host_operations`; these are not model tools.
+See [plugin declarations](PLUGIN_DECLARATIONS.md) for `FileChange`, approval previews and compaction APIs.
+Capability declarations contain `name`, `risk_level`; the latter is one of
+`safe`, `moderate`, `dangerous`. An empty tool capability means no capability gate,
+so it needs no capability declaration. The registry rejects duplicate names,
+invalid declaration risks/types, and static tools with undeclared capabilities.
+Run consistency tests against default configuration and optional tool switches:
+actual tools must be a subset with identical declaration metadata, including model description,
+display name, capability, risk and file-change flag. Capability declarations must cover every non-empty actual capability.
+
+工具风险和能力风险分别描述，不要求两者相同。例如 `memory_delete` 工具风险是 dangerous，
+`memory_delete` 能力风险是 safe。声明只提供数据；宿主决定授权策略和界面提示，
+不能把 safe 等同于引擎自动授权。现有工具风险和执行策略不因声明改变。
+
+```python
+from dataclasses import asdict
+from axc_agent_engine.plugins.registry import PluginRegistry
+
+registry = PluginRegistry()
+registry.register(MyToolsPlugin)  # Does not construct the plugin. 不构造插件。
+declaration = registry.get_plugin_declaration("my_tools")
+payload = asdict(declaration)  # JSON-serializable metadata. 可序列化元数据。
+prerequisites = registry.get_plugin_dependencies("my_tools")
+# Factory functions must supply the class; the factory runs only in create/load.
+registry_with_factory = PluginRegistry()
+registry_with_factory.register_factory("my_tools", lambda: MyToolsPlugin(), plugin_cls=MyToolsPlugin)
+```
+
+The prerequisite list excludes the requested plugin, includes indirect dependencies
+once, and uses the loader's topological sorting, phase and priority. Ties follow
+breadth-first dependency discovery order (`depends_on` order). Only the requested
+closure is checked. Unknown plugins, missing prerequisites, or cycles raise
+`PluginInitError`; loading uses the same validation. The declaration's `depends_on`
+contains direct dependencies only. Class metadata must remain stable after registration.
+
+前置列表不含自身，包含去重后的间接依赖；按加载器的拓扑、阶段和优先级规则排序，同等级按
+依赖发现顺序。查询不会启用或加载插件，不会授予能力。声明中的 `depends_on` 仍只含直接依赖。
+插件元数据应在注册后保持不变。类注册和 Schema 查询均不实例化插件；工厂注册必须用
+`plugin_cls=` 提供与实际返回对象一致的类级元数据。
+
+For runtime-discovered tools, set `dynamic_tools = True`. MCP declares no fixed
+tools or capabilities: tool names originate on remote servers, and capabilities
+can be changed by `capability` / `tool_overrides` configuration. Its empty lists
+are **not** a complete list or an indication that no permission is required.
+Hosts must inspect discovered ToolDefinitions and configured capabilities before
+applying their own policy. MCP tool labels use `MCP 工具：<remote tool name>`.
+
+MCP 使用 `dynamic_tools=True`；静态空清单不代表没有工具或无需权限。宿主必须结合配置与
+运行时发现结果处理动态能力。`dynamic_tools` 不允许省略已知的固定工具声明。
+
+See [the 3.4.0 interface and builtin inventory](PLUGIN_DECLARATIONS.md) for all
+public signatures, tool labels, capability risks, and dependency declarations.
+
 ## Tool Definitions
+
+`ToolDefinition` 新增 `display_name: str = ""`，所有工具必须填写非空的面向用户的显示名（不限定语言）。
+注册时空字符串、纯空白或非字符串直接抛 `ValueError`，包括运行时追加注册。
+`@tool(name="lookup", display_name="查询资料")` 同样需要显式填写；显示名不进入模型工具 Schema。
 
 工具必须返回 `ToolOutput`。非 `ToolOutput` 返回会被视为契约错误。
 Tools must return `ToolOutput`. Non-`ToolOutput` returns are treated as contract errors.
 
-For write tools (`is_read_only=False`), a returned `ToolOutput` is a known outcome,
-including `ToolOutput.error(...)`. The engine calls `after_write` when the tool
-returns, before post-tool hooks, and clears the write intent at the next applicable
-round/step or completed-run checkpoint. The result still reports failure to the model;
-a known failure does not block resume or fork through `unsettled_writes`.
+Write settlement has two distinct boundaries:
 
-写工具（`is_read_only=False`）正常返回 `ToolOutput` 就表示结果已确定，包括
-`ToolOutput.error(...)`。引擎在工具返回后、后置 hook 前调用 `after_write`，并在后续适用的
-轮次、步骤或运行完成检查点清除写入意图。失败结果仍会告知模型，但不会因 `unsettled_writes` 阻止恢复或分叉。
+- Ordinary Agent checkpoints: a returned `ToolOutput`, including an error, records a known tool return
+  before post-tool hooks. The next applicable checkpoint clears that run's pending write marker.
+- Contract tasks: a tracked write is `known` only when its returned output produces a successful `ToolResult` (`ToolOutput.is_error=False`).
+  An error return marks `outcome_unknown`; exceptions, cancellation or missing results leave an unsettled intent.
+  These prevent submission and require evidence-backed model reconciliation or host resolution. Even a known write followed by rejected business
+  verification blocks automatic retry. An ordinary checkpoint does not settle the task's effect ledger.
 
-If a write tool rejects a request before making any change (for example, invalid
-arguments or a missing target Agent), it must return `ToolOutput.error(...)`
-rather than raise. An exception, timeout, cancellation, or process interruption
-before a valid result returns leaves the write outcome unknown and requires
-reconciliation before resume or fork. Do not convert an uncertain write into a
-normal failure result merely to bypass reconciliation.
+普通运行的检查点记录“工具已返回”，不等于 A2A 任务确认“副作用已结算”。任务写操作返回错误仍需核对；
+成功写入后业务验收拒绝也不能自动重试。不能把未知效果改成普通错误来绕过核对。
 
-写工具在发生任何修改之前拒绝请求时（例如参数非法、目标 Agent 不存在），必须返回
-`ToolOutput.error(...)`，不要抛异常。执行中抛异常、超时、取消或进程中断，且尚未返回有效结果时，
-写入结果仍未知，必须核对后才能恢复或分叉。不要为绕过核对而将结果未知的写入转成正常失败结果。
+Reject invalid proposals before recording an effect. Collaboration preflight validates typed parameters,
+registered verifiers and rules before writing an intent. Correctable validation errors return to the model;
+permission, lease, storage and uncertain-effect failures still propagate. Do not catch all exceptions and
+pretend a write was rejected before execution. Only kernel-owned result/disposition metadata tools opt out
+of external-effect tracking; custom write tools must declare their effects truthfully.
 
 每个工具应定义 `name`、`description`、JSON-schema-like `parameters`、`is_read_only`、`capability`、`risk_level` 和 `timeout`。
 Every tool should define `name`, `description`, JSON-schema-like `parameters`, `is_read_only`, `capability`, `risk_level`, and `timeout`.
@@ -171,7 +269,7 @@ See `examples/05_custom_plugin`.
 
 官方执行策略 `react` 与 `por` 随引擎分发。显式使用时，宿主注册插件类，Agent YAML 启用插件。
 仅启用一个策略时自动选中；启用多个时通过 `runtime.strategy` 指定入口。POR 的子步骤复用 ReAct 实现，无需另启顶层 ReAct 插件。
-显式选择策略后，路由由该插件决定；只有未选择任何策略的旧模板才按 `runtime.routing.mode` 装配兼容的官方循环。
+路由完全由选中的策略插件决定；未启用策略直接报错。`runtime.routing` 已移除。
 
 宿主从 `axc_agent_engine.plugins.builtin` 导入官方策略。模板实例化后可以用 `agent.inspect()["strategy"]` 查看实际选中的策略、选择原因和配置。
 
@@ -206,8 +304,8 @@ plugins:
 ReAct steps internally. Its `auto` mode starts with ReAct and hands a
 structured plan to POR. Only one top-level loop runs. A single enabled
 strategy is selected automatically. With several enabled, set
-`runtime.strategy` to an enabled name. Existing templates with no strategy
-plugin use the official implementations selected by `runtime.routing.mode`.
+`runtime.strategy` to an enabled name. Templates without an enabled strategy fail.
+`runtime.routing` has been removed; configure POR modes only under `plugins.por.mode`.
 
 Subclass `ExecutionStrategyPlugin` from `axc_agent_engine.plugins.strategy`
 and declare a name and config schema. Implement `create_loop(runtime)` to
@@ -233,7 +331,7 @@ execution hooks, usage accounting in DONE, and the final checkpoint.
 
 ### Checkpoint migration
 
-`state_version` is a positive integer on the plugin class, initially 1. Unversioned snapshots are read as v1. A change of version invokes `migrate_state` with a detached copy before creating the loop, running execution hooks, or calling tools. The default implementation rejects other versions. A custom migration returns a dictionary or `None`. A successful resume writes subsequent checkpoints with the current version.
+`state_version` is a positive integer on the plugin class, initially 1. Snapshots missing the strategy name or state version are rejected; no default version is inferred. A change of version invokes `migrate_state` with a detached copy before creating the loop, running execution hooks, or calling tools. The default implementation rejects other versions. A custom migration returns a dictionary or `None`. A successful resume writes subsequent checkpoints with the current version.
 
 ```python
 # Methods on a strategy whose v1 payload used "position" for the next step.
@@ -245,7 +343,7 @@ def migrate_state(self, state, from_version):
     return super().migrate_state(state, from_version)
 ```
 
-插件名标识检查点的归属，`state_version` 标识该插件保存的数据格式。迁移函数只转换自己的状态。宿主可用同一持久化存储的旧快照验证升级，旧版无策略名的轮次快照只能由官方循环恢复，旧版 POR 快照归属 POR。
+插件名标识检查点的归属，`state_version` 标识该插件保存的数据格式。迁移函数只转换自己的状态。宿主可用具有明确策略名和状态版本的快照验证显式迁移。缺少策略名或版本的快照直接拒绝，不推断归属或默认版本。
 
 ### Testing a host strategy
 
@@ -285,8 +383,8 @@ Official ReAct and `StrategyRuntime.call_model()` admit queued input before asse
 
 Starting or resuming a run reserves its ID before waiting for a session slot or reading a checkpoint. A second attempt with the same ID raises `ValueError`. A persisted checkpoint replaced while the request waits for a slot also requires a fresh resume request. Competing engine processes still require coordination by the host.
 
-宿主通过 `run_options` 指定本次运行的 `run_id`、布尔值 `stream`、正整数 `stream_idle_timeout` 和交互队列 `approval_queue`、`response_queue`。轮次上限在 Agent 的 `runtime.max_rounds` 配置中设置。恢复时沿用快照中的已用轮次；存储中的轮次和 token 计数必须是非负整数。
-Hosts may pass `run_id`, `stream`, `stream_idle_timeout`, `approval_queue` and `response_queue` as per-run options. Configure the round budget through `runtime.max_rounds`. Resume uses the stored round and token counts, which must be nonnegative integers.
+宿主通过 `run_options` 指定本次运行的 `run_id`、布尔值 `stream`、正整数 `stream_idle_timeout` 和人工交互通道 `interaction_channel: InteractionChannel`。轮次上限在 Agent 的 `runtime.max_rounds` 配置中设置。恢复时沿用快照中的已用轮次；存储中的轮次和 token 计数必须是非负整数。
+Hosts may pass `run_id`, `stream`, `stream_idle_timeout` and `interaction_channel` as per-run options. Configure the round budget through `runtime.max_rounds`. Resume uses the stored round and token counts, which must be nonnegative integers.
 
 `resume(run_id, message=text)` queues one new instruction behind inputs already saved for that run. It receives an engine-generated message ID in the terminal receipts. A full inbox must first be resumed without extra text. The default loop receives the restored batch as its `message` argument with each instruction already present once in history. A strategy that consumes restored input at its own decision boundary can set `defer_resume_input = True`. With saved strategy state, the input then stays queued for that strategy's decision boundary. The bundled POR loop uses this mode to revise the remaining plan before dispatching its next step.
 
@@ -298,14 +396,14 @@ After a custom loop incorporates completed tool results, `save_state(kind, state
 
 已完成的运行在没有待处理输入时，重复调用 `resume(run_id)` 直接返回已保存的答复，`resume_stream` 只发出一次携带用量的 DONE。提供补充输入会从已保存的历史开始新一轮循环。中断快照若只有工具请求、缺少对应结果，恢复会列出缺失的调用 ID。宿主按调用 ID 核对结果，补回缺失记录后可以重试。已有工具结果保持原顺序。POR 检查点内的非法步骤或未知状态会使恢复报错。
 
-POR 在派发前检查已接收的插话。生成修订计划时又收到指令，会先处理新指令，再启动步骤。失败步骤的快照从重规划继续，已保存的重规划直接用于调度。已保存最终摘要时，恢复直接交付摘要。旧快照可从已保存的最后一条助手答复还原摘要；缺少可用摘要时恢复报错。
+POR 在派发前检查已接收的插话。生成修订计划时又收到指令，会先处理新指令，再启动步骤。失败步骤的快照从重规划继续，已保存的重规划直接用于调度。已保存最终摘要时，恢复直接交付摘要。缺少已保存摘要时恢复报错，不从聊天记录猜测。
 
 ### Dependencies and migration
 
 - Install `axc-agent-engine[mcp]` for standard MCP stdio, SSE or Streamable HTTP. Remove `use_sdk: false` and update simplified JSON-RPC servers to implement the MCP initialization handshake. The official Python SDK owns transport and protocol handling.
 - Install `axc-agent-engine[workflow]` and pass `workflow_runtime_factory=lambda: create_workflow_runtime(prefer_burr=True)` to `Engine` to select Burr. Import the factory from `axc_agent_engine.workflow.factory`. Memory is the default in both installations.
 - The knowledge plugin can load local documents or use a host-provided search resource. Remove the former `knowledge` extra from installation commands. Hosts using a separate FAISS index manage its dependency.
-- Tool argument validation covers top-level required properties, property types, enums, numeric bounds and string length. Unknown properties pass through. Hosts that require recursive schemas, formats, combinators or additional-property enforcement must validate those constraints in their tools.
+- Generic tool argument validation covers top-level required properties, property types, enums, numeric bounds and string length. Unknown properties pass through. Hosts that require recursive schemas, formats, combinators or additional-property enforcement must validate those constraints in their tools or a side-effect-free `validate_arguments` callback. A2A typed proposals, candidate output and verifier rules already use strict protocol/full JSON Schema validation; the generic subset does not relax them.
 - Named compression boundaries belong to an agent and session. Anonymous calls have run-local compression state. External recall requires matching scope metadata. Existing unscoped recall entries need an owner before they can be reused.
 
 ### Resetting session state
@@ -318,7 +416,7 @@ Session reset covers conversation history and plugin-owned session state. Host r
 
 ### Memory scope and execution state
 
-The memory plugin shares long-term records according to its configured `namespace` and `scope_keys`. Enable `session_scope` to include the session ID. Each scope loads its records before the first model request and owns its statistics and retrieval index. Keys using `%`, `|`, `=` or `:` inside an identity component now use an escaped representation in a separate KV prefix. Existing ordinary keys remain readable. For older records containing these separators, verify the original owner before copying records to the new scope. The original key alone can represent multiple identities. Parallel POR steps and restored runs inherit the memory scope resolved for their parent run. When an old checkpoint lacks `plugin_scopes.memory`, recovery uses the original scope fields in its metadata. The host must supply any missing identity fields through `agent.resume_stream(run_id, metadata=original_identity)`, using its trusted record for that run. Blank fields or values conflicting with the saved identity stop recovery before hooks, model requests, tool calls or checkpoint writes. With the default memory configuration the external fields are `tenant_id` and `user_id`. A single-tenant installation using only `scope_keys: [agent_name]` needs no external identity. For historical records that intentionally omitted a configured identity dimension, verify the exact original scope before backfilling `plugin_scopes.memory` in storage. A stored scope identifies the memory to restore; the host still authorizes the caller.
+The memory plugin shares long-term records according to its configured `namespace` and `scope_keys`. Enable `session_scope` to include the session ID. Each scope loads its records before the first model request and owns its statistics and retrieval index. Keys using `%`, `|`, `=` or `:` inside an identity component now use an escaped representation in a separate KV prefix. Existing ordinary keys remain readable. For older records containing these separators, verify the original owner before copying records to the new scope. The original key alone can represent multiple identities. Parallel POR steps and restored runs inherit the memory scope resolved for their parent run. The memory plugin declares `requires_persisted_scope = True`; a checkpoint without `plugin_scopes.memory` is rejected before hooks or model calls, even if the caller supplies identity fields. A stored scope identifies the memory to restore; the host still authorizes the caller.
 
 ### Multi-process ownership
 
@@ -346,3 +444,106 @@ configured scope and can change independently of the checkpoint. Compression cap
 file cache and tool context. Its external recall index has no historical export contract, so configuring that index
 disables forks. Run-local approval queues, tracing and other per-execution resources start fresh.
 See the [offline POR example](../examples/09_live_input/run.py).
+
+## Contract-based collaboration
+
+Plugins use `PluginContext.task_runtime` for engineering collaboration. Hosts inject TaskResources into Engine;
+plugins must not construct a task database, artifact store or verifier registry. The old dispatcher context is removed.
+Use the typed delegation tools for model-issued child tasks; they bind the current parent and enforce inherited inputs.
+Calling the trusted host TaskService directly from an untrusted tool would bypass that authority boundary.
+Task-bound runs receive the kernel `submit_task_result` and `replace_failed_task` tools through a per-run registry.
+A custom strategy used for contract tasks must execute submissions and honor successful submission as a stop boundary;
+a plain text reply is not a result. Ordinary conversation strategies retain their own final-text behavior.
+See [Task runtime](TASK_RUNTIME.md) for contracts, immutable artifacts and acceptance.
+
+人工交互请求和回复必须遵守 [InteractionChannel 协议](PLUGIN_DECLARATIONS.md#人工交互通道)：请求带 ID，回复单次接收，运行终止由引擎关闭通道。
+
+### Compression recall resource contract
+
+With `recall.enabled=false`, compression neither reads nor writes the recall resource. With recall enabled
+and no resource name, it searches local conversation history. With a configured resource name, loading
+requires that resource to implement both `search(query, top_k=...)` and `add_texts(texts, metadata)`.
+Missing resources and incomplete interfaces are errors. Empty external search results remain empty;
+compression does not switch to local recall. Provider exceptions propagate.
+
+Both methods may return directly or return awaitables. Search returns a list of mappings with string `text`,
+numeric `score`, and optional mapping `metadata`. Strings, `content` aliases, numeric strings and null results
+are rejected. External entries must carry matching `metadata.scope` to enter model context.
+
+### Context transformation and strict outputs
+
+`BasePlugin.transform_messages` is an async hook. Implement it with `async def`; the engine awaits it on
+its run event loop in ReAct, POR and custom strategies. There is no synchronous-hook compatibility path.
+Recall resources are awaited on that same loop, without a worker thread or nested event loop. Cancellation
+propagates through message transformation.
+
+Compression rejects invalid roles and tool results without their call IDs. It preserves valid empty messages,
+including empty tool results. ToolOutput's `context_view()`, `display_view()` and `durable_summary()` take no
+truncation parameter; removed `max_chars` arguments are errors. The unused `durable_tools.max_chars` setting
+is removed; protocol data retains its explicit budget checks.
+
+Memory model extraction accepts only a JSON array of facts: string content, optional string type (default fact),
+and optional numeric importance from 0 to 1 (default 0.5). No facts is `[]`. Markdown fences, surrounding prose,
+pipe-separated records, malformed entries and score rescaling are rejected. Memory extraction and reflection
+provider failures propagate; neither is treated as a successful empty result. MCP cleanup failures also
+propagate, and failed connections remain available for an explicit subsequent cleanup attempt.
+
+Injected policies, executors and stores retain their identity regardless of boolean value. Only `None`
+means a resource is absent; the engine must not replace a false-valued host policy with a default policy.
+
+
+辅助模型请使用 `await auxiliary_text(plugin_ctx.utility_model, prompt, purpose="plugin.operation")`，
+从 `axc_agent_engine.llm.calls` 导入。供应方实现 `chat` 并返回 `LLMResponse`，包含实际 usage；
+插件内部不调用丢失 usage 的 `ask` 捷径。后置模型 hook 可用 `response["kind"] == "auxiliary"`
+识别辅助请求，不应递归发起辅助模型调用。
+
+For auxiliary model work use `llm.calls.auxiliary_text` with the injected provider and a purpose.
+During engine execution it applies cancellation/budget guards, attributes usage and reports post-call
+telemetry. It does not transform an auxiliary prompt as if it were the main conversation.
+
+宿主操作通过 `host_operations` 声明名称，需会话互斥的名称再放入 `exclusive_host_operations`。
+引擎不判断具体操作名；互斥操作遇到活动或排队会话立即失败。关闭 Agent 会取消并等待正在执行的宿主操作。
+Declare names in `host_operations`; list mutating operations in `exclusive_host_operations` to require
+an idle session. Both use the same Agent lifecycle ownership as chat runs.
+
+## Typed host and plugin interfaces · 2026-12-01
+
+Host bindings remain explicit and separate from plugin configuration:
+
+```python
+from axc_agent_engine import Engine, EngineServices, EngineStorage
+from axc_agent_engine.core.context import ExecutionPorts
+
+engine = Engine(
+    plugin_registry=registry,
+    services=EngineServices(
+        storage=EngineStorage(message_persistence=messages, kv_store=kv),
+        execution=ExecutionPorts(artifact_store=artifacts, checkpoint_store=checkpoints),
+    ),
+)
+```
+
+`EngineServices.execution` supplies external execution ports; the engine creates its own run registry,
+task runtime and event queue. `AgentTemplate.instantiate(models=..., mounts=...)` is unchanged.
+Direct `Agent` construction uses `AgentDefinition`, `AgentModels`, and optional `AgentResources`.
+引擎资源通过类型化宿主入口传入，YAML 仍只声明配置，插件不管理宿主基础设施。
+
+- Use `PluginConfigField(key=..., label=..., type=..., description=..., ...)` directly;
+  `config_field`, `object_field` and `array_field` have been removed. For object/array fields,
+  declare `children`/`item_schema` and the intended `{}`/`[]` default explicitly.
+- `@tool` keeps name, description and display name; execution policy is
+  `options=ToolOptions(is_read_only=True, timeout=30, deferred=False)`.
+- Artifact stores accept `lifetime=ArtifactLifetime(run_id=..., durable=..., expires_at=...)`.
+  Custom store implementations must accept this contract for all three `put_*` methods.
+- Auxiliary POR observations receive a `StepOutcome`; checkpoint persistence receives a `PlanCheckpointCursor`.
+  Sub-agent completion events receive a `SubAgentOutcome`; these preserve the existing event payload.
+- Tracing uses `SpanSpec`/`SpanOutcome`; memory uses `MemoryPolicy`, `MemoryAttributes` and
+  `MemoryWriteAttributes`; graph audit uses `ToolAuditIdentity`/`ToolAuditOutcome`.
+  These types belong to their plugin modules and must not be imported by the engine core.
+- Sidecar evaluation accepts `EvalRunContext`; simulation accepts `SimulationRunContext`,
+  `SimulationWorld` and `SimulationScheduling`; simulation sessions use `SimulationAgents`.
+  Per-case/per-actor factories remain explicit and scoped to one run.
+
+这些接口是一次明确迁移，旧的散装关键字参数会直接报错；没有兼容兜底或静默忽略。
+`Engine` 的资源参数全部为 keyword-only；`MemoryService` 的资源和写入属性、
+`SimulationRunner` 的可选依赖也必须显式命名，旧位置参数不能被误解释为新资源槽位。

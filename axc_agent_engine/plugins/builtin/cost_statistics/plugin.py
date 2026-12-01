@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 from axc_agent_engine.core.schema import ToolDefinition
 from axc_agent_engine.plugins.base import BasePlugin
 from axc_agent_engine.plugins.builtin.config_schemas import COST_STATISTICS_CONFIG_SCHEMA
+from axc_agent_engine.plugins.builtin.declarations import CAPABILITY_DECLARATIONS, TOOL_DECLARATIONS, TOOL_DESCRIPTIONS
 from axc_agent_engine.tools.tool_output import ToolOutput
 
 if TYPE_CHECKING:
@@ -27,6 +28,8 @@ class CostStatisticsPlugin(BasePlugin):
 	priority = 90
 	version = "2.0.0"
 	config_schema = COST_STATISTICS_CONFIG_SCHEMA
+	tool_declarations = TOOL_DECLARATIONS["cost_statistics"]
+	capability_declarations = CAPABILITY_DECLARATIONS["cost_statistics"]
 
 	def initialize(self, config: dict, plugin_ctx: PluginContext) -> None:
 		super().initialize(config, plugin_ctx)
@@ -35,7 +38,8 @@ class CostStatisticsPlugin(BasePlugin):
 		return [
 			ToolDefinition(
 				name="cost_statistics",
-				description="返回当前执行的 token 用量统计。该工具只读，不会阻断、降级或计费。",
+				display_name="查看用量统计",
+				description=TOOL_DESCRIPTIONS["cost_statistics"],
 				parameters={"type": "object", "properties": {}},
 				execute=self._cost_statistics,
 				is_read_only=True,

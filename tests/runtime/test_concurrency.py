@@ -5,14 +5,15 @@ import time
 
 import pytest
 
-from axc_agent_engine.agent import Agent
+from axc_agent_engine.agent import AgentDefinition, AgentResources
 from axc_agent_engine.core.context import ExecutionServices
 from axc_agent_engine.core.errors import ExecutionTimeoutError
 from axc_agent_engine.core.schema import LLMMessage, LLMResponse, LLMUsage, RuntimeConfig
-from axc_agent_engine.engine import AgentModels, Engine
+from axc_agent_engine.engine import AgentModels
 from axc_agent_engine.llm.rate_limited import RateLimitedProvider
 from axc_agent_engine.runtime.checkpoint import Checkpoint, CheckpointStatus, InMemoryCheckpointStore
 from axc_agent_engine.runtime.concurrency import ConcurrencyConfig
+from tests.host import host_agent, host_engine
 
 
 class SlowProvider:
@@ -52,7 +53,11 @@ class SlowProvider:
 @pytest.mark.asyncio
 async def test_same_session_is_serialized_by_default():
 	provider = SlowProvider()
-	agent = Agent("a", "", "", RuntimeConfig(), [], provider, None)
+	agent = host_agent(
+		plugins=[],
+		definition=AgentDefinition(name="a", description="", system_prompt="", runtime=RuntimeConfig()),
+		models=AgentModels(default=provider, fallback=None),
+	)
 
 	start = time.monotonic()
 	results = await asyncio.gather(agent.chat("one", session_id="s"), agent.chat("two", session_id="s"))
@@ -66,7 +71,11 @@ async def test_same_session_is_serialized_by_default():
 @pytest.mark.asyncio
 async def test_different_sessions_can_run_concurrently():
 	provider = SlowProvider()
-	agent = Agent("a", "", "", RuntimeConfig(), [], provider, None)
+	agent = host_agent(
+		plugins=[],
+		definition=AgentDefinition(name="a", description="", system_prompt="", runtime=RuntimeConfig()),
+		models=AgentModels(default=provider, fallback=None),
+	)
 
 	start = time.monotonic()
 	results = await asyncio.gather(agent.chat("one", session_id="s1"), agent.chat("two", session_id="s2"))
@@ -81,7 +90,11 @@ async def test_different_sessions_can_run_concurrently():
 async def test_agent_concurrency_limit_serializes_different_sessions():
 	provider = SlowProvider()
 	runtime = RuntimeConfig(concurrency={"max_agent_concurrent_runs": 1})
-	agent = Agent("a", "", "", runtime, [], provider, None)
+	agent = host_agent(
+		plugins=[],
+		definition=AgentDefinition(name="a", description="", system_prompt="", runtime=runtime),
+		models=AgentModels(default=provider, fallback=None),
+	)
 
 	await asyncio.gather(agent.chat("one", session_id="s1"), agent.chat("two", session_id="s2"))
 
@@ -92,7 +105,11 @@ async def test_agent_concurrency_limit_serializes_different_sessions():
 async def test_agent_concurrency_queue_timeout():
 	provider = SlowProvider(delay=0.08)
 	runtime = RuntimeConfig(concurrency={"max_agent_concurrent_runs": 1, "queue_timeout": 0.01})
-	agent = Agent("a", "", "", runtime, [], provider, None)
+	agent = host_agent(
+		plugins=[],
+		definition=AgentDefinition(name="a", description="", system_prompt="", runtime=runtime),
+		models=AgentModels(default=provider, fallback=None),
+	)
 
 	with pytest.raises(ExecutionTimeoutError):
 		await asyncio.gather(agent.chat("one", session_id="s1"), agent.chat("two", session_id="s2"))
@@ -101,7 +118,7 @@ async def test_agent_concurrency_queue_timeout():
 @pytest.mark.asyncio
 async def test_engine_concurrency_limit_shared_across_agents(tmp_path):
 	provider = SlowProvider()
-	engine = Engine(concurrency=ConcurrencyConfig(max_engine_concurrent_runs=1))
+	engine = host_engine(concurrency=ConcurrencyConfig(max_engine_concurrent_runs=1))
 	for name in ("a1", "a2"):
 		(tmp_path / f"{name}.yaml").write_text(f"name: {name}\nsystem_prompt: test\n")
 	a1 = engine.load_agent_template(str(tmp_path / "a1.yaml")).instantiate(models=AgentModels(default=provider))
@@ -148,20 +165,18 @@ async def test_resume_stream_uses_session_gate():
 				status=CheckpointStatus.INTERRUPTED,
 				state={
 					"current_round": 1,
+					"strategy": "por",
+					"state_version": 1,
 					"messages": [{"role": "user", "content": run_id}],
 					"metadata": {"session_id": "s", "agent_name": "a"},
 				},
 			)
 		)
-	agent = Agent(
-		"a",
-		"",
-		"",
-		RuntimeConfig(max_rounds=5),
-		[],
-		provider,
-		None,
-		services=ExecutionServices(checkpoint_store=store),
+	agent = host_agent(
+		plugins=[],
+		definition=AgentDefinition(name="a", description="", system_prompt="", runtime=RuntimeConfig(max_rounds=5)),
+		models=AgentModels(default=provider, fallback=None),
+		resources=AgentResources(services=ExecutionServices(checkpoint_store=store)),
 	)
 
 	await asyncio.gather(
@@ -175,7 +190,7 @@ async def test_resume_stream_uses_session_gate():
 async def test_session_wait_failure_releases_outer_slots(tmp_path, mock_llm, cancel):
 	path = tmp_path / "slots.yaml"
 	path.write_text("name: test\nruntime:\n  concurrency: {max_agent_concurrent_runs: 1, queue_timeout: 0.03}")
-	engine = Engine(concurrency=ConcurrencyConfig(max_engine_concurrent_runs=1, queue_timeout=0.1))
+	engine = host_engine(concurrency=ConcurrencyConfig(max_engine_concurrent_runs=1, queue_timeout=0.1))
 	agent = engine.load_agent_template(str(path)).instantiate(models=AgentModels(default=mock_llm))
 	try:
 		async with agent._session_gate.slot("busy"):

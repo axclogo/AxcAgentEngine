@@ -13,7 +13,8 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict
 
 from axc_agent_engine.api.deps import EngineState
-from axc_agent_engine.core.events import EventType
+from axc_agent_engine.core.events import Event, EventType
+from axc_agent_engine.runtime.tasks import managed_stream
 
 logger = logging.getLogger(__name__)
 
@@ -313,96 +314,66 @@ def _usage(counters: dict) -> dict[str, int]:
 	}
 
 
-async def _stream_response(agent: Any, messages: list[dict], request: ChatRequest, llm_options: dict):
-	"""SSE 流式响应，输出 OpenAI-compatible chunks。"""
-	resp_id = f"chatcmpl-{uuid.uuid4().hex[:12]}"
-	model_name = _CHAT_OPTIONS.agent_name(request)
-	last_usage = _usage({})
-	streamed: list[str] = []
-	include_usage = _CHAT_OPTIONS.stream_include_usage(request)
-	# Include the role in the first chunk. 中文：首个 chunk 发送 role
-	yield _CHAT_PRESENTER.sse(
-		_CHAT_PRESENTER.chunk(
-			resp_id, model_name, [{"index": 0, "delta": {"role": "assistant"}, "finish_reason": None}]
+class _OpenAIStream:
+	"""Translate engine events while retaining one response's state. 保留单次响应状态并转换引擎事件。"""
+
+	def __init__(self, request: ChatRequest) -> None:
+		self.response_id = f"chatcmpl-{uuid.uuid4().hex[:12]}"
+		self.model = _CHAT_OPTIONS.agent_name(request)
+		self.include_usage = _CHAT_OPTIONS.stream_include_usage(request)
+		self.usage = _usage({})
+		self.streamed: list[str] = []
+
+	def chunk(self, delta: dict, finish_reason: str | None = None) -> dict:
+		return _CHAT_PRESENTER.chunk(
+			self.response_id, self.model, [{"index": 0, "delta": delta, "finish_reason": finish_reason}]
 		)
-	)
-	async for event in agent.stream_with_messages(messages, session_id=request.session_id, llm_options=llm_options):
+
+	def chunks(self, event: Event) -> list[dict]:
+		chunks = []
 		if event.type == EventType.COST_UPDATE:
-			last_usage = _usage(event.metadata)
+			self.usage = _usage(event.metadata)
 		elif event.type in {EventType.STREAM_START, EventType.PLAN_CREATED}:
-			streamed.clear()
+			self.streamed.clear()
 		elif event.type == EventType.STREAM_DELTA:
-			streamed.append(event.content)
-			yield _CHAT_PRESENTER.sse(
-				_CHAT_PRESENTER.chunk(
-					resp_id,
-					model_name,
-					[{"index": 0, "delta": {"content": event.content}, "finish_reason": None}],
-				)
-			)
-		elif event.type == EventType.TOOL_CALL:
-			yield _CHAT_PRESENTER.sse(
-				_CHAT_PRESENTER.chunk(
-					resp_id,
-					model_name,
-					[
-						{
-							"index": 0,
-							"delta": {
-								"tool_calls": [
-									_CHAT_PRESENTER.tool_call_delta(
-										index=0,
-										call_id=event.tool_call_id,
-										name=event.tool_name,
-										arguments=json.dumps(event.arguments, ensure_ascii=False),
-									)
-								]
-							},
-							"finish_reason": None,
-						}
-					],
-				)
-			)
-		elif event.type == EventType.TOOL_ARGS_PREVIEW:
-			yield _CHAT_PRESENTER.sse(
-				_CHAT_PRESENTER.chunk(
-					resp_id,
-					model_name,
-					[
-						{
-							"index": 0,
-							"delta": {
-								"tool_calls": [
-									_CHAT_PRESENTER.tool_call_delta(
-										index=event.metadata.get("index", 0),
-										call_id=event.tool_call_id,
-										name=event.tool_name,
-										arguments=event.content,
-									)
-								]
-							},
-							"finish_reason": None,
-						}
-					],
-				)
-			)
-		elif event.type == EventType.DONE:
-			remaining = event.content.removeprefix("".join(streamed))
-			if remaining:
-				yield _CHAT_PRESENTER.sse(
-					_CHAT_PRESENTER.chunk(
-						resp_id, model_name, [{"index": 0, "delta": {"content": remaining}, "finish_reason": None}]
-					)
-				)
-			yield _CHAT_PRESENTER.sse(
-				_CHAT_PRESENTER.chunk(resp_id, model_name, [{"index": 0, "delta": {}, "finish_reason": "stop"}])
-			)
-		elif event.type in {EventType.ERROR, EventType.CANCELLED}:
-			chunk = _CHAT_PRESENTER.chunk(resp_id, model_name, [{"index": 0, "delta": {}, "finish_reason": "error"}])
-			chunk["axc_event"] = {"type": event.type.value, "data": {"content": event.content}}
-			yield _CHAT_PRESENTER.sse(chunk)
-		if include_usage and event.type in {EventType.DONE, EventType.CANCELLED}:
+			self.streamed.append(event.content)
+			chunks.append(self.chunk({"content": event.content}))
+		elif event.type in {EventType.TOOL_CALL, EventType.TOOL_ARGS_PREVIEW}:
+			chunks.append(self.chunk({"tool_calls": [self._tool_delta(event)]}))
+		elif event.type in {EventType.DONE, EventType.ERROR, EventType.CANCELLED}:
+			chunks.extend(self._terminal(event))
+		if self.include_usage and event.type in {EventType.DONE, EventType.CANCELLED}:
 			if "usage" in event.metadata:
-				last_usage = _usage(event.metadata["usage"])
-			yield _CHAT_PRESENTER.sse(_CHAT_PRESENTER.chunk(resp_id, model_name, [], usage=last_usage))
+				self.usage = _usage(event.metadata["usage"])
+			chunks.append(_CHAT_PRESENTER.chunk(self.response_id, self.model, [], usage=self.usage))
+		return chunks
+
+	def _tool_delta(self, event: Event) -> dict:
+		preview = event.type == EventType.TOOL_ARGS_PREVIEW
+		return _CHAT_PRESENTER.tool_call_delta(
+			index=event.metadata.get("index", 0) if preview else 0,
+			call_id=event.tool_call_id,
+			name=event.tool_name,
+			arguments=event.content if preview else json.dumps(event.arguments, ensure_ascii=False),
+		)
+
+	def _terminal(self, event: Event) -> list[dict]:
+		if event.type == EventType.DONE:
+			remaining = event.content.removeprefix("".join(self.streamed))
+			chunks = [self.chunk({"content": remaining})] if remaining else []
+			return [*chunks, self.chunk({}, "stop")]
+		chunk = self.chunk({}, "error")
+		chunk["axc_event"] = {"type": event.type.value, "data": {"content": event.content}}
+		return [chunk]
+
+
+async def _stream_response(agent: Any, messages: list[dict], request: ChatRequest, llm_options: dict):
+	"""Stream OpenAI-compatible chunks and own the underlying iterator. 输出兼容 OpenAI 的分片并管理底层迭代器。"""
+	presenter = _OpenAIStream(request)
+	yield _CHAT_PRESENTER.sse(presenter.chunk({"role": "assistant"}))
+	source = agent.stream_with_messages(messages, session_id=request.session_id, llm_options=llm_options)
+	async with managed_stream(source):
+		async for event in source:
+			for chunk in presenter.chunks(event):
+				yield _CHAT_PRESENTER.sse(chunk)
 	yield "data: [DONE]\n\n"

@@ -21,6 +21,8 @@ class ToolRegistrationResolver:
 	def normalize(self, tool: ToolDefinition) -> ToolDefinition:
 		if not isinstance(tool, ToolDefinition):
 			raise TypeError("ToolRegistry only accepts ToolDefinition instances")
+		if not isinstance(tool.display_name, str) or not tool.display_name.strip():
+			raise ValueError(f"Tool {tool.name!r} must declare a non-empty display_name")
 		return tool
 
 	def resolve_name(self, name: str) -> str:
@@ -55,6 +57,8 @@ class ToolRegistry:
 
 	def __init__(self, name_mapping: ToolNameMappingConfig | ToolNameMapper | None = None) -> None:
 		self._tools: dict[str, ToolDefinition] = {}
+		self._parent: ToolRegistry | None = None
+		self._read_only = False
 		self._resolver = ToolRegistrationResolver(name_mapping)
 		self._schema_presenter = ToolSchemaPresenter(self._resolver)
 		# Registry initialization uses a synchronous lock. 中文：这里刻意使用 threading.Lock：注册只发生在初始化阶段，不在 async 上下文中，
@@ -106,6 +110,11 @@ class ToolRegistry:
 	) -> None:
 		"""Internal tool registration. 内部注册逻辑。"""
 		tool = self._resolver.normalize(tool)
+		if self._read_only and (
+			(tool.name == "reconcile_task" and tool.name in self._tools)
+			or (not tool.is_read_only and tool.name != "reconcile_task")
+		):
+			raise ValueError("A reconciliation registry only accepts read-only tools and its reserved reconcile_task")
 		if not tool.name:
 			logger.warning("Tool definition missing 'name' field, skipping")
 			return
@@ -130,7 +139,7 @@ class ToolRegistry:
 			self.register(t)
 
 	def get(self, name: str) -> ToolDefinition | None:
-		return self._tools.get(self.resolve_name(name))
+		return self._visible_tools().get(self.resolve_name(name))
 
 	def resolve_name(self, name: str) -> str:
 		"""Resolve a model-facing alias back to the internal tool name. 将模型可用的别名还原为内部工具名。"""
@@ -140,32 +149,68 @@ class ToolRegistry:
 		"""Return the model-facing alias for an internal tool name. 从内部工具名获取模型可用的别名。"""
 		return self._resolver.model_name(name)
 
+	def for_run(self, tools: list[ToolDefinition]) -> "ToolRegistry":
+		"""Isolate task-bound tools from other concurrent sessions. 将任务绑定工具与其他并发会话隔离。"""
+		registry = ToolRegistry()
+		registry._resolver = self._resolver
+		registry._schema_presenter = ToolSchemaPresenter(self._resolver)
+		registry._parent = self
+		for tool in tools:
+			if registry.has(tool.name):
+				raise ValueError(f"Reserved task tool already registered: {tool.name}")
+			registry.register(tool)
+		registry.freeze()
+		return registry
+
+	def for_reconciliation(self, tool: ToolDefinition) -> "ToolRegistry":
+		registry = ToolRegistry()
+		registry._resolver = self._resolver
+		registry._schema_presenter = ToolSchemaPresenter(self._resolver)
+		registry._parent = self
+		registry._read_only = True
+		registry.register(tool)
+		registry.freeze()
+		return registry
+
 	def get_all(self) -> list[ToolDefinition]:
-		return list(self._tools.values())
+		return list(self._visible_tools().values())
 
 	def get_openai_schemas(self) -> list[dict[str, Any]]:
 		"""Return function schemas ordered by name.
 		返回 OpenAI function calling 格式（按 name 排序，利于 prompt cache）
 		                deferred 工具不包含在初始 schema 中，由 DeferredToolNode 动态注入"""
-		return self._schema_presenter.openai_schemas(self._tools)
+		return self._schema_presenter.openai_schemas(self._visible_tools())
 
 	def has(self, name: str) -> bool:
-		return name in self._tools
+		return name in self._visible_tools()
 
 	def clear(self) -> None:
 		with self._lock:
 			self._tools.clear()
-			self._resolver.clear()
+			if self._parent is None:
+				self._resolver.clear()
 			self._schema_version = 0
 			self._registration_log.clear()
 
 	@property
 	def count(self) -> int:
-		return len(self._tools)
+		return len(self._visible_tools())
 
 	@property
 	def schema_version(self) -> int:
-		return self._schema_version
+		return self._schema_version + (self._parent.schema_version if self._parent else 0)
 
 	def registration_log(self) -> list[dict[str, Any]]:
-		return [dict(item) for item in self._registration_log]
+		return (self._parent.registration_log() if self._parent else []) + [
+			dict(item) for item in self._registration_log
+		]
+
+	def _visible_tools(self) -> dict[str, ToolDefinition]:
+		if self._parent is None:
+			return self._tools
+		inherited = self._parent._visible_tools()
+		if self._read_only:
+			inherited = {name: tool for name, tool in inherited.items() if tool.is_read_only}
+		if collision := inherited.keys() & self._tools.keys():
+			raise ValueError(f"Reserved task tools were registered by a plugin: {sorted(collision)}")
+		return {**inherited, **self._tools}

@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, ClassVar
 
 from axc_agent_engine.plugins.config_schema import PluginConfigSchema
+from axc_agent_engine.plugins.declarations import CapabilityDeclaration, ToolDeclaration
 
 if TYPE_CHECKING:
 	from axc_agent_engine.core.context import ExecutionContext
@@ -47,6 +48,12 @@ class BasePlugin:
 	version: str = "0.1.0"
 	depends_on: ClassVar[list[str]] = []  # English: explicit plugin dependency names. 中文：显式依赖声明。
 	config_schema: PluginConfigSchema | dict | None = None
+	tool_declarations: ClassVar[tuple[ToolDeclaration, ...]] = ()
+	capability_declarations: ClassVar[tuple[CapabilityDeclaration, ...]] = ()
+	host_operations: ClassVar[tuple[str, ...]] = ()
+	exclusive_host_operations: ClassVar[tuple[str, ...]] = ()
+	dynamic_tools: ClassVar[bool] = False
+	requires_persisted_scope: ClassVar[bool] = False
 
 	def initialize(self, config: dict, plugin_ctx: PluginContext) -> None:
 		"""Engine 级初始化，传入配置和上下文。
@@ -57,9 +64,8 @@ class BasePlugin:
 		"""
 		self._plugin_ctx = plugin_ctx
 
-	def restore_legacy_scope(self, saved: dict, supplied: dict) -> str | None:
-		"""Recover a missing plugin scope before run hooks. 在运行钩子前恢复旧快照缺少的插件归属。"""
-		return None
+	async def call_host_operation(self, name: str, ctx: ExecutionContext) -> object:
+		raise ValueError(f"Plugin {self.name} does not implement host operation {name}")
 
 	def capture_session(self, ctx: ExecutionContext) -> dict | None:
 		"""Portable session-private data at this cut. 此切点上的可移植会话私有数据。"""
@@ -146,7 +152,7 @@ class BasePlugin:
 		返回要注入 system prompt 的额外上下文。"""
 		return ""
 
-	def transform_messages(
+	async def transform_messages(
 		self, messages: list[dict], exec_ctx: ExecutionContext, current_message: str = ""
 	) -> list[dict]:
 		"""LLM 调用前转换消息列表。"""

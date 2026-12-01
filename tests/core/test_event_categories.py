@@ -42,7 +42,9 @@ class TestEventCategories:
 		assert EventType.CACHE_HIT in SYSTEM_EVENTS
 		assert EventType.COST_UPDATE in SYSTEM_EVENTS
 		assert EventType.STATE_CHANGE in SYSTEM_EVENTS
-		assert len(SYSTEM_EVENTS) == 3
+		assert EventType.CONTEXT_COMPACTED in SYSTEM_EVENTS
+		assert EventType.CONTEXT_COMPACTION_FAILED in SYSTEM_EVENTS
+		assert len(SYSTEM_EVENTS) == 5
 
 	def test_terminal_events_contains_correct_types(self):
 		assert EventType.DONE in TERMINAL_EVENTS

@@ -2,6 +2,7 @@
 
 import logging
 import re
+from collections.abc import Callable
 from typing import Any
 
 from axc_agent_engine.plugins.base import BasePlugin
@@ -43,13 +44,15 @@ class SafetyPlugin(BasePlugin):
 	priority = 10
 	version = "1.0.0"
 	config_schema = SAFETY_CONFIG_SCHEMA
+	tool_declarations = ()
+	capability_declarations = ()
 
 	def initialize(self, config: dict, plugin_ctx: Any = None) -> None:
 		self._prompt_injection = config.get("prompt_injection", True)
 		self._pii_masking = config.get("pii_masking", False)
 		self._input_sanitize = config.get("input_sanitize", True)
 
-	def transform_messages(self, messages: list, exec_ctx: Any = None, current_message: str = "") -> list:
+	async def transform_messages(self, messages: list, exec_ctx: Any = None, current_message: str = "") -> list:
 		"""Clean model input before the request hooks run.
 		只做输入清洗，不做注入检测（注入检测在 pre_llm_call 中）"""
 		if not messages or not self._input_sanitize:
@@ -57,7 +60,7 @@ class SafetyPlugin(BasePlugin):
 		return self._sanitize_latest_user(messages)
 
 	def pre_llm_call(
-		self, exec_ctx: Any = None, messages: list[dict] | None = None, tools: list[dict] | None = None
+		self, exec_ctx: Any, messages: list[dict], tools: list[dict] | None
 	) -> tuple[list[dict], list[dict] | None]:
 		"""LLM 调用前做注入检测"""
 		if not self._prompt_injection or not messages:
@@ -131,5 +134,9 @@ def _detect_injection(content: str) -> bool:
 
 def _mask_pii(text: str) -> str:
 	for pattern, masker in PII_PATTERNS.values():
-		text = re.sub(pattern, lambda m, mask=masker: mask(m.group()), text)
+
+		def mask_match(match: re.Match[str], mask: Callable[[str], str] = masker) -> str:
+			return mask(match.group())
+
+		text = re.sub(pattern, mask_match, text)
 	return text

@@ -35,7 +35,7 @@ def test_all_non_custom_modes_have_profiles():
 def test_mode_profiles_build_scheduler_and_stop_condition(mode):
 	agents = [AgentStub("a"), AgentStub("b")]
 	supervisor = AgentStub("supervisor")
-	runtime = ModeRuntime(agents=agents, supervisor=supervisor, max_rounds=2)
+	runtime = ModeRuntime(agents=agents, supervisor=supervisor, max_rounds=2, utility_model=object())
 
 	scheduler = build_scheduler_for_mode(mode, runtime)
 	stop_condition = build_stop_condition_for_mode(mode, runtime)
@@ -67,12 +67,12 @@ def test_build_persona_prompt_and_parse_generated_persona():
 		"rules": "be concise",
 		"team": "blue",
 	}
-	prompt = build_persona_prompt("a", persona)
+	prompt = build_persona_prompt(persona)
 	assert "你的角色：analyst" in prompt
 	assert "你的队伍：blue" in prompt
 
 
-async def test_generate_persona_success_and_fallback():
+async def test_generate_persona_success_and_invalid_provider_rejection():
 	class LLM:
 		async def chat(self, messages):
 			return LLMResponse(message=LLMMessage(content="角色：专家\n立场：谨慎\n背景：工程\n行为规则：简洁"))
@@ -85,23 +85,28 @@ async def test_generate_persona_success_and_fallback():
 		async def chat(self, messages):
 			return "bad"
 
-	assert await generate_persona("topic", "fallback", BadLLM()) == {"role": "fallback"}
+	with pytest.raises(TypeError, match="LLMResponse"):
+		await generate_persona("topic", "fallback", BadLLM())
 
 
-def test_supervisor_scheduler_parses_assign_and_fallback():
+def test_supervisor_scheduler_requires_structured_assignment():
 	supervisor = AgentStub("sup")
-	workers = [AgentStub("alice"), AgentStub("bob")]
-	scheduler = SupervisorScheduler(supervisor, workers)
+	scheduler = SupervisorScheduler(supervisor, [AgentStub("alpha"), AgentStub("beta")])
 	ctx = SharedContext()
 	assert scheduler.steps_per_round([]) == 2
 	assert scheduler.select_speakers(ctx, [], 0) == [supervisor]
-	ctx.add_message("sup", "ASSIGN:alice: do it", 0)
-	assert scheduler.select_speakers(ctx, [], 1)[0].name == "alice"
-	ctx.messages[-1]["content"] = "bob should handle"
-	assert scheduler.select_speakers(ctx, [], 1)[0].name == "bob"
-	ctx.messages[-1]["content"] = "unknown"
-	assert scheduler.select_speakers(ctx, [], 1)[0].name == "alice"
-	assert scheduler.select_speakers(ctx, [], 1)[0].name == "bob"
+	ctx.add_message("sup", '{"action":"assign","agent_name":"beta","objective":"不要选 alpha"}', 0)
+	assert scheduler.select_speakers(ctx, [], 1)[0].name == "beta"
+	for invalid in (
+		"不要分给 alpha，让 beta 执行",
+		"ASSIGN:beta:work",
+		'{"action":"assign","agent_name":"missing","objective":"x"}',
+	):
+		ctx.messages[-1]["content"] = invalid
+		with pytest.raises(ValueError):
+			scheduler.select_speakers(ctx, [], 1)
+	ctx.messages[-1]["content"] = '{"action":"stop"}'
+	assert scheduler.select_speakers(ctx, [], 1) == []
 
 
 def test_redblue_scheduler_splits_without_tags_and_handles_empty_team():
@@ -112,9 +117,8 @@ def test_redblue_scheduler_splits_without_tags_and_handles_empty_team():
 	assert scheduler.select_speakers(SharedContext(), agents, 0)[0].name == "a"
 	assert scheduler.select_speakers(SharedContext(), agents, 1)[0].name == "b"
 
-	empty_blue = RedBlueScheduler([AgentStub("red")], {"red": {"team": "red"}})
-	assert empty_blue.select_speakers(SharedContext(), [AgentStub("fallback")], 1)[0].name == "fallback"
-	assert empty_blue.select_speakers(SharedContext(), [], 1) == []
+	with pytest.raises(ValueError, match="both red and blue"):
+		RedBlueScheduler([AgentStub("red")], {"red": {"team": "red"}})
 
 
 def test_redblue_scheduler_uses_judge_interval_over_team_turns():
@@ -139,10 +143,10 @@ class StopStub(LLMBasedStop):
 
 async def test_llm_based_stop_max_round_and_interval_boundaries():
 	ctx = SharedContext(topic="topic")
-	stop = StopStub(llm_client=None, check_interval=3, max_rounds=2)
+	stop = StopStub(llm_client=object(), check_interval=3, max_rounds=2)
 
 	assert await stop.should_stop(ctx, 2) == (True, "已达到最大轮次 2")
-	assert await StopStub(llm_client=None, check_interval=3).should_stop(ctx, 1) == (False, "")
+	assert await StopStub(llm_client=object(), check_interval=3).should_stop(ctx, 1) == (False, "")
 
 
 async def test_llm_based_stop_success_guidance_and_llm_failure():
@@ -170,4 +174,5 @@ async def test_llm_based_stop_success_guidance_and_llm_failure():
 		async def ask(self, prompt: str) -> str:
 			raise RuntimeError("provider down")
 
-	assert await StopStub(llm_client=FailingLLM(), check_interval=1).should_stop(ctx, 1) == (False, "")
+	with pytest.raises(RuntimeError, match="provider down"):
+		await StopStub(llm_client=FailingLLM(), check_interval=1).should_stop(ctx, 1)

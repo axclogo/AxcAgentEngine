@@ -41,7 +41,7 @@ class PlanningService:
 		plan = PlanningService.detect_plan(message)
 		if plan and plan.steps:
 			return plan
-		return create_plan(goal, [{"step_id": 1, "description": goal, "depends_on": [], "tools_needed": []}])
+		raise SchemaError("Planning must return a valid nonempty plan")
 
 	@staticmethod
 	def detect_plan(message: dict[str, Any]) -> Plan | None:
@@ -56,11 +56,7 @@ class PlanningService:
 		goal = data.get("goal", "")
 		steps = data.get("steps", [])
 		if goal and isinstance(steps, list) and steps:
-			try:
-				plan = create_plan(goal, steps)
-				validate_plan(plan)
-			except SchemaError as e:
-				logger.warning("[planning] Invalid plan ignored: %s", e)
-				return None
+			plan = create_plan(goal, steps)
+			validate_plan(plan)
 			return plan
 		return None

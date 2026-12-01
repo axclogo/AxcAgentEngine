@@ -5,11 +5,12 @@ from typing import ClassVar
 
 from axc_agent_engine.core.events import EventType
 from axc_agent_engine.core.schema import LLMStreamChunk, LLMUsage, ToolDefinition
-from axc_agent_engine.engine import AgentModels, Engine
+from axc_agent_engine.engine import AgentModels
 from axc_agent_engine.plugins.base import BasePlugin
 from axc_agent_engine.plugins.config_schema import config_schema
 from axc_agent_engine.plugins.registry import PluginRegistry
 from axc_agent_engine.tools.tool_output import ToolOutput
+from tests.host import host_engine
 
 PLAN_CONTENT = json.dumps(
 	{
@@ -35,7 +36,9 @@ class RoutingProvider:
 		self.requests: list[list[dict]] = []
 
 	async def chat(self, messages, tools=None, **kwargs):
-		raise AssertionError("routing integration tests use Agent.stream")
+		from tests.models import TextProvider
+
+		return await TextProvider(self.ask).chat(messages, **kwargs)
 
 	async def stream(self, messages, tools=None, **kwargs):
 		self.requests.append([dict(message) for message in messages])
@@ -47,6 +50,8 @@ class RoutingProvider:
 		)
 
 	async def ask(self, prompt, **kwargs):
+		if prompt.startswith("Extract facts worth retaining"):
+			return "[]"
 		return json.dumps({"action": "done", "step_ok": True, "goal_achieved": True})
 
 	async def close(self):
@@ -72,35 +77,39 @@ class RoutingToolPlugin(BasePlugin):
 					"required": ["value"],
 				},
 				execute=echo,
+				display_name="测试工具",
 			)
 		]
 
 
 def _agent(tmp_path, provider, routing_mode: str, with_tool: bool = False):
-	plugin_yaml = ""
+	import yaml
+
+	from axc_agent_engine.plugins.strategies.por import PORPlugin
+	from axc_agent_engine.plugins.strategies.react import ReActPlugin
+
+	strategy = ReActPlugin if routing_mode == "react_only" else PORPlugin
 	registry = PluginRegistry()
+	registry.register(strategy)
+	plugins = {strategy.name: {"enabled": True}}
+	if strategy is PORPlugin:
+		plugins["por"]["mode"] = routing_mode
 	if with_tool:
 		RoutingToolPlugin.invocations = []
 		registry.register(RoutingToolPlugin)
-		plugin_yaml = """
-plugins:
-  routing_tool:
-    enabled: true
-"""
+		plugins["routing_tool"] = {"enabled": True}
 	path = tmp_path / f"routing_{routing_mode}.yaml"
 	path.write_text(
-		f"""
-name: routing_{routing_mode}
-system_prompt: Route deterministically.
-runtime:
-  max_rounds: 8
-  routing:
-    mode: {routing_mode}
-{plugin_yaml}
-""",
-		encoding="utf-8",
+		yaml.safe_dump(
+			{
+				"name": f"routing_{routing_mode}",
+				"system_prompt": "Route deterministically.",
+				"runtime": {"max_rounds": 8},
+				"plugins": plugins,
+			}
+		)
 	)
-	engine = Engine(plugin_registry=registry)
+	engine = host_engine(plugin_registry=registry)
 	agent = engine.load_agent_template(str(path)).instantiate(models=AgentModels(default=provider))
 	return engine, agent
 

@@ -1,5 +1,11 @@
 # API Compatibility
 
+The HTTP endpoints below expose conversation APIs, not the durable A2A task runtime.
+`TaskResources`, task submission/reconciliation, verifier registration and host compaction operations are Python
+SDK interfaces; no `/v1/tasks` or compaction route is supplied here. A stream's completion is not task acceptance.
+Task-bound kernel tools are injected by the engine, not supplied through request-level `tools`.
+See [Task runtime](TASK_RUNTIME.md) and [plugin declarations](PLUGIN_DECLARATIONS.md) for host APIs.
+
 AxcAgentEngine exposes an OpenAI Chat Completions compatible subset for hosts
 that want to call an Agent over HTTP.
 

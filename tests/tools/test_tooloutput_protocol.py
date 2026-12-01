@@ -5,7 +5,7 @@ import pytest
 from axc_agent_engine.storage.artifact_store import ArtifactStore, InMemoryArtifactStore
 from axc_agent_engine.storage.protocols import ArtifactStore as ProtocolArtifactStore
 from axc_agent_engine.tools.executor import ToolResult
-from axc_agent_engine.tools.tool_output import ArtifactRef, ToolOutput
+from axc_agent_engine.tools.tool_output import ToolArtifactRef, ToolOutput
 
 
 class TestArtifactStoreProtocol:
@@ -26,19 +26,19 @@ class TestArtifactStoreProtocol:
 				self._data = {}
 
 			async def put_text(self, content, metadata=None, *, kind="text", run_id="", durable=False, expires_at=None):
-				ref = ArtifactRef(id="custom1", kind="text", size=len(content))
+				ref = ToolArtifactRef(id="custom1", kind="text", size=len(content))
 				self._data["custom1"] = content
 				return ref
 
 			async def put_bytes(
 				self, content, metadata=None, *, kind="binary", run_id="", durable=False, expires_at=None
 			):
-				return ArtifactRef(id="custom-bytes", kind=kind, size=len(content))
+				return ToolArtifactRef(id="custom-bytes", kind=kind, size=len(content))
 
 			async def put_file_ref(
 				self, path, metadata=None, *, kind="file", run_id="", durable=False, expires_at=None
 			):
-				return ArtifactRef(id="custom-file", kind=kind, size=0)
+				return ToolArtifactRef(id="custom-file", kind=kind, size=0)
 
 			async def read(self, artifact_id, offset=0, limit=4000):
 				from axc_agent_engine.storage.artifact_store import ArtifactRead
@@ -55,7 +55,7 @@ class TestArtifactStoreProtocol:
 				return []
 
 			async def stat(self, artifact_id):
-				return ArtifactRef(id=artifact_id, kind="text", size=len(self._data.get(artifact_id, "")))
+				return ToolArtifactRef(id=artifact_id, kind="text", size=len(self._data.get(artifact_id, "")))
 
 			async def delete(self, artifact_id):
 				self._data.pop(artifact_id, None)
@@ -94,7 +94,7 @@ def test_tool_result_copies_mutable_arguments_and_output():
 
 class TestToolOutputSerialization:
 	def test_to_dict_with_all_fields(self):
-		ref = ArtifactRef(id="a1", kind="file", size=1000, metadata={"path": "/x"})
+		ref = ToolArtifactRef(id="a1", kind="file", size=1000, metadata={"path": "/x"})
 		out = ToolOutput(
 			content={"data": [1, 2, 3]},
 			content_type="json",
@@ -126,7 +126,7 @@ class TestToolOutputSerialization:
 		assert out.artifacts == []
 
 	def test_roundtrip_complex(self):
-		refs = [ArtifactRef(id=f"r{i}", kind="text", size=i * 10) for i in range(5)]
+		refs = [ToolArtifactRef(id=f"r{i}", kind="text", size=i * 10) for i in range(5)]
 		out = ToolOutput(
 			content={"nested": {"deep": True}},
 			content_type="json",
@@ -142,23 +142,23 @@ class TestToolOutputSerialization:
 		assert len(restored.artifacts) == 5
 		assert restored.metadata == {"version": 2}
 
-	def test_views_handle_durable_summary_artifacts_and_tiny_limits(self):
-		ref = ArtifactRef(id="a1", kind="text", size=12)
+	def test_views_preserve_complete_durable_summary_and_artifacts(self):
+		ref = ToolArtifactRef(id="a1", kind="text", size=12)
 		out = ToolOutput(
 			content="full content",
 			summary="summary",
 			artifacts=[ref],
 			metadata={"durable_summary": "D" * 20},
 		)
-		assert out.context_view(max_chars=5).startswith("DDD")
-		assert "text:a1(12B)" in out.context_view(max_chars=5)
-		assert out.display_view(max_chars=4).startswith("ful")
+		assert out.context_view().startswith("DDD")
+		assert "text:a1(12B)" in out.context_view()
+		assert out.display_view().startswith("ful")
 		assert out.is_durable() is True
-		assert out.durable_summary(max_chars=3).startswith("DD")
+		assert out.durable_summary().startswith("DD")
 
 	def test_error_context_view_and_from_dict_defaults(self):
 		out = ToolOutput.error("boom" * 100)
-		assert out.context_view(max_chars=8) == "[错误] " + "boom" * 100
+		assert out.context_view() == "[错误] " + "boom" * 100
 		restored = ToolOutput.from_dict({"content": "x"})
 		assert restored.content_type == "text"
 		assert restored.artifacts == []
@@ -290,6 +290,6 @@ class TestContextViewDoesNotCallLLM:
 	def test_context_view_json_is_deterministic(self):
 		data = {"items": list(range(1000))}
 		out = ToolOutput.json_output(data)
-		view1 = out.context_view(max_chars=500)
-		view2 = out.context_view(max_chars=500)
+		view1 = out.context_view()
+		view2 = out.context_view()
 		assert view1 == view2

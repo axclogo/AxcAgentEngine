@@ -9,13 +9,13 @@ import pytest
 from axc_agent_engine.core.context import ExecutionConfig, ExecutionContext, ExecutionState
 from axc_agent_engine.core.errors import ProviderError
 from axc_agent_engine.core.events import Event, EventType
-from axc_agent_engine.core.executor import Executor
 from axc_agent_engine.core.llm_caller import LLMCaller
 from axc_agent_engine.core.plugin_manager import PluginManager
 from axc_agent_engine.core.schema import ToolDefinition
 from axc_agent_engine.plugins.base import BasePlugin
 from axc_agent_engine.tools.registry import ToolRegistry
 from axc_agent_engine.tools.tool_output import ToolOutput
+from tests.host import host_executor
 
 
 class EventSinkToolPlugin(BasePlugin):
@@ -33,7 +33,7 @@ class EventSinkToolPlugin(BasePlugin):
 			event_sink(Event(type=EventType.SUB_AGENT_COMPLETE, metadata={"success": True}))
 			return ToolOutput.text("child done")
 
-		return [ToolDefinition(name="call_child", execute=call_child, timeout=0)]
+		return [ToolDefinition(name="call_child", execute=call_child, timeout=0, display_name="测试工具")]
 
 
 async def _run_executor(executor, message: str) -> str:
@@ -82,7 +82,7 @@ class TestSimpleConversation:
 		llm_caller = LLMCaller(primary=provider, fallback=None, plugin_manager=pm)
 		reg = ToolRegistry()
 		ctx = ExecutionContext(config=ExecutionConfig(stream=False), state=ExecutionState())
-		executor = Executor(llm_caller=llm_caller, registry=reg, plugin_manager=pm, ctx=ctx)
+		executor = host_executor(llm_caller=llm_caller, registry=reg, plugin_manager=pm, ctx=ctx)
 		result = await _run_executor(executor, "Hi")
 		assert result == "Hello!"
 
@@ -93,7 +93,7 @@ class TestSimpleConversation:
 		llm_caller = LLMCaller(primary=provider, fallback=None, plugin_manager=pm)
 		reg = ToolRegistry()
 		ctx = ExecutionContext(config=ExecutionConfig(stream=False), state=ExecutionState())
-		executor = Executor(llm_caller=llm_caller, registry=reg, plugin_manager=pm, ctx=ctx)
+		executor = host_executor(llm_caller=llm_caller, registry=reg, plugin_manager=pm, ctx=ctx)
 		events = []
 		async for event in executor.run_stream("Hello"):
 			events.append(event)
@@ -110,7 +110,7 @@ class TestSimpleConversation:
 		llm_caller = LLMCaller(primary=provider, fallback=None, plugin_manager=pm)
 		reg = ToolRegistry()
 		ctx = ExecutionContext(config=ExecutionConfig(stream=False), state=ExecutionState())
-		executor = Executor(llm_caller=llm_caller, registry=reg, plugin_manager=pm, ctx=ctx)
+		executor = host_executor(llm_caller=llm_caller, registry=reg, plugin_manager=pm, ctx=ctx)
 		events = []
 		async for event in executor.run_stream("test"):
 			events.append(event)
@@ -142,10 +142,11 @@ class TestToolCallFlow:
 				name="echo",
 				execute=echo_tool,
 				parameters={"type": "object", "properties": {"msg": {"type": "string"}}, "required": ["msg"]},
+				display_name="测试工具",
 			)
 		)
 		ctx = ExecutionContext(config=ExecutionConfig(stream=False), state=ExecutionState())
-		executor = Executor(llm_caller=llm_caller, registry=reg, plugin_manager=pm, ctx=ctx)
+		executor = host_executor(llm_caller=llm_caller, registry=reg, plugin_manager=pm, ctx=ctx)
 		events = []
 		async for event in executor.run_stream("call echo"):
 			events.append(event)
@@ -181,7 +182,7 @@ class TestToolCallFlow:
 		reg = ToolRegistry()
 		reg.register_many(plugin.get_tools())
 		ctx = ExecutionContext(config=ExecutionConfig(stream=False), state=ExecutionState())
-		executor = Executor(llm_caller=llm_caller, registry=reg, plugin_manager=pm, ctx=ctx)
+		executor = host_executor(llm_caller=llm_caller, registry=reg, plugin_manager=pm, ctx=ctx)
 		events = [event async for event in executor.run_stream("call child")]
 		types = [event.type for event in events]
 		assert types.index(EventType.SUB_AGENT_START) < types.index(EventType.TOOL_RESULT)
@@ -204,9 +205,9 @@ class TestToolCallFlow:
 		async def big_result(args, ctx):
 			return ToolOutput.text("x" * 5000, summary="context summary")
 
-		reg.register(ToolDefinition(name="big_result", execute=big_result))
+		reg.register(ToolDefinition(name="big_result", execute=big_result, display_name="测试工具"))
 		ctx = ExecutionContext(config=ExecutionConfig(stream=False), state=ExecutionState())
-		executor = Executor(llm_caller=llm_caller, registry=reg, plugin_manager=pm, ctx=ctx)
+		executor = host_executor(llm_caller=llm_caller, registry=reg, plugin_manager=pm, ctx=ctx)
 		events = [event async for event in executor.run_stream("call big")]
 		tool_result = next(event for event in events if event.type == EventType.TOOL_RESULT)
 		assert tool_result.content == "x" * 5000
@@ -238,10 +239,11 @@ class TestToolCallFlow:
 					"properties": {"required_field": {"type": "string"}},
 					"required": ["required_field"],
 				},
+				display_name="测试工具",
 			)
 		)
 		ctx = ExecutionContext(config=ExecutionConfig(stream=False), state=ExecutionState())
-		executor = Executor(llm_caller=llm_caller, registry=reg, plugin_manager=pm, ctx=ctx)
+		executor = host_executor(llm_caller=llm_caller, registry=reg, plugin_manager=pm, ctx=ctx)
 		events = []
 		async for event in executor.run_stream("call strict"):
 			events.append(event)
@@ -267,9 +269,9 @@ class TestToolCallFlow:
 			called.append(args["q"])
 			return ToolOutput.text("ok")
 
-		reg.register(ToolDefinition(name="mcp.github.search", execute=search_tool))
+		reg.register(ToolDefinition(name="mcp.github.search", execute=search_tool, display_name="测试工具"))
 		ctx = ExecutionContext(config=ExecutionConfig(stream=False), state=ExecutionState())
-		executor = Executor(llm_caller=llm_caller, registry=reg, plugin_manager=pm, ctx=ctx)
+		executor = host_executor(llm_caller=llm_caller, registry=reg, plugin_manager=pm, ctx=ctx)
 		events = []
 		async for event in executor.run_stream("search"):
 			events.append(event)
@@ -294,7 +296,7 @@ class TestPluginHooksInFlow:
 		llm_caller = LLMCaller(primary=provider, fallback=None, plugin_manager=pm)
 		reg = ToolRegistry()
 		ctx = ExecutionContext(config=ExecutionConfig(stream=False), state=ExecutionState())
-		executor = Executor(llm_caller=llm_caller, registry=reg, plugin_manager=pm, ctx=ctx)
+		executor = host_executor(llm_caller=llm_caller, registry=reg, plugin_manager=pm, ctx=ctx)
 		events = []
 		async for event in executor.run_stream("test"):
 			events.append(event)
@@ -319,7 +321,7 @@ class TestPluginHooksInFlow:
 			config=ExecutionConfig(system_prompt="System", stream=False),
 			state=ExecutionState(),
 		)
-		executor = Executor(llm_caller=llm_caller, registry=reg, plugin_manager=pm, ctx=ctx)
+		executor = host_executor(llm_caller=llm_caller, registry=reg, plugin_manager=pm, ctx=ctx)
 		await _run_executor(executor, "test")
 		msgs = executor.message_store.get_all()
 		# Should have system + plugin context + user + assistant
@@ -340,14 +342,18 @@ class TestPluginHooksInFlow:
 		reg = ToolRegistry()
 
 		async def noop(args, ctx):
-			return "ok"
+			return ToolOutput.text("ok")
 
-		reg.register(ToolDefinition(name="noop", execute=noop, parameters={"type": "object", "properties": {}}))
+		reg.register(
+			ToolDefinition(
+				name="noop", execute=noop, parameters={"type": "object", "properties": {}}, display_name="测试工具"
+			)
+		)
 		ctx = ExecutionContext(
 			config=ExecutionConfig(max_rounds=3, stream=False),
 			state=ExecutionState(),
 		)
-		executor = Executor(llm_caller=llm_caller, registry=reg, plugin_manager=pm, ctx=ctx)
+		executor = host_executor(llm_caller=llm_caller, registry=reg, plugin_manager=pm, ctx=ctx)
 		events = []
 		async for event in executor.run_stream("loop"):
 			events.append(event)
@@ -376,14 +382,18 @@ class TestPluginHooksInFlow:
 		reg = ToolRegistry()
 
 		async def noop(args, ctx):
-			return "ok"
+			return ToolOutput.text("ok")
 
-		reg.register(ToolDefinition(name="noop", execute=noop, parameters={"type": "object", "properties": {}}))
+		reg.register(
+			ToolDefinition(
+				name="noop", execute=noop, parameters={"type": "object", "properties": {}}, display_name="测试工具"
+			)
+		)
 		ctx = ExecutionContext(
 			config=ExecutionConfig(total_timeout=0.2, max_rounds=100, stream=False),
 			state=ExecutionState(),
 		)
-		executor = Executor(llm_caller=llm_caller, registry=reg, plugin_manager=pm, ctx=ctx)
+		executor = host_executor(llm_caller=llm_caller, registry=reg, plugin_manager=pm, ctx=ctx)
 		events = []
 		async for event in executor.run_stream("test"):
 			events.append(event)

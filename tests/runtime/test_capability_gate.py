@@ -19,7 +19,9 @@ class TestCapabilityGate:
 			return ToolOutput.text("should not run")
 
 		reg = ToolRegistry()
-		reg.register(ToolDefinition(name="shell", execute=fake_shell, capability=Capability.SHELL))
+		reg.register(
+			ToolDefinition(name="shell", execute=fake_shell, capability=Capability.SHELL, display_name="测试工具")
+		)
 		ctx = ExecutionContext(
 			config=ExecutionConfig(allowed_capabilities=frozenset({Capability.FILE_READ})),
 			state=ExecutionState(),
@@ -40,7 +42,13 @@ class TestCapabilityGate:
 
 		reg = ToolRegistry()
 		reg.register(
-			ToolDefinition(name="file_read", execute=fake_read, capability=Capability.FILE_READ, is_read_only=True)
+			ToolDefinition(
+				name="file_read",
+				execute=fake_read,
+				capability=Capability.FILE_READ,
+				is_read_only=True,
+				display_name="测试工具",
+			)
 		)
 		ctx = ExecutionContext(
 			config=ExecutionConfig(allowed_capabilities=frozenset({Capability.FILE_READ})),
@@ -60,7 +68,9 @@ class TestCapabilityGate:
 			return ToolOutput.text("should not run")
 
 		reg = ToolRegistry()
-		reg.register(ToolDefinition(name="shell", execute=fake_shell, capability=Capability.SHELL))
+		reg.register(
+			ToolDefinition(name="shell", execute=fake_shell, capability=Capability.SHELL, display_name="测试工具")
+		)
 		ctx = ExecutionContext(config=ExecutionConfig(), state=ExecutionState())
 		pm = PluginManager([])
 		results = await execute_tool_calls(
@@ -77,7 +87,7 @@ class TestCapabilityGate:
 			return ToolOutput.text("ok")
 
 		reg = ToolRegistry()
-		reg.register(ToolDefinition(name="custom", execute=fake_tool))
+		reg.register(ToolDefinition(name="custom", execute=fake_tool, display_name="测试工具"))
 		ctx = ExecutionContext(
 			config=ExecutionConfig(allowed_capabilities=frozenset({Capability.FILE_READ})),
 			state=ExecutionState(),

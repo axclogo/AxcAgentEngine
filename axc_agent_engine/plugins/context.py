@@ -8,10 +8,10 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
 	from axc_agent_engine.agent import Agent
-	from axc_agent_engine.core.dispatcher import AgentMessageDispatcher
 	from axc_agent_engine.llm.provider import LLMProvider
 	from axc_agent_engine.storage.artifact_store import ArtifactStore
 	from axc_agent_engine.storage.protocols import KVStore, MessageBus, MessagePersistence, SpanStore
+	from axc_agent_engine.tasks.runtime import TaskRuntime
 	from axc_agent_engine.tools.registry import ToolRegistry
 
 from axc_agent_engine.runtime.resources import ResourceRegistry
@@ -38,7 +38,7 @@ class AgentInfo:
 	description: str = ""
 	workspace: str = ""
 	session_id: str = ""
-	routing_mode: str = ""
+	strategy: str = ""
 
 	def to_dict(self) -> dict[str, str]:
 		return asdict(self)
@@ -59,7 +59,7 @@ class PluginContext:
 	message_bus: MessageBus | None = None
 	artifact_store: ArtifactStore | None = None
 	resources: ResourceRegistry = field(default_factory=ResourceRegistry)
-	dispatcher: AgentMessageDispatcher | None = None
+	task_runtime: TaskRuntime | None = None
 	workspace: str = ""
 	agent_getter: Callable[[str], Agent | None] | None = None
 	agent_lister: Callable[[], list[Agent]] | None = None
@@ -118,7 +118,7 @@ def _provider_model_name(provider: object | None) -> str:
 
 
 def agent_info_from_runtime(
-	name: str = "", description: str = "", workspace: str = "", session_id: str = "", routing_mode: str = ""
+	name: str = "", description: str = "", workspace: str = "", session_id: str = "", strategy: str = ""
 ) -> AgentInfo:
 	"""Build plugin-facing agent metadata. 构建插件可见的 Agent 元数据。"""
 	return AgentInfo(
@@ -126,5 +126,5 @@ def agent_info_from_runtime(
 		description=str(description or ""),
 		workspace=str(workspace or ""),
 		session_id=str(session_id or ""),
-		routing_mode=str(routing_mode or ""),
+		strategy=str(strategy or ""),
 	)

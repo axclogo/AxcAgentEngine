@@ -4,6 +4,10 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from tests.models import TextProvider
+
+pytest_plugins = ("tests.task_fixtures",)
+
 from axc_agent_engine.core.context import ExecutionConfig, ExecutionContext, ExecutionServices, ExecutionState
 from axc_agent_engine.core.schema import ToolDefinition
 from axc_agent_engine.plugins import PluginContext
@@ -66,9 +70,20 @@ def mock_llm():
 
 @pytest.fixture
 def plugin_ctx(mock_llm):
+	from axc_agent_engine.storage.memory_tasks import InMemoryTaskStore
+	from axc_agent_engine.storage.task_artifacts import InMemoryTaskArtifactStore
+	from axc_agent_engine.tasks.execution import AgentTaskExecutor
+	from axc_agent_engine.tasks.runtime import TaskResources, TaskRuntime
+	from axc_agent_engine.tasks.verification import VerifierRegistry
+
+	runtime = TaskRuntime(
+		TaskResources("test", InMemoryTaskStore(), InMemoryTaskArtifactStore(), VerifierRegistry()),
+		AgentTaskExecutor(lambda name: None),
+	)
 	return PluginContext(
+		task_runtime=runtime,
 		default_model=mock_llm,
-		utility_model=mock_llm,
+		utility_model=TextProvider(lambda prompt, **kw: mock_llm.ask(prompt, **kw)),
 		kv_store=InMemoryKVStore(),
 		message_persistence=InMemoryMessagePersistence(),
 		span_store=InMemorySpanStore(),
@@ -90,6 +105,7 @@ def tool_registry():
 			is_read_only=True,
 			parameters={"type": "object", "properties": {"text": {"type": "string"}}},
 			execute=echo,
+			display_name="测试工具",
 		)
 	)
 
@@ -103,6 +119,7 @@ def tool_registry():
 			is_read_only=False,
 			parameters={"type": "object", "properties": {"path": {"type": "string"}}},
 			execute=write_file,
+			display_name="测试工具",
 		)
 	)
 	return registry

@@ -23,6 +23,8 @@ class HooksPlugin(BasePlugin):
 	priority = 5
 	version = "1.0.0"
 	config_schema = HOOKS_CONFIG_SCHEMA
+	tool_declarations = ()
+	capability_declarations = ()
 
 	def initialize(self, config: dict, plugin_ctx: "PluginContext") -> None:
 		self._rules: list[dict] = config.get("rules", [])
@@ -194,8 +196,13 @@ def _eval_node(node: ast.AST, ctx: dict, depth: int = 0) -> Any:
 			return getattr(obj, method)(*args)
 	if isinstance(node, ast.Subscript) and isinstance(node.slice, ast.Constant):
 		obj = _eval_node(node.value, ctx, depth + 1)
-		if isinstance(obj, (dict, list)):
-			return obj[node.slice.value]
+		key = node.slice.value
+		if isinstance(obj, dict):
+			return obj[key]
+		if isinstance(obj, list):
+			if not isinstance(key, int):
+				raise TypeError("List subscript must be an integer")
+			return obj[key]
 	return None
 
 

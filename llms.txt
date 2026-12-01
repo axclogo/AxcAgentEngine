@@ -20,6 +20,14 @@ of OpenAI-compatible Chat Completions providers through a provider protocol.
 - Context compression, memory, knowledge, MCP, hooks, tracing, safety, and HITL plugins.
 - Session operations plugin for reading, messaging, stopping, and creating host-owned sessions.
 - Durable session fork with seeded history, rewind to a run start, and shared completion notices.
+- Durable A2A contracts with immutable requirement revisions and explicit host TaskResources.
+- Authoritative dependency status, independent verification evidence and complete artifact provenance.
+- Protected protocol context survives history summarization; exact repeated values use lossless encoding.
+  UTF-8 required-input limits and estimated model budgets fail explicitly on overflow.
+- Model results only through submit_task_result, with strict same-attempt correction (default 3 submissions).
+- Discoverable host verifier IDs/rule schemas, independent acceptance, and explicit failed-child replacement.
+- FileChange tool receipts and HITL previews with approval-time hash checks.
+- Rolling summaries, compaction events and host-only get_compaction_state/compact_session.
 - Sidecar multi-agent orchestration, simulation, evaluation, and AgentOps helpers.
 
 ## Open Source Files
@@ -29,6 +37,8 @@ of OpenAI-compatible Chat Completions providers through a provider protocol.
 - Contributing guide: `CONTRIBUTING.md`
 - API docs: `docs/API.md`
 - Plugin docs: `docs/PLUGIN_DEVELOPMENT.md`
+- Plugin declarations and host operations: `docs/PLUGIN_DECLARATIONS.md`
+- Task contracts and A2A: `docs/TASK_RUNTIME.md`
 - Session operations: `docs/SESSIONS.md`
 - Security model: `docs/SECURITY_MODEL.md`
 - Release checklist: `docs/RELEASE_CHECKLIST.md`
@@ -37,7 +47,7 @@ of OpenAI-compatible Chat Completions providers through a provider protocol.
 ## Install
 
 ```bash
-pip install axc-agent-engine
+pip install -e .  # From this checkout for the unreleased features described here.
 ```
 
 ## Quick Start
@@ -78,6 +88,13 @@ audit events. Clients should call `/v1/capabilities` before assuming API parity.
 - Tool boundary: every tool returns `ToolOutput`; large results can be externalized.
 - Provider boundary: model I/O and model-safe function-name mapping live in providers.
 - Runtime policy: workspace, command execution, capability checks, and audit sinks are injectable.
+- A2A is internal collaboration, not an external A2A network protocol. A done event is not acceptance.
+- ArtifactRef is one eight-field format; output schemas may reference #/$defs/ArtifactRef.
+  Copy complete references into the candidate artifacts list, even if output also contains them.
+- Register verifiers with register(id, verifier, description=..., rule_schema=...) before loading agents.
+  Schemas and protocol checks cannot prove arbitrary natural-language requirements or business correctness.
+- Unknown writes and blocked tasks require host reconciliation; no terminal-text parsing or automatic repair.
+- Model protocol text is English; user source text and upstream business content are not translated.
 
 ## Validation Before Release
 

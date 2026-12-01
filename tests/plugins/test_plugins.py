@@ -38,12 +38,12 @@ class TestBasePlugin:
 		r = await p.post_tool_call(ctx, "tool", {}, ToolOutput.text("result"), 100)
 		assert r.content == "result"
 
-	def test_sync_hooks_noop(self):
+	async def test_sync_hooks_noop(self):
 		p = BasePlugin()
 		ctx = ExecutionContext()
 		assert p.inject_context(ctx) == ""
 		msgs = [{"role": "user", "content": "hi"}]
-		assert p.transform_messages(msgs, ctx) == msgs
+		assert (await p.transform_messages(msgs, ctx)) == msgs
 		stop, _reason = p.should_stop(ctx)
 		assert stop is False
 		msgs2, tools = p.pre_llm_call(ctx, msgs, None)
@@ -194,16 +194,16 @@ class TestPluginManager:
 		result = pm.collect_context(ExecutionContext())
 		assert "extra context" in result
 
-	def test_transform_messages(self):
+	async def test_transform_messages(self):
 		class TransPlugin(BasePlugin):
 			name = "trans"
 
-			def transform_messages(self, msgs, ctx, current=""):
+			async def transform_messages(self, msgs, ctx, current=""):
 				return msgs + [{"role": "system", "content": "injected"}]
 
 		pm = PluginManager([TransPlugin()])
 		msgs = [{"role": "user", "content": "hi"}]
-		result = pm.transform_messages(msgs, ExecutionContext(), "")
+		result = await pm.transform_messages(msgs, ExecutionContext(), "")
 		assert len(result) == 2
 		assert result[1]["content"] == "injected"
 
@@ -262,7 +262,7 @@ class TestCompressPlugin:
 			{"role": "tool", "tool_call_id": "tc", "content": "x" * 1000},
 		]
 		ctx = ExecutionContext()
-		result = p.transform_messages(msgs, ctx)
+		result = await p.transform_messages(msgs, ctx)
 		tool_msg = next(m for m in result if m["role"] == "tool")
 		assert tool_msg["content"] == "x" * 1000
 
@@ -275,9 +275,17 @@ class TestCompressPlugin:
 		msgs = [{"role": "system", "content": "sys"}]
 		for i in range(5):
 			msgs.append({"role": "user", "content": f"msg{i}"})
-			msgs.append({"role": "tool", "content": "x" * 500})
+			msgs.append(
+				{
+					"role": "assistant",
+					"tool_calls": [
+						{"id": f"read-{i}", "type": "function", "function": {"name": "read", "arguments": "{}"}}
+					],
+				}
+			)
+			msgs.append({"role": "tool", "tool_call_id": f"read-{i}", "content": "x" * 500})
 		ctx = ExecutionContext()
-		result = p.transform_messages(msgs, ctx)
+		result = await p.transform_messages(msgs, ctx)
 		# Recent window keeps the latest two rounds and drops older tool results.
 		assert [m.get("content") for m in result if m["role"] == "user"] == ["msg3", "msg4"]
 
@@ -293,16 +301,16 @@ class TestCompressPlugin:
 		assert p._run(ctx)._summary != ""
 
 	@pytest.mark.asyncio
-	async def test_circuit_breaker(self, plugin_ctx):
+	async def test_summary_failure_propagates(self, plugin_ctx):
 		from axc_agent_engine.plugins.builtin.compress.plugin import CompressPlugin
 
 		plugin_ctx.utility_model.ask = AsyncMock(side_effect=RuntimeError("fail"))
 		p = CompressPlugin()
-		p.initialize({"summary": {"after_rounds": 1, "max_failures": 2}}, plugin_ctx)
+		p.initialize({"summary": {"after_rounds": 1}}, plugin_ctx)
 		ctx = ExecutionContext()
-		await p.on_round_end(ctx, "a", "b", [])
-		await p.on_round_end(ctx, "c", "d", [])
-		assert p.capture_session(ctx)["summarizer"]["broken"] is True
+		with pytest.raises(RuntimeError, match="fail"):
+			await p.on_round_end(ctx, "a", "b", [])
+		assert ctx.runtime.pending_events[-1].metadata["error"] == "fail"
 
 	@pytest.mark.asyncio
 	async def test_compress_post_tool_call_passthrough(self, plugin_ctx):

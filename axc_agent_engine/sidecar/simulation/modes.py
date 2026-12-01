@@ -11,7 +11,7 @@ from typing import Any
 from axc_agent_engine.sidecar.simulation.defaults import AllActorsSelector, RoundRobinActorSelector
 from axc_agent_engine.sidecar.simulation.interfaces import ActorSelector
 from axc_agent_engine.sidecar.simulation.models import AgentProfile, Scenario, WorldState
-from axc_agent_engine.sidecar.simulation.runner import SimulationRunner
+from axc_agent_engine.sidecar.simulation.runner import SimulationRunner, SimulationScheduling, SimulationWorld
 
 
 @dataclass(frozen=True)
@@ -45,12 +45,16 @@ class SimulationModeAdapter:
 	def build_runner(self, policies: dict[str, Any], **kwargs: Any) -> SimulationRunner:
 		return SimulationRunner(
 			policies=policies,
-			actor_selector=kwargs.pop("actor_selector", self.actor_selector_factory()),
-			environment=kwargs.pop("environment", None),
-			observation_builder=kwargs.pop("observation_builder", None),
-			evaluator=kwargs.pop("evaluator", None),
-			stop_condition=kwargs.pop("stop_condition", None),
 			branch_id=kwargs.pop("branch_id", self.name),
+			world=SimulationWorld(
+				environment=kwargs.pop("environment", None),
+				observation_builder=kwargs.pop("observation_builder", None),
+				evaluator=kwargs.pop("evaluator", None),
+			),
+			scheduling=SimulationScheduling(
+				actor_selector=kwargs.pop("actor_selector", self.actor_selector_factory()),
+				stop_condition=kwargs.pop("stop_condition", None),
+			),
 		)
 
 

@@ -33,6 +33,7 @@ class PluginManager:
 		return {"fork_state": states}
 
 	def fork_scopes(self, scopes: dict, source: dict, target: dict, states: dict | None) -> dict:
+		self.validate_scopes(scopes)
 		names = {p.name for p in self._plugins}
 		if scopes.keys() - names or (states is not None and states.keys() != names):
 			raise ValueError("Fork requires the recorded session plugins")
@@ -46,7 +47,18 @@ class PluginManager:
 				if not isinstance(scope, str) or not scope.strip():
 					raise TypeError(f"{plugin.name}.fork_scope must return a nonblank string or None")
 				resolved[plugin.name] = scope
+		self.validate_scopes(resolved)
 		return resolved
+
+	def validate_scopes(self, scopes: dict) -> None:
+		"""Validate scope identity for both resume and fork. 为恢复与分叉统一校验作用域身份。"""
+		if not isinstance(scopes, dict) or not all(
+			isinstance(k, str) and isinstance(v, str) and v.strip() for k, v in scopes.items()
+		):
+			raise ValueError("Invalid checkpoint plugin_scopes")
+		for plugin in self._plugins:
+			if plugin.requires_persisted_scope and plugin.name not in scopes:
+				raise ValueError(f"Checkpoint lacks required plugin scope: {plugin.name}")
 
 	async def restore_session(self, ctx: ExecutionContext, states: dict) -> None:
 		for plugin in self._plugins:
@@ -142,7 +154,7 @@ class PluginManager:
 		for p in self._plugins:
 			await p.on_tool_call_failed(ctx, tool_name, arguments, error, duration_ms)
 
-	# Synchronous hooks. 中文：── 同步 hooks ──
+	# Context hooks. 中文：── 上下文 hooks ──
 
 	def collect_context(self, ctx: ExecutionContext) -> str:
 		"""Collect context contributed by all plugins. 收集所有插件要注入的上下文。"""
@@ -153,10 +165,19 @@ class PluginManager:
 				parts.append(result)
 		return "\n\n".join(parts)
 
-	def transform_messages(self, messages: list[dict], ctx: ExecutionContext, current_message: str) -> list[dict]:
+	async def transform_messages(self, messages: list[dict], ctx: ExecutionContext, current_message: str) -> list[dict]:
 		"""Apply plugin transformations in registration order. 按顺序应用所有插件的消息转换。"""
+		from axc_agent_engine.tasks.tool_context import remember_tool_context
+
+		if not ctx.runtime.required_tool_context:
+			for message in messages:
+				if message.get("context_records"):
+					remember_tool_context(ctx, message["name"], message["context_records"])
+		from axc_agent_engine.tasks.tool_context import carry_tool_context
+
+		messages = carry_tool_context(ctx, messages)
 		for p in self._plugins:
-			messages = p.transform_messages(messages, ctx, current_message)
+			messages = await p.transform_messages(messages, ctx, current_message)
 			if not isinstance(messages, list):
 				raise TypeError(f"{p.name}.transform_messages must return a list")
 		return messages

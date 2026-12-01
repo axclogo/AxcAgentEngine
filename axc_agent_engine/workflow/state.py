@@ -52,15 +52,20 @@ def session_id_from_checkpoint(checkpoint: Checkpoint) -> str:
 
 def resume_snapshot_from_checkpoint(checkpoint: Checkpoint) -> dict[str, Any]:
 	state = checkpoint.state
-	legacy_plan = checkpoint.kind == "por" and "strategy" not in state
+	if "task_attempt" in state:
+		from axc_agent_engine.tasks.errors import TaskError, TaskErrorCode
+
+		raise TaskError(TaskErrorCode.OUTCOME_UNKNOWN, "Task attempts must be reconciled through TaskRuntime")
+	if checkpoint.kind == "por" and "strategy" not in state:
+		raise ValueError("POR checkpoint requires an explicit strategy and strategy_state")
 	cursor = state.get("cursor", {})
 	usage = state.get("usage", {})
 	if not isinstance(cursor, dict) or not isinstance(usage, dict):
 		raise TypeError("Checkpoint cursor and usage must be objects")
 	snapshot = {
-		"strategy": "por" if legacy_plan else state.get("strategy"),
-		"strategy_state": state if legacy_plan else state.get("strategy_state"),
-		"state_version": state.get("state_version", 1),
+		"strategy": state.get("strategy"),
+		"strategy_state": state.get("strategy_state"),
+		"state_version": state.get("state_version"),
 		"sequence": checkpoint.sequence,
 		"owner": state.get("owner", {}),
 		"session_seed": state["fork_state"]

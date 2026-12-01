@@ -8,11 +8,12 @@ from fastapi.testclient import TestClient
 
 from axc_agent_engine.api.app import create_app
 from axc_agent_engine.core.schema import LLMStreamChunk, LLMUsage, ToolDefinition
-from axc_agent_engine.engine import AgentModels, Engine
+from axc_agent_engine.engine import AgentModels
 from axc_agent_engine.plugins.base import BasePlugin
 from axc_agent_engine.plugins.config_schema import config_schema
 from axc_agent_engine.plugins.registry import PluginRegistry
 from axc_agent_engine.tools.tool_output import ToolOutput
+from tests.host import host_engine
 
 
 class APIEchoPlugin(BasePlugin):
@@ -35,6 +36,7 @@ class APIEchoPlugin(BasePlugin):
 					"required": ["text"],
 				},
 				execute=echo,
+				display_name="测试工具",
 			)
 		]
 
@@ -92,7 +94,7 @@ plugins:
 	)
 	registry = PluginRegistry()
 	registry.register(APIEchoPlugin)
-	engine = Engine(plugin_registry=registry)
+	engine = host_engine(plugin_registry=registry)
 	provider = APISequenceProvider()
 	app = create_app(engine, models=AgentModels(default=provider), agents_dir=str(tmp_path))
 	return engine, provider, TestClient(app)

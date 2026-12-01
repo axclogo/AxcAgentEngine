@@ -6,31 +6,36 @@ transitions and loop control.
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING, cast
+
 from pydantic_graph import StepContext
+
+if TYPE_CHECKING:
+	from axc_agent_engine.planning.por_runner import PORExecutionService
 
 from axc_agent_engine.planning.graph_state import PORGraphResult, PORGraphState
 
 
 async def announce_plan(ctx: StepContext) -> None:
-	await ctx.deps.announce_plan(ctx.state)
+	await cast("PORExecutionService", ctx.deps).announce_plan(ctx.state)
 
 
 async def select_steps(ctx: StepContext) -> None:
-	await ctx.deps.select_steps(ctx.state)
+	await cast("PORExecutionService", ctx.deps).select_steps(ctx.state)
 
 
 async def execute_step(ctx: StepContext) -> None:
-	await ctx.deps.execute_step(ctx.state)
+	await cast("PORExecutionService", ctx.deps).execute_step(ctx.state)
 
 
 async def observe_step(ctx: StepContext) -> None:
-	await ctx.deps.observe_step(ctx.state)
+	await cast("PORExecutionService", ctx.deps).observe_step(ctx.state)
 
 
 async def replan_step(ctx: StepContext) -> PORGraphState:
-	await ctx.deps.replan_step(ctx.state)
+	await cast("PORExecutionService", ctx.deps).replan_step(ctx.state)
 	return ctx.state
 
 
 async def finalize_plan(ctx: StepContext) -> PORGraphResult:
-	return await ctx.deps.finalize_plan(ctx.state)
+	return await cast("PORExecutionService", ctx.deps).finalize_plan(ctx.state)

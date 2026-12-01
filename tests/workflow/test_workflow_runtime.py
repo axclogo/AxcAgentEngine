@@ -5,7 +5,9 @@ import types
 
 import pytest
 
+from axc_agent_engine.agent import AgentDefinition, AgentResources, AgentScheduling
 from axc_agent_engine.core.events import Event
+from axc_agent_engine.llm.models import AgentModels
 from axc_agent_engine.runtime.checkpoint import Checkpoint, InMemoryCheckpointStore
 from axc_agent_engine.workflow import (
 	MemoryWorkflowRuntime,
@@ -15,6 +17,7 @@ from axc_agent_engine.workflow import (
 	create_workflow_runtime,
 )
 from axc_agent_engine.workflow.state import resume_snapshot_from_checkpoint, session_id_from_checkpoint
+from tests.host import host_agent
 
 
 async def test_memory_workflow_runtime_wraps_resume_handler():
@@ -59,7 +62,6 @@ async def test_memory_workflow_runtime_run_pause_missing_and_failed_resume():
 
 
 async def test_agent_resume_stream_delegates_to_workflow_runtime():
-	from axc_agent_engine.agent import Agent
 	from axc_agent_engine.core.context import ExecutionServices
 	from axc_agent_engine.core.schema import RuntimeConfig
 	from axc_agent_engine.runtime.checkpoint import Checkpoint, CheckpointStatus, InMemoryCheckpointStore
@@ -84,6 +86,8 @@ async def test_agent_resume_stream_delegates_to_workflow_runtime():
 			status=CheckpointStatus.INTERRUPTED,
 			state={
 				"current_round": 1,
+				"strategy": "por",
+				"state_version": 1,
 				"messages": [{"role": "user", "content": "before"}],
 				"metadata": {"session_id": "s", "agent_name": "agent"},
 			},
@@ -91,16 +95,13 @@ async def test_agent_resume_stream_delegates_to_workflow_runtime():
 	)
 	captured_messages: list[list[dict]] = []
 	workflow = RecordingWorkflowRuntime()
-	agent = Agent(
-		name="agent",
-		description="",
-		system_prompt="",
-		runtime=RuntimeConfig(max_rounds=5),
+	agent = host_agent(
 		plugins=[],
-		default_model=_recording_provider([{"content": "done"}], captured_messages),
-		fallback_model=None,
-		services=ExecutionServices(checkpoint_store=store),
-		workflow_runtime=workflow,
+		definition=AgentDefinition(name="agent", description="", system_prompt="", runtime=RuntimeConfig(max_rounds=5)),
+		models=AgentModels(default=_recording_provider([{"content": "done"}], captured_messages), fallback=None),
+		resources=AgentResources(
+			services=ExecutionServices(checkpoint_store=store), scheduling=AgentScheduling(workflow_runtime=workflow)
+		),
 	)
 
 	events = []
@@ -134,7 +135,8 @@ def test_workflow_state_helpers_read_checkpoint_envelope_only():
 	assert snapshot["current_round"] == 0
 	assert snapshot["input_tokens"] == 0
 	cp = Checkpoint(run_id="r", kind="por", state={"payload": {"plan": {}}, "metadata": {"session_id": "p"}})
-	assert resume_snapshot_from_checkpoint(cp)["strategy_state"] == cp.state
+	with pytest.raises(ValueError, match="explicit strategy"):
+		resume_snapshot_from_checkpoint(cp)
 
 
 def test_workflow_factory_prefers_burr_when_available():

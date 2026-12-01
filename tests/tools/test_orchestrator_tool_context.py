@@ -13,8 +13,8 @@ from axc_agent_engine.tools.tool_output import ToolOutput
 class TestPartitionToolCalls:
 	def test_all_read_only_single_batch(self):
 		reg = ToolRegistry()
-		reg.register(ToolDefinition(name="a", is_read_only=True))
-		reg.register(ToolDefinition(name="b", is_read_only=True))
+		reg.register(ToolDefinition(name="a", is_read_only=True, display_name="测试工具"))
+		reg.register(ToolDefinition(name="b", is_read_only=True, display_name="测试工具"))
 		calls = [{"name": "a"}, {"name": "b"}]
 		batches = partition_tool_calls(calls, reg)
 		assert len(batches) == 1
@@ -23,8 +23,8 @@ class TestPartitionToolCalls:
 
 	def test_write_tool_separate_batch(self):
 		reg = ToolRegistry()
-		reg.register(ToolDefinition(name="read", is_read_only=True))
-		reg.register(ToolDefinition(name="write", is_read_only=False))
+		reg.register(ToolDefinition(name="read", is_read_only=True, display_name="测试工具"))
+		reg.register(ToolDefinition(name="write", is_read_only=False, display_name="测试工具"))
 		calls = [{"name": "read"}, {"name": "write"}, {"name": "read"}]
 		batches = partition_tool_calls(calls, reg)
 		assert len(batches) == 3
@@ -61,6 +61,7 @@ class TestExecuteToolCalls:
 				execute=capture_tool,
 				is_read_only=True,
 				parameters={"type": "object", "properties": {}},
+				display_name="测试工具",
 			)
 		)
 		ctx = ExecutionContext(
@@ -83,7 +84,11 @@ class TestExecuteToolCalls:
 			return ToolOutput.text("ok")
 
 		reg = ToolRegistry()
-		reg.register(ToolDefinition(name="t", execute=capture_tool, parameters={"type": "object", "properties": {}}))
+		reg.register(
+			ToolDefinition(
+				name="t", execute=capture_tool, parameters={"type": "object", "properties": {}}, display_name="测试工具"
+			)
+		)
 		ctx = ExecutionContext(config=ExecutionConfig(), state=ExecutionState())
 		pm = PluginManager([])
 		results = await execute_tool_calls([{"name": "t", "arguments": {}, "id": "x"}], reg, pm.plugins, ctx)
@@ -114,7 +119,11 @@ class TestExecuteToolCalls:
 			return ToolOutput.text("ok")
 
 		reg = ToolRegistry()
-		reg.register(ToolDefinition(name="t", execute=noop, parameters={"type": "object", "properties": {}}))
+		reg.register(
+			ToolDefinition(
+				name="t", execute=noop, parameters={"type": "object", "properties": {}}, display_name="测试工具"
+			)
+		)
 		ctx = ExecutionContext()
 		pm = PluginManager([RejectPlugin()])
 		results = await execute_tool_calls([{"name": "t", "arguments": {}, "id": "x"}], reg, pm.plugins, ctx)
@@ -142,7 +151,11 @@ class TestExecuteToolCalls:
 			return ToolOutput.text("ok")
 
 		reg = ToolRegistry()
-		reg.register(ToolDefinition(name="t", execute=noop, parameters={"type": "object", "properties": {}}))
+		reg.register(
+			ToolDefinition(
+				name="t", execute=noop, parameters={"type": "object", "properties": {}}, display_name="测试工具"
+			)
+		)
 		ctx = ExecutionContext()
 		pm = PluginManager([RejectPlugin()])
 
@@ -166,7 +179,11 @@ class TestExecuteToolCalls:
 			return ToolOutput.text("ok")
 
 		reg = ToolRegistry()
-		reg.register(ToolDefinition(name="t", execute=capture_tool, parameters={"type": "object", "properties": {}}))
+		reg.register(
+			ToolDefinition(
+				name="t", execute=capture_tool, parameters={"type": "object", "properties": {}}, display_name="测试工具"
+			)
+		)
 		store = InMemoryArtifactStore()
 		services = ExecutionServices(artifact_store=store)
 		ctx = ExecutionContext(config=ExecutionConfig(), state=ExecutionState(), services=services)
@@ -184,7 +201,11 @@ class TestExecuteToolCalls:
 			return ToolOutput.text("ok")
 
 		reg = ToolRegistry()
-		reg.register(ToolDefinition(name="t", execute=capture_tool, parameters={"type": "object", "properties": {}}))
+		reg.register(
+			ToolDefinition(
+				name="t", execute=capture_tool, parameters={"type": "object", "properties": {}}, display_name="测试工具"
+			)
+		)
 		ctx = ExecutionContext(config=ExecutionConfig(), state=ExecutionState())
 		pm = PluginManager([])
 		results = await execute_tool_calls([{"name": "t", "arguments": {}, "id": "call-123"}], reg, pm.plugins, ctx)
@@ -215,7 +236,7 @@ async def test_tool_concurrency_enforced_across_por_children(parallel, limit, ex
 			active -= 1
 
 	registry = ToolRegistry()
-	registry.register(ToolDefinition(name="read", is_read_only=True, execute=read))
+	registry.register(ToolDefinition(name="read", is_read_only=True, execute=read, display_name="测试工具"))
 	calls = [{"name": "read", "id": str(i), "arguments": {}} for i in range(8)]
 	async with asyncio.timeout(2):
 		tasks = [
@@ -245,7 +266,9 @@ async def test_tool_chunk_preserves_write_barriers():
 
 	registry = ToolRegistry()
 	for name in ("read", "write"):
-		registry.register(ToolDefinition(name=name, is_read_only=name == "read", execute=record))
+		registry.register(
+			ToolDefinition(name=name, is_read_only=name == "read", execute=record, display_name="测试工具")
+		)
 	calls = [{"name": name, "id": str(i), "arguments": {}} for i, name in enumerate(["read"] * 3 + ["write", "read"])]
 	results = await execute_tool_calls(calls, registry, [], ctx)
 	assert all(result.success for result in results)
@@ -270,7 +293,7 @@ async def test_failed_tool_batch_joins_sibling_and_releases_run_slots(monkeypatc
 
 	ctx = ExecutionContext(config=ExecutionConfig(max_parallel_tool_calls=2))
 	pipeline = ToolExecutionPipeline(ToolRegistry(), PluginManager([]), ctx)
-	pipeline.registry.register(ToolDefinition(name="read", is_read_only=True))
+	pipeline.registry.register(ToolDefinition(name="read", is_read_only=True, display_name="测试工具"))
 	blocked, closed = asyncio.Event(), asyncio.Event()
 	seen = []
 

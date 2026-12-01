@@ -7,6 +7,7 @@ import pytest
 
 from axc_agent_engine import AgentModels, EventType
 from axc_agent_engine.core.context import ExecutionContext
+from tests.host import host_engine
 from tests.planning.test_routing_integration import PLAN_CONTENT, RoutingProvider
 
 EXAMPLES = Path(__file__).resolve().parents[2] / "examples"
@@ -25,12 +26,12 @@ async def test_official_example_host(path, monkeypatch, mock_llm, capsys):
 
 @pytest.mark.parametrize("path", sorted(EXAMPLES.glob("0[6-7]_*/*.yaml")), ids=lambda path: path.stem)
 async def test_sidecar_example_templates_select_official_auto(path, mock_llm):
-	from axc_agent_engine import Engine, PluginRegistry
+	from axc_agent_engine import PluginRegistry
 	from axc_agent_engine.plugins.builtin import PORPlugin
 
 	registry = PluginRegistry()
 	registry.register(PORPlugin)
-	engine = Engine(plugin_registry=registry)
+	engine = host_engine(plugin_registry=registry)
 	try:
 		template = engine.load_agent_template(str(path))
 		assert template.config.runtime.strategy == "por"

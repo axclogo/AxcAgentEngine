@@ -3,11 +3,11 @@
 import asyncio
 import os
 
-from axc_agent_engine import AgentModels, Engine, LLMConfig, PluginRegistry
+from axc_agent_engine import AgentModels, LLMConfig, PluginRegistry
 from axc_agent_engine.llm.client import OpenAIClient
 from axc_agent_engine.plugins.builtin import PORPlugin
-from axc_agent_engine.sidecar.multi_agent import MultiAgentSession, SessionMode
-from axc_agent_engine.storage.in_memory import InMemoryMessageBus
+from axc_agent_engine.sidecar.multi_agent import MultiAgentSession, SessionConfig, SessionMode
+from examples.task_host import discussion_host
 
 
 def _agent_models() -> AgentModels:
@@ -25,7 +25,9 @@ def _agent_models() -> AgentModels:
 async def main():
 	registry = PluginRegistry()
 	registry.register(PORPlugin)
-	engine = Engine(message_bus=InMemoryMessageBus(), plugin_registry=registry)
+	engine, contract_factory = await discussion_host(
+		registry, "设计一个用户反馈系统的技术方案", supervisor="supervisor"
+	)
 	models = _agent_models()
 	base = os.path.dirname(__file__)
 	sup = engine.load_agent_template(os.path.join(base, "agent_supervisor.yaml")).instantiate(models=models)
@@ -33,11 +35,14 @@ async def main():
 	dev = engine.load_agent_template(os.path.join(base, "agent_dev.yaml")).instantiate(models=models)
 	session = MultiAgentSession(
 		agents=[pm, dev],
-		dispatcher=engine._dispatcher,
-		mode=SessionMode.SUPERVISOR,
-		topic="设计一个用户反馈系统的技术方案",
-		max_rounds=6,
-		supervisor=sup,
+		runtime=engine.tasks,
+		contract_factory=contract_factory,
+		config=SessionConfig(
+			mode=SessionMode.SUPERVISOR,
+			topic="设计一个用户反馈系统的技术方案",
+			max_rounds=6,
+			supervisor=sup,
+		),
 	)
 	async for event in session.stream():
 		if event.type == "message":

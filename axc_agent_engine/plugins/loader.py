@@ -4,6 +4,7 @@ import asyncio
 import logging
 from collections.abc import Iterator
 from contextlib import contextmanager
+from typing import TypeVar
 
 from axc_agent_engine.core.errors import ConfigValueError, PluginInitError
 from axc_agent_engine.plugins.base import BasePlugin
@@ -12,6 +13,7 @@ from axc_agent_engine.plugins.context import PluginContext
 from axc_agent_engine.plugins.registry import PluginRegistry
 
 logger = logging.getLogger(__name__)
+_PluginT = TypeVar("_PluginT", BasePlugin, type[BasePlugin])
 
 
 def _prepare(configs: dict[str, dict], registry: PluginRegistry) -> list[BasePlugin]:
@@ -36,27 +38,57 @@ def _prepare(configs: dict[str, dict], registry: PluginRegistry) -> list[BasePlu
 
 
 async def close_plugins(plugins: list[BasePlugin]) -> None:
-	"""Release dependants before their dependencies. 先关闭依赖方，再关闭被依赖的插件。"""
-	for plugin in reversed(plugins):
+	"""Retain failed resources and report all cleanup errors. 保留失败资源并上报全部清理错误。"""
+	errors: list[BaseException] = []
+	for plugin in reversed(tuple(plugins)):
+		result = await asyncio.gather(asyncio.wait_for(plugin.close(), timeout=5.0), return_exceptions=True)
+		if isinstance(result[0], BaseException):
+			result[0].add_note(f"Plugin cleanup: {plugin.name}")
+			errors.append(result[0])
+		else:
+			plugins.remove(plugin)
+	if errors:
+		raise BaseExceptionGroup("Plugin cleanup failed", errors)
+
+
+class PluginCleanup:
+	"""Retain rollback ownership until every resource closes. 所有资源关闭前保留回滚归属。"""
+
+	def __init__(self, plugins: list[BasePlugin], *, schedule: bool = True) -> None:
+		self.plugins = plugins
+		self.task: asyncio.Task | None = asyncio.create_task(close_plugins(plugins)) if schedule else None
+		if self.task is not None:
+			self.task.add_done_callback(self._observe)
+
+	@staticmethod
+	def _observe(task: asyncio.Task) -> None:
+		if not task.cancelled():
+			task.exception()
+
+	async def finish(self) -> None:
+		if self.task is None:
+			self.task = asyncio.create_task(close_plugins(self.plugins))
+		task = self.task
 		try:
-			await asyncio.wait_for(plugin.close(), timeout=5.0)
-		except asyncio.CancelledError:
-			task = asyncio.current_task()
-			if task is not None and task.cancelling():
-				raise
-			logger.warning(f"Plugin {plugin.name} cancelled its close")
-		except TimeoutError:
-			logger.warning(f"Plugin {plugin.name} close timed out")
-		except Exception:
-			logger.exception(f"Plugin {plugin.name} close failed")
+			await asyncio.shield(task)
+		finally:
+			if task.done() and self.task is task:
+				self.task = None
 
 
 @contextmanager
 def initialized_plugins(
-	configs: dict[str, dict], ctx: PluginContext, registry: PluginRegistry, pending: set[asyncio.Task] | None = None
+	configs: dict[str, dict], ctx: PluginContext, registry: PluginRegistry, pending: set[PluginCleanup] | None = None
 ) -> Iterator[list[BasePlugin]]:
 	"""Roll back initialization and binding failures. 初始化或绑定失败时逆序释放资源。"""
 	plugins = _prepare(configs, registry)
+	if pending is None:
+		try:
+			asyncio.get_running_loop()
+		except RuntimeError:
+			pass
+		else:
+			raise RuntimeError("Async plugin loading requires a rollback owner; use AgentTemplate")
 	started = []
 	try:
 		for plugin in plugins:
@@ -68,16 +100,20 @@ def initialized_plugins(
 			except Exception as exc:
 				raise PluginInitError(f"Plugin {plugin.name} initialization failed: {exc}") from exc
 		yield plugins
-	except BaseException:
+	except BaseException as original:
 		try:
-			loop = asyncio.get_running_loop()
+			asyncio.get_running_loop()
 		except RuntimeError:
-			asyncio.run(close_plugins(started))
+			try:
+				asyncio.run(close_plugins(started))
+			except (BaseExceptionGroup, asyncio.CancelledError) as cleanup:
+				if pending is not None:
+					pending.add(PluginCleanup(started, schedule=False))
+				raise BaseExceptionGroup("Plugin initialization and rollback failed", [original, cleanup]) from None
 		else:
-			tasks = pending if pending is not None else set()
-			task = loop.create_task(close_plugins(started))
-			tasks.add(task)
-			task.add_done_callback(tasks.discard)
+			if pending is None:
+				raise RuntimeError("Async plugin loading requires a rollback owner; use AgentTemplate") from original
+			pending.add(PluginCleanup(started))
 		raise
 
 
@@ -91,7 +127,7 @@ def _phase_order(phase: str) -> int:
 	return {"pre": 0, "core": 1, "post": 2}.get(phase, 1)
 
 
-def _validate_dependencies(plugins: list[BasePlugin]) -> None:
+def _validate_dependencies(plugins: list[_PluginT]) -> None:
 	"""Sort dependencies before dependants and reject cycles. 将依赖排在调用方前并检测依赖环。"""
 	name_to_plugin = {p.name: p for p in plugins}
 	in_degree: dict[str, int] = {p.name: 0 for p in plugins}

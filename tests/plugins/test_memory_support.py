@@ -18,13 +18,16 @@ from axc_agent_engine.plugins.builtin.memory.plugin import (
 from axc_agent_engine.plugins.builtin.memory.support.graph import DefaultEntityResolver, GraphMemory
 from axc_agent_engine.plugins.builtin.memory.support.service import (
 	InMemoryMemoryStore,
+	MemoryAttributes,
 	MemoryItem,
 	MemoryLayer,
+	MemoryPolicy,
 	MemoryService,
 	SimilarityDeduplicator,
 	char_similarity,
 	parse_facts_response,
 )
+from tests.models import scripted_text_model
 
 
 def test_graph_memory_entities_relations_and_search():
@@ -107,6 +110,7 @@ async def test_memory_repository_scope_privacy_and_helpers():
 
 
 async def test_memory_plugin_loading_capacity_audit_and_extraction_paths():
+	@scripted_text_model
 	class LLM:
 		def __init__(self, response):
 			self.response = response
@@ -147,7 +151,8 @@ async def test_memory_plugin_loading_capacity_audit_and_extraction_paths():
 	failing = MemoryPlugin()
 	failing.initialize({"min_content_length": 3}, PluginContext(kv_store=None, utility_model=LLM(RuntimeError("down"))))
 	fail_ctx = ExecutionContext()
-	await failing.on_round_end(fail_ctx, "hello", "world", [])
+	with pytest.raises(RuntimeError, match="down"):
+		await failing.on_round_end(fail_ctx, "hello", "world", [])
 	assert fail_ctx.state.metadata["memory"]["stats"]["extraction_failures"] == 1
 
 	add = next(tool for tool in plugin.get_tools() if tool.name == "memory_add")
@@ -156,15 +161,22 @@ async def test_memory_plugin_loading_capacity_audit_and_extraction_paths():
 
 def test_memory_service_store_dedup_decay_context_and_fact_parsing_edges():
 	store = InMemoryMemoryStore()
-	service = MemoryService(store=store, dedup_threshold=0.5, decay_half_life_days=1)
+	service = MemoryService(store=store, policy=MemoryPolicy(dedup_threshold=0.5, decay_half_life_days=1))
 	with pytest.raises(ValueError):
 		service.add("   ")
 
-	identity = service.add("I am a senior engineer", MemoryLayer.IDENTITY, importance=9, confidence=2)
-	semantic = service.add("Python testing knowledge", MemoryLayer.SEMANTIC, importance="bad")
-	episodic = service.add("temporary event", MemoryLayer.EPISODIC)
-	lesson = service.add("Always verify coverage", MemoryLayer.LESSON)
-	duplicate = service.add("Python testing knowledge!", MemoryLayer.SEMANTIC, importance=0.9)
+	identity = service.add(
+		content="I am a senior engineer",
+		attributes=MemoryAttributes(layer=MemoryLayer.IDENTITY, importance=9, confidence=2),
+	)
+	semantic = service.add(
+		content="Python testing knowledge", attributes=MemoryAttributes(layer=MemoryLayer.SEMANTIC, importance="bad")
+	)
+	episodic = service.add(content="temporary event", attributes=MemoryAttributes(layer=MemoryLayer.EPISODIC))
+	lesson = service.add(content="Always verify coverage", attributes=MemoryAttributes(layer=MemoryLayer.LESSON))
+	duplicate = service.add(
+		content="Python testing knowledge!", attributes=MemoryAttributes(layer=MemoryLayer.SEMANTIC, importance=0.9)
+	)
 
 	assert duplicate.id == semantic.id
 	assert semantic.importance == 0.9
@@ -233,14 +245,19 @@ def test_memory_service_external_store_replace_all_path_and_custom_protocols():
 
 
 def test_memory_fact_parser_similarity_and_item_roundtrip_edges():
-	assert parse_facts_response("") == []
-	assert parse_facts_response("no json") == []
-	assert parse_facts_response("[bad") == []
-	assert parse_facts_response('{"not":"list"}') == []
-	assert parse_facts_response('```json\n[{"content":" x ","importance":9,"type":"lesson"}]\n```') == [
-		{"type": "lesson", "content": "x", "importance": 0.9}
-	]
-	assert parse_facts_response('[{"content":""}, "bad"]') == []
+	assert parse_facts_response("[]") == []
+	for invalid in (
+		"",
+		"no json",
+		"[bad",
+		'{"not":"list"}',
+		'```json\n[{"content":"x","importance":0.9}]\n```',
+		'[{"content":""}, "bad"]',
+		'[{"content":"x","importance":9}]',
+		'prefix [{"content":"x"}] suffix',
+	):
+		with pytest.raises(ValueError):
+			parse_facts_response(invalid)
 	assert char_similarity("", "x") == 0.0
 	assert char_similarity("a", "a") == 1.0
 	assert (

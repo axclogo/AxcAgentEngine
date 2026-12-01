@@ -5,7 +5,7 @@ import pytest
 from axc_agent_engine.plugins.builtin.compress.context.normalizer import normalize_messages, public_message
 from axc_agent_engine.plugins.builtin.compress.context.packer import pack_context
 from axc_agent_engine.plugins.builtin.compress.context.recall import (
-	fallback_recall,
+	local_recall,
 	read_recall_resource,
 	write_recall_resource,
 )
@@ -23,21 +23,22 @@ from axc_agent_engine.plugins.builtin.compress.context.tool_summary import (
 )
 from axc_agent_engine.storage.artifact_store import InMemoryArtifactStore
 from axc_agent_engine.tools.tool_output import ToolOutput
+from tests.models import TextProvider, scripted_text_model
 
 
 class TestNormalizeMessages:
-	def test_removes_empty_text_message(self):
+	def test_keeps_empty_text_message(self):
 		result = normalize_messages([{"role": "user", "content": "   "}])
-		assert result == []
+		assert result[0]["content"] == "   "
 
 	def test_keeps_assistant_tool_call_without_content(self):
 		result = normalize_messages([{"role": "assistant", "tool_calls": [{"id": "x"}]}])
 		assert len(result) == 1
 		assert result[0]["role"] == "assistant"
 
-	def test_removes_tool_result_without_call_id(self):
-		result = normalize_messages([{"role": "tool", "content": "orphan"}])
-		assert result == []
+	def test_rejects_tool_result_without_call_id(self):
+		with pytest.raises(ValueError, match="tool_call_id"):
+			normalize_messages([{"role": "tool", "content": "orphan"}])
 
 	def test_fills_metadata(self):
 		result = normalize_messages([{"role": "user", "content": "hello world"}])
@@ -154,33 +155,35 @@ class TestPacker:
 		assert [message["content"] for message in result.messages] == ["system", "durable", "current"]
 		assert result.estimated_tokens <= 25
 
-	def test_required_context_can_explicitly_exceed_budget(self):
+	def test_required_context_over_budget_fails_explicitly(self):
+		from axc_agent_engine.tasks.errors import TaskError, TaskErrorCode
+
 		messages = normalize_messages(
 			[
 				{"role": "system", "content": "s" * 100},
 				{"role": "user", "content": "u" * 100},
 			]
 		)
-		result = pack_context(messages, max_input_tokens=20, reserve_output_tokens=5)
-		assert [message["role"] for message in result.messages] == ["system", "user"]
-		assert result.estimated_tokens > 15
+		with pytest.raises(TaskError) as caught:
+			pack_context(messages, max_input_tokens=20, reserve_output_tokens=5)
+		assert caught.value.code == TaskErrorCode.REQUIRED_INPUT_OVERFLOW
 
 
 class TestRecall:
 	def test_keyword_score(self):
 		assert keyword_score("python tests", "python code") == 0.5
 
-	def test_fallback_recall_returns_relevant_items(self):
+	def test_local_recall_returns_relevant_items(self):
 		messages = normalize_messages(
 			[
 				{"role": "user", "content": "python testing details"},
 				{"role": "assistant", "content": "unrelated"},
 			]
 		)
-		result = fallback_recall(messages, "python", top_k=3, token_limit=100)
+		result = local_recall(messages, "python", top_k=3, token_limit=100)
 		assert result[0].text == "python testing details"
 
-	def test_fallback_recall_skips_system_and_token_overflow(self):
+	def test_local_recall_skips_system_and_token_overflow(self):
 		messages = normalize_messages(
 			[
 				{"role": "system", "content": "python"},
@@ -188,36 +191,34 @@ class TestRecall:
 				{"role": "user", "content": "python durable", "pinned": True, "token_estimate": 1},
 			]
 		)
-		result = fallback_recall(messages, "python", top_k=5, token_limit=2)
+		result = local_recall(messages, "python", top_k=5, token_limit=2)
 		assert [item.text for item in result] == ["python durable"]
 
-	def test_read_sync_recall_resource(self):
+	async def test_read_sync_recall_resource(self):
 		class Resource:
 			def search(self, query, top_k=1):
 				return [{"text": query, "score": 0.9}]
 
-		result = read_recall_resource(Resource(), "hello", top_k=1)
+		result = await read_recall_resource(Resource(), "hello", top_k=1)
 		assert result[0].text == "hello"
 
-	def test_read_recall_resource_handles_none_missing_and_raw_items(self):
-		assert read_recall_resource(None, "q", 1) == []
-		assert read_recall_resource(object(), "q", 1) == []
-
+	@pytest.mark.parametrize(
+		"value", [None, {}, ["raw"], [{"content": "c", "score": 1}], [{"text": "x", "score": "1"}]]
+	)
+	async def test_invalid_recall_output_is_rejected(self, value):
 		class Resource:
-			def search(self, query, top_k=1):
-				return [{"content": "c", "score": "0.2", "metadata": {"m": 1}}, "raw"]
+			def search(self, query, top_k):
+				return value
 
-		result = read_recall_resource(Resource(), "q", 2)
-		assert result[0].text == "c"
-		assert result[0].metadata == {"m": 1}
-		assert result[1].text == "raw"
+		with pytest.raises(TypeError, match="Recall"):
+			(await read_recall_resource(Resource(), "q", 1))
 
-	def test_read_async_recall_resource(self):
+	async def test_read_async_recall_resource(self):
 		class Resource:
 			async def search(self, query, top_k=1):
 				return [{"text": query, "score": 0.9}]
 
-		result = read_recall_resource(Resource(), "async hello", top_k=1)
+		result = await read_recall_resource(Resource(), "async hello", top_k=1)
 		assert result[0].text == "async hello"
 
 	@pytest.mark.asyncio
@@ -226,7 +227,7 @@ class TestRecall:
 			async def search(self, query, top_k=1):
 				return [{"text": query, "score": 0.9}]
 
-		result = read_recall_resource(Resource(), "loop hello", top_k=1)
+		result = await read_recall_resource(Resource(), "loop hello", top_k=1)
 		assert result[0].text == "loop hello"
 
 	@pytest.mark.asyncio
@@ -243,9 +244,10 @@ class TestRecall:
 		assert resource.written == [(["text"], [{"round": 1}])]
 
 	@pytest.mark.asyncio
-	async def test_write_recall_resource_noops_without_resource_method_or_texts(self):
-		await write_recall_resource(None, ["text"], [])
-		await write_recall_resource(object(), ["text"], [])
+	async def test_write_recall_resource_rejects_invalid_resource_and_skips_empty_batch(self):
+		for resource in (None, object()):
+			with pytest.raises(AttributeError):
+				await write_recall_resource(resource, ["text"], [{}])
 
 		class Resource:
 			def __init__(self):
@@ -265,21 +267,15 @@ class TestToolSummary:
 		service = ToolSummaryService(max_chars=10, max_observations=1)
 		assert await service.summarize(None, []) == ""
 
+		@scripted_text_model
 		class BrokenLLM:
 			async def ask(self, prompt):
 				raise RuntimeError("down")
 
-		summary = await service.summarize(
-			BrokenLLM(),
-			[
-				ToolObservation(name="old", arguments={}, result="old"),
-				ToolObservation(
-					name="tool", arguments={"x": "y" * 500}, result="r" * 500, duration_ms=7, is_error=True
-				),
-			],
-		)
-		assert "tool" in summary
-		assert len(summary) > 10
+		with pytest.raises(RuntimeError, match="down"):
+			await service.summarize(BrokenLLM(), [ToolObservation(name="tool", arguments={}, result="result")])
+		with pytest.raises(ValueError, match="requires a utility model"):
+			await service.summarize(None, [ToolObservation(name="tool", arguments={}, result="result")])
 
 	def test_tool_summary_message_filters_blank_and_observation_from_output(self):
 		assert tool_summaries_message(["", " a "]) == {"role": "system", "content": "[工具摘要]\n- a"}
@@ -295,19 +291,20 @@ class TestSummarizer:
 	@pytest.mark.asyncio
 	async def test_generates_summary(self, mock_llm):
 		summarizer = SessionSummarizer(max_tokens=50)
-		result = await summarizer.generate(mock_llm, ["user: hi"])
+		result = await summarizer.generate(TextProvider(mock_llm.ask), ["user: hi"])
 		assert result == "test response"
 
 	@pytest.mark.asyncio
-	async def test_breaks_after_failures(self):
+	async def test_propagates_summary_failure(self):
+		@scripted_text_model
 		class LLM:
 			async def ask(self, prompt):
 				raise RuntimeError("down")
 
-		summarizer = SessionSummarizer(max_failures=2)
-		await summarizer.generate(LLM(), ["a"])
-		await summarizer.generate(LLM(), ["b"])
-		assert summarizer.state.broken is True
+		summarizer = SessionSummarizer()
+		with pytest.raises(RuntimeError, match="down"):
+			await summarizer.generate(LLM(), ["a"])
+		assert summarizer.state.content == ""
 
 	def test_summary_message(self):
 		assert summary_message("done") == {"role": "system", "content": "[会话历史摘要]\ndone"}

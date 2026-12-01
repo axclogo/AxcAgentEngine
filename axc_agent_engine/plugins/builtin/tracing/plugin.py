@@ -9,6 +9,7 @@ import time
 import uuid
 from collections import deque
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from axc_agent_engine.core.errors import ConfigValueError, ErrorCategory, ErrorEnvelope
@@ -16,6 +17,7 @@ from axc_agent_engine.core.schema import ToolDefinition
 from axc_agent_engine.plugins.base import BasePlugin
 from axc_agent_engine.plugins.builtin.common import bounded_int, strict_bounded_int
 from axc_agent_engine.plugins.builtin.config_schemas import TRACING_CONFIG_SCHEMA
+from axc_agent_engine.plugins.builtin.declarations import CAPABILITY_DECLARATIONS, TOOL_DECLARATIONS, TOOL_DESCRIPTIONS
 
 if TYPE_CHECKING:
 	from axc_agent_engine.core.context import ExecutionContext
@@ -61,18 +63,20 @@ class TraceSampler:
 		return bool(span.get("sampled", True))
 
 
+@dataclass(frozen=True)
+class SpanSpec:
+	"""Span identity and parent relation. Span 标识与父级关系。"""
+
+	span_type: str
+	name: str
+	parent_span_id: str | None = ""
+	extra: dict[str, Any] | None = None
+
+
 class SpanFactory:
-	def new_span(
-		self,
-		exec_ctx: ExecutionContext,
-		state: dict[str, Any],
-		span_type: str,
-		name: str,
-		parent_span_id: str | None = "",
-		extra: dict[str, Any] | None = None,
-	) -> dict[str, Any]:
+	def new_span(self, exec_ctx: ExecutionContext, state: dict[str, Any], *, spec: SpanSpec) -> dict[str, Any]:
 		root = state.get("root_span")
-		parent_id = parent_span_id if parent_span_id != "" else (root.get("span_id") if root else None)
+		parent_id = spec.parent_span_id if spec.parent_span_id != "" else (root.get("span_id") if root else None)
 		metadata = exec_ctx.state.metadata
 		model_info = getattr(exec_ctx.runtime, "model_info", None)
 		agent_info = getattr(exec_ctx.runtime, "agent_info", None)
@@ -81,20 +85,20 @@ class SpanFactory:
 			"traceparent": state.get("traceparent", ""),
 			"span_id": uuid.uuid4().hex[:16],
 			"parent_span_id": parent_id,
-			"type": span_type,
-			"name": name,
+			"type": spec.span_type,
+			"name": spec.name,
 			"start_time": time.time(),
 			"agent_name": str(metadata.get("agent_name") or getattr(agent_info, "name", "") or ""),
 			"session_id": str(metadata.get("session_id") or getattr(agent_info, "session_id", "") or ""),
 			"run_id": str(metadata.get("run_id", "")),
 			"workspace": str(getattr(exec_ctx.config, "workspace", "") or getattr(agent_info, "workspace", "") or ""),
-			"routing_mode": str(getattr(agent_info, "routing_mode", "") or metadata.get("routing_mode", "")),
+			"strategy": str(getattr(agent_info, "strategy", "") or metadata.get("strategy", "")),
 			"model": getattr(model_info, "active", "") or getattr(model_info, "default", "") if model_info else "",
 			"sampled": bool(state.get("sampled", True)),
 			"metadata": _span_metadata(metadata),
 		}
-		if extra:
-			span.update(extra)
+		if spec.extra:
+			span.update(spec.extra)
 		if root and span is not root:
 			children = root.setdefault("children", [])
 			children.append(span["span_id"])
@@ -152,6 +156,17 @@ class TraceToolHandlers:
 		)
 
 
+@dataclass(frozen=True)
+class SpanOutcome:
+	"""Span completion and sampling evidence. Span 完成与采样证据。"""
+
+	duration_ms: int | None = None
+	success: bool = True
+	extra: dict[str, Any] | None = None
+	error: dict[str, Any] | None = None
+	force_sample: bool = False
+
+
 class TracingPlugin(BasePlugin):
 	"""Collect traces and spans through host integrations.
 	标准化 trace/span 采集，支持 SpanStore、callback、log 和查询工具。"""
@@ -161,6 +176,8 @@ class TracingPlugin(BasePlugin):
 	priority = 1
 	version = "3.0.0"
 	config_schema = TRACING_CONFIG_SCHEMA
+	tool_declarations = TOOL_DECLARATIONS["tracing"]
+	capability_declarations = CAPABILITY_DECLARATIONS["tracing"]
 
 	def initialize(self, config: dict, plugin_ctx: PluginContext) -> None:
 		super().initialize(config, plugin_ctx)
@@ -195,7 +212,8 @@ class TracingPlugin(BasePlugin):
 		return [
 			ToolDefinition(
 				name="trace_status",
-				description="查看 tracing 插件状态、配置和写入统计",
+				display_name="查看追踪状态",
+				description=TOOL_DESCRIPTIONS["trace_status"],
 				parameters={"type": "object", "properties": {}},
 				is_read_only=True,
 				capability="trace_read",
@@ -204,7 +222,8 @@ class TracingPlugin(BasePlugin):
 			),
 			ToolDefinition(
 				name="get_trace",
-				description="按 trace_id 查询 span 列表",
+				display_name="读取执行追踪",
+				description=TOOL_DESCRIPTIONS["get_trace"],
 				parameters={
 					"type": "object",
 					"properties": {
@@ -219,7 +238,8 @@ class TracingPlugin(BasePlugin):
 			),
 			ToolDefinition(
 				name="list_traces",
-				description="列出最近采集的 trace 摘要",
+				display_name="列出执行追踪",
+				description=TOOL_DESCRIPTIONS["list_traces"],
 				parameters={
 					"type": "object",
 					"properties": {
@@ -260,7 +280,9 @@ class TracingPlugin(BasePlugin):
 				"current_llm_span": None,
 			}
 		)
-		root_span = self._new_span(exec_ctx, state, "execution", "execution", parent_span_id=None)
+		root_span = self._new_span(
+			exec_ctx=exec_ctx, state=state, spec=SpanSpec(span_type="execution", name="execution", parent_span_id=None)
+		)
 		state["root_span"] = root_span
 		self._sync_metadata(exec_ctx, state)
 
@@ -276,18 +298,20 @@ class TracingPlugin(BasePlugin):
 			else (_error_payload(error) if error else {})
 		)
 		self._finish_span(
-			exec_ctx,
-			state,
-			root_span,
-			success=not error and not cancelled,
-			extra={
-				"input_tokens": exec_ctx.state.total_input_tokens,
-				"output_tokens": exec_ctx.state.total_output_tokens,
-				"total_tokens": exec_ctx.state.total_input_tokens + exec_ctx.state.total_output_tokens,
-				"round": exec_ctx.state.current_round,
-				"status": "cancelled" if cancelled else ("error" if error else "completed"),
-			},
-			error=error_payload,
+			exec_ctx=exec_ctx,
+			state=state,
+			span=root_span,
+			outcome=SpanOutcome(
+				success=not error and not cancelled,
+				extra={
+					"input_tokens": exec_ctx.state.total_input_tokens,
+					"output_tokens": exec_ctx.state.total_output_tokens,
+					"total_tokens": exec_ctx.state.total_input_tokens + exec_ctx.state.total_output_tokens,
+					"round": exec_ctx.state.current_round,
+					"status": "cancelled" if cancelled else ("error" if error else "completed"),
+				},
+				error=error_payload,
+			),
 		)
 		self._sync_metadata(exec_ctx, state)
 
@@ -296,15 +320,17 @@ class TracingPlugin(BasePlugin):
 	) -> tuple[list[dict], list[dict] | None]:
 		state = self._state(exec_ctx)
 		span = self._new_span(
-			exec_ctx,
-			state,
-			"llm_call",
-			f"llm_call_round_{exec_ctx.state.current_round}",
-			extra={
-				"round": exec_ctx.state.current_round,
-				"message_count": len(messages),
-				"tool_schema_count": len(tools or []),
-			},
+			exec_ctx=exec_ctx,
+			state=state,
+			spec=SpanSpec(
+				span_type="llm_call",
+				name=f"llm_call_round_{exec_ctx.state.current_round}",
+				extra={
+					"round": exec_ctx.state.current_round,
+					"message_count": len(messages),
+					"tool_schema_count": len(tools or []),
+				},
+			),
 		)
 		state["current_llm_span"] = span
 		return messages, tools
@@ -319,29 +345,31 @@ class TracingPlugin(BasePlugin):
 		usage = response.get("usage", {}) if isinstance(response, dict) else {}
 		total_usage = response.get("total_usage", {}) if isinstance(response, dict) else {}
 		self._finish_span(
-			exec_ctx,
-			state,
-			span,
-			duration_ms=duration_ms,
-			extra={
-				"input_tokens": usage.get("input_tokens", 0),
-				"output_tokens": usage.get("output_tokens", 0),
-				"total_input_tokens": total_usage.get("input_tokens", exec_ctx.state.total_input_tokens),
-				"total_output_tokens": total_usage.get("output_tokens", exec_ctx.state.total_output_tokens),
-			},
+			exec_ctx=exec_ctx,
+			state=state,
+			span=span,
+			outcome=SpanOutcome(
+				duration_ms=duration_ms,
+				extra={
+					"input_tokens": usage.get("input_tokens", 0),
+					"output_tokens": usage.get("output_tokens", 0),
+					"total_input_tokens": total_usage.get("input_tokens", exec_ctx.state.total_input_tokens),
+					"total_output_tokens": total_usage.get("output_tokens", exec_ctx.state.total_output_tokens),
+				},
+			),
 		)
 		state["current_llm_span"] = None
 
 	async def on_error(self, exec_ctx: ExecutionContext, error: Exception) -> None:
 		state = self._state(exec_ctx)
-		span = self._new_span(exec_ctx, state, "error", error.__class__.__name__)
+		span = self._new_span(
+			exec_ctx=exec_ctx, state=state, spec=SpanSpec(span_type="error", name=error.__class__.__name__)
+		)
 		self._finish_span(
-			exec_ctx,
-			state,
-			span,
-			success=False,
-			error=_error_payload(error),
-			force_sample=True,
+			exec_ctx=exec_ctx,
+			state=state,
+			span=span,
+			outcome=SpanOutcome(success=False, error=_error_payload(error), force_sample=True),
 		)
 
 	async def pre_tool_call(self, exec_ctx: ExecutionContext, tool_name: str, arguments: dict) -> tuple[bool, dict]:
@@ -360,7 +388,9 @@ class TracingPlugin(BasePlugin):
 			extra["argument_keys"] = sorted(arguments.keys())
 		else:
 			extra["argument_keys"] = sorted(arguments.keys())
-		span = self._new_span(exec_ctx, state, "tool_call", tool_name, extra=extra)
+		span = self._new_span(
+			exec_ctx=exec_ctx, state=state, spec=SpanSpec(span_type="tool_call", name=tool_name, extra=extra)
+		)
 		state.setdefault("active_spans", {})[tool_call_id] = span
 		return True, arguments
 
@@ -383,14 +413,12 @@ class TracingPlugin(BasePlugin):
 			extra["result"] = result_str
 		if span:
 			self._finish_span(
-				exec_ctx,
-				state,
-				span,
-				duration_ms=duration_ms,
-				success=success,
-				extra=extra,
-				error=error,
-				force_sample=not success,
+				exec_ctx=exec_ctx,
+				state=state,
+				span=span,
+				outcome=SpanOutcome(
+					duration_ms=duration_ms, success=success, extra=extra, error=error, force_sample=not success
+				),
 			)
 		if self._audit_mode and self._kv_store:
 			audit_entry = {
@@ -415,14 +443,16 @@ class TracingPlugin(BasePlugin):
 		span = state.setdefault("active_spans", {}).pop(tool_call_id, None)
 		if span:
 			self._finish_span(
-				exec_ctx,
-				state,
-				span,
-				duration_ms=duration_ms,
-				success=False,
-				extra={"tool_call_id": tool_call_id},
-				error=error,
-				force_sample=True,
+				exec_ctx=exec_ctx,
+				state=state,
+				span=span,
+				outcome=SpanOutcome(
+					duration_ms=duration_ms,
+					success=False,
+					extra={"tool_call_id": tool_call_id},
+					error=error,
+					force_sample=True,
+				),
 			)
 
 	async def on_round_end(
@@ -430,18 +460,20 @@ class TracingPlugin(BasePlugin):
 	) -> None:
 		state = self._state(exec_ctx)
 		span = self._new_span(
-			exec_ctx,
-			state,
-			"round_end",
-			f"round_{exec_ctx.state.current_round}",
-			extra={
-				"round": exec_ctx.state.current_round,
-				"input_tokens": exec_ctx.state.total_input_tokens,
-				"output_tokens": exec_ctx.state.total_output_tokens,
-				"tool_count": len(tool_calls),
-			},
+			exec_ctx=exec_ctx,
+			state=state,
+			spec=SpanSpec(
+				span_type="round_end",
+				name=f"round_{exec_ctx.state.current_round}",
+				extra={
+					"round": exec_ctx.state.current_round,
+					"input_tokens": exec_ctx.state.total_input_tokens,
+					"output_tokens": exec_ctx.state.total_output_tokens,
+					"tool_count": len(tool_calls),
+				},
+			),
 		)
-		self._finish_span(exec_ctx, state, span, duration_ms=0)
+		self._finish_span(exec_ctx=exec_ctx, state=state, span=span, outcome=SpanOutcome(duration_ms=0))
 
 	async def close(self) -> None:
 		await self._flush_pending()
@@ -505,37 +537,33 @@ class TracingPlugin(BasePlugin):
 			llm_view=_trace_list_llm_view(traces),
 		)
 
-	def _new_span(
-		self,
-		exec_ctx: ExecutionContext,
-		state: dict[str, Any],
-		span_type: str,
-		name: str,
-		parent_span_id: str | None = "",
-		extra: dict[str, Any] | None = None,
-	) -> dict[str, Any]:
-		return self._span_factory.new_span(exec_ctx, state, span_type, name, parent_span_id, extra)
+	def _new_span(self, exec_ctx: ExecutionContext, state: dict[str, Any], *, spec: SpanSpec) -> dict[str, Any]:
+		return self._span_factory.new_span(
+			exec_ctx=exec_ctx,
+			state=state,
+			spec=spec,
+		)
 
 	def _finish_span(
 		self,
 		exec_ctx: ExecutionContext,
 		state: dict[str, Any],
 		span: dict[str, Any],
-		duration_ms: int | None = None,
-		success: bool = True,
-		extra: dict[str, Any] | None = None,
-		error: dict[str, Any] | None = None,
-		force_sample: bool = False,
+		*,
+		outcome: SpanOutcome | None = None,
 	) -> None:
+		outcome = outcome if outcome is not None else SpanOutcome()
 		end_time = time.time()
 		span["end_time"] = end_time
-		span["duration_ms"] = int(duration_ms if duration_ms is not None else (end_time - span["start_time"]) * 1000)
-		span["success"] = success
-		if extra:
-			span.update(extra)
-		if error:
-			span["error"] = error
-		self._emit(span, force_sample=force_sample or bool(error))
+		span["duration_ms"] = int(
+			outcome.duration_ms if outcome.duration_ms is not None else (end_time - span["start_time"]) * 1000
+		)
+		span["success"] = outcome.success
+		if outcome.extra:
+			span.update(outcome.extra)
+		if outcome.error:
+			span["error"] = outcome.error
+		self._emit(span, force_sample=outcome.force_sample or bool(outcome.error))
 		self._sync_metadata(exec_ctx, state)
 
 	def _emit(self, span: dict[str, Any], force_sample: bool = False) -> None:
@@ -545,6 +573,7 @@ class TracingPlugin(BasePlugin):
 		return self._sampler.should_emit(span, force_sample)
 
 	async def _save_span(self, span: dict[str, Any]) -> None:
+		assert self._span_store is not None
 		await self._span_store.save_span(dict(span))
 		self._stats["stored"] += 1
 

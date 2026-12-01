@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import logging
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
@@ -19,8 +18,6 @@ from axc_agent_engine.sidecar.multi_agent.stop_condition.goal_reached import Goa
 from axc_agent_engine.sidecar.multi_agent.stop_condition.max_rounds import MaxRoundsStop
 from axc_agent_engine.sidecar.multi_agent.types import SessionMode
 
-logger = logging.getLogger(__name__)
-
 
 @dataclass(frozen=True)
 class ModeProfile:
@@ -33,7 +30,7 @@ class ModeProfile:
 	prompt_guidance: str = ""
 	requires_supervisor: bool = False
 	min_agents: int = 1
-	utility_model_recommended: bool = False
+	requires_utility_model: bool = False
 
 
 @dataclass(frozen=True)
@@ -63,26 +60,22 @@ MODE_PROFILES: dict[SessionMode, ModeProfile] = {
 	),
 	SessionMode.SUPERVISOR: ModeProfile(
 		mode=SessionMode.SUPERVISOR,
-		scheduler_factory=lambda rt: SupervisorScheduler(rt.supervisor, rt.agents),
+		scheduler_factory=lambda rt: _supervisor_scheduler(rt),
 		stop_factory=lambda rt: MaxRoundsStop(rt.max_rounds),
-		prompt_guidance="Supervisor 负责分派任务，Worker 按分派产出可执行结果。",
+		prompt_guidance="主管只返回 JSON：action=assign 时包含 agent_name 与 objective；停止则只返回 action=stop。",
 		requires_supervisor=True,
 	),
 	SessionMode.DEBATE: ModeProfile(
 		mode=SessionMode.DEBATE,
 		scheduler_factory=lambda rt: DebateScheduler(rt.agents),
-		stop_factory=lambda rt: (
-			ConsensusStop(
-				llm_client=rt.utility_model,
-				check_interval=3,
-				max_rounds=rt.max_rounds,
-			)
-			if rt.utility_model
-			else MaxRoundsStop(rt.max_rounds)
+		stop_factory=lambda rt: ConsensusStop(
+			llm_client=rt.utility_model,
+			check_interval=3,
+			max_rounds=rt.max_rounds,
 		),
 		prompt_guidance="围绕同一命题提出论点、反驳和证据，直到分歧收敛。",
 		min_agents=2,
-		utility_model_recommended=True,
+		requires_utility_model=True,
 	),
 	SessionMode.INTERVIEW: ModeProfile(
 		mode=SessionMode.INTERVIEW,
@@ -100,32 +93,24 @@ MODE_PROFILES: dict[SessionMode, ModeProfile] = {
 	SessionMode.BACKCAST: ModeProfile(
 		mode=SessionMode.BACKCAST,
 		scheduler_factory=lambda rt: RoundRobinScheduler(),
-		stop_factory=lambda rt: (
-			GoalReachedStop(
-				llm_client=rt.utility_model,
-				check_interval=3,
-				max_rounds=rt.max_rounds,
-			)
-			if rt.utility_model
-			else MaxRoundsStop(rt.max_rounds)
+		stop_factory=lambda rt: GoalReachedStop(
+			llm_client=rt.utility_model,
+			check_interval=3,
+			max_rounds=rt.max_rounds,
 		),
 		prompt_guidance="从目标倒推关键里程碑、前置条件和当前应做动作。",
-		utility_model_recommended=True,
+		requires_utility_model=True,
 	),
 	SessionMode.RETROSPECTIVE: ModeProfile(
 		mode=SessionMode.RETROSPECTIVE,
 		scheduler_factory=lambda rt: RoundRobinScheduler(),
-		stop_factory=lambda rt: (
-			CausalChainStop(
-				llm_client=rt.utility_model,
-				check_interval=3,
-				max_rounds=rt.max_rounds,
-			)
-			if rt.utility_model
-			else MaxRoundsStop(rt.max_rounds)
+		stop_factory=lambda rt: CausalChainStop(
+			llm_client=rt.utility_model,
+			check_interval=3,
+			max_rounds=rt.max_rounds,
 		),
 		prompt_guidance="从结果回溯原因，逐步形成可验证的因果链。",
-		utility_model_recommended=True,
+		requires_utility_model=True,
 	),
 	SessionMode.REDBLUE: ModeProfile(
 		mode=SessionMode.REDBLUE,
@@ -166,10 +151,8 @@ def build_scheduler_for_mode(mode: SessionMode, runtime: ModeRuntime) -> Any:
 
 def build_stop_condition_for_mode(mode: SessionMode, runtime: ModeRuntime) -> Any:
 	profile = get_mode_profile(mode)
-	if profile.utility_model_recommended and not runtime.utility_model:
-		logger.warning(
-			"[session] Mode %s needs utility_model for semantic stop condition, falling back to MaxRoundsStop", mode
-		)
+	if profile.requires_utility_model and not runtime.utility_model:
+		raise ValueError(f"{mode} mode requires utility_model or an explicit stop_condition")
 	return profile.stop_factory(runtime)
 
 
@@ -182,3 +165,9 @@ def _validate_mode_runtime(profile: ModeProfile, runtime: ModeRuntime) -> None:
 		raise ValueError("supervisor mode requires a supervisor Agent")
 	if len(runtime.agents) < profile.min_agents:
 		raise ValueError(f"{profile.mode} mode requires at least {profile.min_agents} agents")
+
+
+def _supervisor_scheduler(runtime: ModeRuntime) -> SupervisorScheduler:
+	if runtime.supervisor is None:
+		raise ValueError("Supervisor mode requires a supervisor Agent")
+	return SupervisorScheduler(runtime.supervisor, runtime.agents)

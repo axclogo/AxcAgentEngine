@@ -2,13 +2,9 @@
 
 from __future__ import annotations
 
-import logging
 from typing import Any
 
-from axc_agent_engine.core.errors import LLMError
 from axc_agent_engine.core.schema import LLMResponse
-
-logger = logging.getLogger(__name__)
 
 GENERATE_PERSONA_PROMPT = """请根据以下信息生成一个角色设定：
 主题：{topic}
@@ -21,7 +17,7 @@ GENERATE_PERSONA_PROMPT = """请根据以下信息生成一个角色设定：
 行为规则：<发言时应遵循的规则>"""
 
 
-def build_persona_prompt(agent_name: str, persona: dict) -> str:
+def build_persona_prompt(persona: dict) -> str:
 	"""Build the persona instructions for the system prompt.
 	构建角色设定 prompt，追加到 Agent 的 system_prompt"""
 	parts = []
@@ -43,15 +39,10 @@ async def generate_persona(topic: str, role_hint: str, llm_client: Any) -> dict:
 	调 LLM 自动生成角色设定"""
 	prompt = GENERATE_PERSONA_PROMPT.format(topic=topic, role_hint=role_hint)
 	messages = [{"role": "user", "content": prompt}]
-	try:
-		resp = await llm_client.chat(messages)
-		if not isinstance(resp, LLMResponse):
-			raise TypeError(f"LLMProvider.chat 必须返回 LLMResponse，实际得到 {type(resp).__name__}")
-		content = resp.message.content
-		return _parse_persona_response(content)
-	except (LLMError, OSError, RuntimeError, TypeError, ValueError) as e:
-		logger.warning(f"[persona] Persona generation failed: {e}")
-		return {"role": role_hint}
+	resp = await llm_client.chat(messages)
+	if not isinstance(resp, LLMResponse):
+		raise TypeError(f"LLMProvider.chat 必须返回 LLMResponse，实际得到 {type(resp).__name__}")
+	return _parse_persona_response(resp.message.content)
 
 
 def _parse_persona_response(content: str) -> dict:
@@ -67,4 +58,6 @@ def _parse_persona_response(content: str) -> dict:
 			if line.startswith((f"{cn_key}：", f"{cn_key}:")):
 				result[en_key] = line.split("：", 1)[-1].split(":", 1)[-1].strip()
 				break
+	if not result.get("role"):
+		raise ValueError("Generated persona requires a role")
 	return result

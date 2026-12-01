@@ -5,9 +5,11 @@ from __future__ import annotations
 
 import logging
 from collections.abc import AsyncIterator, Callable
+from dataclasses import dataclass
 from typing import Any
 
 from axc_agent_engine.core.run_context import call_context_factory, dict_or_empty, sync_run_id
+from axc_agent_engine.runtime.tasks import managed_stream
 from axc_agent_engine.sidecar.simulation.defaults import (
 	DefaultEnvironment,
 	DefaultEvaluator,
@@ -70,6 +72,15 @@ class SimulationReportBuilder:
 		)
 
 
+@dataclass(frozen=True)
+class SimulationProgress:
+	"""One simulation world and its causal history. 单次仿真世界及因果历史。"""
+
+	state: WorldState
+	scenario: Scenario
+	timeline: list[SimulationStep]
+
+
 class SimulationStepWorker:
 	"""Runs one actor step through observe, act, apply, and evaluate.
 	按 observe、act、apply、evaluate 流程运行一个 actor 步骤。"""
@@ -90,18 +101,17 @@ class SimulationStepWorker:
 		self,
 		actor: str,
 		policy: AgentPolicy,
-		state: WorldState,
-		scenario: Scenario,
-		timeline: list[SimulationStep],
 		run_options: dict[str, Any],
 		metadata: dict[str, Any],
+		*,
+		world: SimulationProgress,
 	) -> SimulationStep:
-		observation = self._observation_builder.build(state, actor, scenario)
-		action = await policy.act(observation, scenario, run_options, metadata)
-		delta = await self._environment.apply(state, action, scenario)
-		scorecard = await self._evaluator.evaluate(state, action, delta, scenario)
+		observation = self._observation_builder.build(world.state, actor, world.scenario)
+		action = await policy.act(observation, world.scenario, run_options, metadata)
+		delta = await self._environment.apply(world.state, action, world.scenario)
+		scorecard = await self._evaluator.evaluate(world.state, action, delta, world.scenario)
 		return SimulationStep(
-			step_id=len(timeline) + 1,
+			step_id=len(world.timeline) + 1,
 			branch_id=self._branch_id,
 			actor=actor,
 			observation=observation,
@@ -109,6 +119,33 @@ class SimulationStepWorker:
 			delta=delta,
 			scorecard=scorecard,
 		)
+
+
+@dataclass(frozen=True)
+class SimulationWorld:
+	"""World transition, observation and evaluation ports. 世界转换、观察与评估端口。"""
+
+	environment: Environment | None = None
+	observation_builder: ObservationBuilder | None = None
+	evaluator: Evaluator | None = None
+
+
+@dataclass(frozen=True)
+class SimulationScheduling:
+	"""Actor selection and termination policy. 行动者选择与终止策略。"""
+
+	stop_condition: StopCondition | None = None
+	actor_selector: ActorSelector | None = None
+
+
+@dataclass(frozen=True)
+class SimulationRunContext:
+	"""Run attribution and per-actor context factories. 运行归属与逐行动者上下文工厂。"""
+
+	run_options: dict | None = None
+	metadata: dict | None = None
+	actor_run_options: ActorContextFactory | None = None
+	actor_metadata: ActorContextFactory | None = None
 
 
 class SimulationRunner:
@@ -125,20 +162,26 @@ class SimulationRunner:
 	def __init__(
 		self,
 		policies: dict[str, AgentPolicy],
-		environment: Environment | None = None,
-		observation_builder: ObservationBuilder | None = None,
-		evaluator: Evaluator | None = None,
-		stop_condition: StopCondition | None = None,
-		actor_selector: ActorSelector | None = None,
+		*,
 		report_generator: SimulationReportGenerator | None = None,
 		branch_id: str = "main",
+		world: SimulationWorld | None = None,
+		scheduling: SimulationScheduling | None = None,
 	) -> None:
+		scheduling = scheduling if scheduling is not None else SimulationScheduling()
+		world = world if world is not None else SimulationWorld()
 		self._policies = policies
-		self._environment = environment or DefaultEnvironment()
-		self._observation_builder = observation_builder or DefaultObservationBuilder()
-		self._evaluator = evaluator or DefaultEvaluator()
-		self._stop_condition = stop_condition or MaxStepsStopCondition()
-		self._actor_selector = actor_selector or RoundRobinActorSelector()
+		self._environment = DefaultEnvironment() if world.environment is None else world.environment
+		self._observation_builder = (
+			DefaultObservationBuilder() if world.observation_builder is None else world.observation_builder
+		)
+		self._evaluator = DefaultEvaluator() if world.evaluator is None else world.evaluator
+		self._stop_condition = (
+			MaxStepsStopCondition() if scheduling.stop_condition is None else scheduling.stop_condition
+		)
+		self._actor_selector = (
+			RoundRobinActorSelector() if scheduling.actor_selector is None else scheduling.actor_selector
+		)
 		self._report_generator = report_generator
 		self._branch_id = branch_id
 		self._report_builder = SimulationReportBuilder()
@@ -153,21 +196,17 @@ class SimulationRunner:
 		self,
 		scenario: Scenario,
 		initial_state: WorldState | None = None,
-		run_options: dict | None = None,
-		metadata: dict | None = None,
-		actor_run_options: ActorContextFactory | None = None,
-		actor_metadata: ActorContextFactory | None = None,
+		*,
+		context: SimulationRunContext | None = None,
 	) -> SimulationReport:
 		"""Run the scenario until the stop condition triggers and return its report.
 		运行场景直到停止条件触发，并返回报告。"""
+		context = context if context is not None else SimulationRunContext()
 		report: SimulationReport | None = None
 		async for event in self.stream(
-			scenario,
+			scenario=scenario,
 			initial_state=initial_state,
-			run_options=run_options,
-			metadata=metadata,
-			actor_run_options=actor_run_options,
-			actor_metadata=actor_metadata,
+			context=context,
 		):
 			if event.report is not None:
 				report = event.report
@@ -182,91 +221,100 @@ class SimulationRunner:
 		self,
 		scenario: Scenario,
 		initial_state: WorldState | None = None,
-		run_options: dict | None = None,
-		metadata: dict | None = None,
-		actor_run_options: ActorContextFactory | None = None,
-		actor_metadata: ActorContextFactory | None = None,
+		*,
+		context: SimulationRunContext | None = None,
 	) -> AsyncIterator[SimulationEvent]:
-		"""Run the scenario and emit structured execution events.
-		运行场景并发出结构化执行事件。"""
-		state = initial_state.clone() if initial_state else scenario.initial_state.clone()
-		base_run_options = dict_or_empty(run_options, "run_options")
-		base_metadata = dict_or_empty(metadata, "metadata")
-		timeline: list[SimulationStep] = []
+		"""Select actors and stop only at an observed boundary. 选择行动者并仅在观测边界终止。"""
+		context = context if context is not None else SimulationRunContext()
+		world = SimulationProgress(
+			initial_state.clone() if initial_state else scenario.initial_state.clone(), scenario, []
+		)
+		actor_context = ActorRunContext(
+			dict_or_empty(context.run_options, "run_options"),
+			dict_or_empty(context.metadata, "metadata"),
+			context.actor_run_options,
+			context.actor_metadata,
+		)
 		yield SimulationEvent.start(scenario)
-		actors = [agent.name for agent in scenario.agents]
+		actors = [agent.name for agent in scenario.agents] or list(self._policies)
+		self._validate_actors(actors)
 		if not actors:
-			actors = list(self._policies.keys())
-		if not actors:
-			report = self._build_report(scenario, state, timeline, "No actors configured")
-			report = await self._finalize_report(report)
-			yield SimulationEvent.done(report)
+			yield await self._done(world, "No actors configured")
 			return
 		while True:
-			stop, reason = self._stop_condition.should_stop(state, timeline, scenario)
+			stop, reason = self._stop_condition.should_stop(world.state, world.timeline, scenario)
 			if stop:
-				report = self._build_report(scenario, state, timeline, reason)
-				report = await self._finalize_report(report)
-				yield SimulationEvent.done(report)
+				yield await self._done(world, reason)
 				return
-			selected_actors = self._actor_selector.select(state, timeline, scenario, actors)
-			if not selected_actors:
-				report = self._build_report(scenario, state, timeline, "No actors selected")
-				report = await self._finalize_report(report)
-				yield SimulationEvent.done(report)
+			selected = self._actor_selector.select(world.state, world.timeline, scenario, actors)
+			self._validate_actors(selected)
+			if not selected:
+				yield await self._done(world, "No actors selected")
 				return
 			yield SimulationEvent(
-				type=SimulationEventType.ACTOR_SELECTED,
-				content=", ".join(selected_actors),
-				metadata={"actors": selected_actors},
+				type=SimulationEventType.ACTOR_SELECTED, content=", ".join(selected), metadata={"actors": selected}
 			)
-			for actor in selected_actors:
-				policy = self._policies.get(actor)
-				if policy is None:
-					continue
-				request_options, request_metadata = _actor_request_context(
-					actor,
-					len(timeline),
-					scenario,
-					base_run_options,
-					base_metadata,
-					actor_run_options,
-					actor_metadata,
-				)
-				try:
-					yield SimulationEvent(
-						type=SimulationEventType.STEP_STARTED,
-						content=actor,
-						metadata={"actor": actor, "next_step_id": len(timeline) + 1},
-					)
-					step = await self._step_worker.run(
-						actor, policy, state, scenario, timeline, request_options, request_metadata
-					)
-				except Exception as exc:
-					logging.getLogger(__name__).exception("Agent execution failed")
-					message = f"Simulation step failed for actor '{actor}': {exc}"
-					report = self._build_report(scenario, state, timeline, message, error=str(exc))
-					report = await self._finalize_report(report)
-					yield SimulationEvent.error(message, {"actor": actor, "error_type": type(exc).__name__})
-					yield SimulationEvent.done(report)
-					return
-				timeline.append(step)
-				record = getattr(self._actor_selector, "record", None)
-				if callable(record):
-					record(step)
-				state.apply_delta(step.delta)
-				yield SimulationEvent(
-					type=SimulationEventType.STEP_COMPLETED,
-					content=step.action.intent,
-					step=step,
-					metadata={"actor": actor, "world_step": state.step},
-				)
-				stop, reason = self._stop_condition.should_stop(state, timeline, scenario)
-				if stop:
-					report = self._build_report(scenario, state, timeline, reason)
-					report = await self._finalize_report(report)
-					yield SimulationEvent.done(report)
-					return
+			async with managed_stream(self._run_actors(selected, world, actor_context)) as events:
+				async for event in events:
+					yield event
+					if event.report is not None:
+						return
+
+	def _validate_actors(self, actors: list[str]) -> None:
+		missing = [actor for actor in actors if self._policies.get(actor) is None]
+		if missing:
+			raise ValueError(f"Missing simulation policies: {missing}")
+
+	async def _run_actors(
+		self, actors: list[str], world: SimulationProgress, context: ActorRunContext
+	) -> AsyncIterator[SimulationEvent]:
+		for actor in actors:
+			policy = self._policies[actor]
+			async with managed_stream(self._actor_step(actor, policy, world, context)) as events:
+				async for event in events:
+					yield event
+					if event.report is not None:
+						return
+			stop, reason = self._stop_condition.should_stop(world.state, world.timeline, world.scenario)
+			if stop:
+				yield await self._done(world, reason)
+				return
+
+	async def _actor_step(
+		self, actor: str, policy: AgentPolicy, world: SimulationProgress, context: ActorRunContext
+	) -> AsyncIterator[SimulationEvent]:
+		options, metadata = _actor_request_context(actor, len(world.timeline), world.scenario, context=context)
+		try:
+			yield SimulationEvent(
+				type=SimulationEventType.STEP_STARTED,
+				content=actor,
+				metadata={"actor": actor, "next_step_id": len(world.timeline) + 1},
+			)
+			step = await self._step_worker.run(actor, policy, options, metadata, world=world)
+		except (OSError, RuntimeError, ValueError, TypeError) as exc:
+			logging.getLogger(__name__).exception("Agent execution failed")
+			message = f"Simulation step failed for actor '{actor}': {exc}"
+			report = await self._finalize_report(
+				self._build_report(world.scenario, world.state, world.timeline, message, error=str(exc))
+			)
+			yield SimulationEvent.error(message, {"actor": actor, "error_type": type(exc).__name__})
+			yield SimulationEvent.done(report)
+			return
+		world.timeline.append(step)
+		record = getattr(self._actor_selector, "record", None)
+		if callable(record):
+			record(step)
+		world.state.apply_delta(step.delta)
+		yield SimulationEvent(
+			type=SimulationEventType.STEP_COMPLETED,
+			content=step.action.intent,
+			step=step,
+			metadata={"actor": actor, "world_step": world.state.step},
+		)
+
+	async def _done(self, world: SimulationProgress, reason: str) -> SimulationEvent:
+		report = self._build_report(world.scenario, world.state, world.timeline, reason)
+		return SimulationEvent.done(await self._finalize_report(report))
 
 	def _build_report(
 		self,
@@ -285,23 +333,30 @@ class SimulationRunner:
 		return apply_generated_report(report, generated)
 
 
+@dataclass(frozen=True)
+class ActorRunContext:
+	"""Normalized options and actor-specific factories. 规范化选项与行动者工厂。"""
+
+	base_run_options: dict
+	base_metadata: dict
+	actor_run_options: ActorContextFactory | None
+	actor_metadata: ActorContextFactory | None
+
+
 def _actor_request_context(
-	actor: str,
-	index: int,
-	scenario: Scenario,
-	base_run_options: dict,
-	base_metadata: dict,
-	actor_run_options: ActorContextFactory | None,
-	actor_metadata: ActorContextFactory | None,
+	actor: str, index: int, scenario: Scenario, *, context: ActorRunContext
 ) -> tuple[dict[str, Any], dict[str, Any]]:
-	options = {**base_run_options, **call_context_factory(actor_run_options, "actor_run_options", actor, index)}
+	options = {
+		**context.base_run_options,
+		**call_context_factory(context.actor_run_options, "actor_run_options", actor, index),
+	}
 	metadata = {
-		**base_metadata,
+		**context.base_metadata,
 		"sidecar": "simulation",
 		"simulation_scenario_id": scenario.id,
 		"simulation_actor": actor,
 		"simulation_step_index": index,
-		**call_context_factory(actor_metadata, "actor_metadata", actor, index),
+		**call_context_factory(context.actor_metadata, "actor_metadata", actor, index),
 	}
 	sync_run_id(options, metadata)
 	return options, metadata

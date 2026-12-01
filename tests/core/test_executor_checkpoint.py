@@ -7,18 +7,21 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from axc_agent_engine.agent import AgentDefinition, AgentResources
 from axc_agent_engine.core.context import ExecutionConfig, ExecutionContext, ExecutionServices
 from axc_agent_engine.core.events import Event, EventType
 from axc_agent_engine.core.executor import Executor
 from axc_agent_engine.core.llm_caller import LLMCaller
 from axc_agent_engine.core.plugin_manager import PluginManager
 from axc_agent_engine.core.schema import LLMMessage, LLMResponse, LLMUsage, ToolDefinition
+from axc_agent_engine.llm.models import AgentModels
 from axc_agent_engine.plugins import PluginContext
 from axc_agent_engine.plugins.builtin.tracing.plugin import TracingPlugin
 from axc_agent_engine.runtime.checkpoint import Checkpoint, CheckpointStatus, InMemoryCheckpointStore
 from axc_agent_engine.tools.registry import ToolRegistry
 from axc_agent_engine.tools.tool_output import ToolOutput
 from axc_agent_engine.workflow.state import resume_snapshot_from_checkpoint
+from tests.host import fixture_strategy, host_agent, host_executor
 
 
 def _provider(responses: list[dict]):
@@ -82,7 +85,7 @@ async def test_executor_writes_start_round_and_done_checkpoints():
 		services=ExecutionServices(checkpoint_store=store),
 	)
 	ctx.state.metadata["run_id"] = "run-simple"
-	executor = Executor(caller, ToolRegistry(), pm, ctx)
+	executor = host_executor(caller, ToolRegistry(), pm, ctx)
 
 	events = await _collect(executor)
 
@@ -108,7 +111,7 @@ async def test_executor_raises_when_checkpoint_store_save_fails():
 		services=ExecutionServices(checkpoint_store=store),
 	)
 	ctx.state.metadata["run_id"] = "run-broken"
-	executor = Executor(caller, ToolRegistry(), pm, ctx)
+	executor = host_executor(caller, ToolRegistry(), pm, ctx)
 
 	with pytest.raises(RuntimeError, match="checkpoint write failed"):
 		await _collect(executor)
@@ -133,6 +136,7 @@ async def test_executor_writes_round_completed_checkpoint_after_tool_call():
 			name="echo",
 			execute=echo,
 			parameters={"type": "object", "properties": {"msg": {"type": "string"}}, "required": ["msg"]},
+			display_name="测试工具",
 		)
 	)
 	ctx = ExecutionContext(
@@ -140,7 +144,7 @@ async def test_executor_writes_round_completed_checkpoint_after_tool_call():
 		services=ExecutionServices(checkpoint_store=store),
 	)
 	ctx.state.metadata["run_id"] = "run-tool"
-	executor = Executor(caller, registry, pm, ctx)
+	executor = host_executor(caller, registry, pm, ctx)
 
 	events = await _collect(executor)
 
@@ -163,7 +167,7 @@ async def test_executor_writes_failed_checkpoint_on_error_event():
 		services=ExecutionServices(checkpoint_store=store),
 	)
 	ctx.state.metadata["run_id"] = "run-error"
-	executor = Executor(caller, ToolRegistry(), pm, ctx)
+	executor = host_executor(caller, ToolRegistry(), pm, ctx)
 
 	events = await _collect(executor)
 
@@ -182,7 +186,7 @@ async def test_error_event_marks_trace_root_failed():
 	caller = LLMCaller(_provider([{"content": ""}]), None, pm)
 	ctx = ExecutionContext(config=ExecutionConfig(stream=False, max_rounds=0))
 	ctx.state.metadata["run_id"] = "run-error"
-	executor = Executor(caller, ToolRegistry(), pm, ctx)
+	executor = host_executor(caller, ToolRegistry(), pm, ctx)
 
 	events = await _collect(executor)
 
@@ -196,11 +200,13 @@ def test_executor_restores_checkpoint_state():
 	pm = PluginManager([])
 	caller = LLMCaller(_provider([{"content": "unused"}]), None, pm)
 	ctx = ExecutionContext(config=ExecutionConfig(stream=False))
-	executor = Executor(caller, ToolRegistry(), pm, ctx)
+	executor = host_executor(caller, ToolRegistry(), pm, ctx)
 	checkpoint = Checkpoint(
 		run_id="resume-run",
 		sequence=2,
 		state={
+			"strategy": "por",
+			"state_version": 1,
 			"cursor": {"current_round": 2},
 			"messages": [{"role": "system", "content": "s"}, {"role": "user", "content": "u"}],
 			"usage": {"input_tokens": 11, "output_tokens": 7},
@@ -226,7 +232,7 @@ async def test_executor_continues_from_restored_checkpoint_without_reinitializin
 		config=ExecutionConfig(stream=False, max_rounds=5),
 		services=ExecutionServices(checkpoint_store=store),
 	)
-	executor = Executor(caller, ToolRegistry(), pm, ctx)
+	executor = host_executor(caller, ToolRegistry(), pm, ctx)
 	messages = [
 		{"role": "system", "content": "system"},
 		{"role": "user", "content": "original"},
@@ -236,6 +242,8 @@ async def test_executor_continues_from_restored_checkpoint_without_reinitializin
 		run_id="resume-run-stream",
 		sequence=3,
 		state={
+			"strategy": "por",
+			"state_version": 1,
 			"cursor": {"current_round": 2},
 			"messages": messages,
 			"usage": {"input_tokens": 11, "output_tokens": 7},
@@ -263,7 +271,7 @@ def _executor_for_branch_tests(routing_mode: str = "auto", system_prompt: str = 
 	pm = PluginManager([])
 	caller = LLMCaller(_provider([{"content": "react"}]), None, pm)
 	ctx = ExecutionContext(config=ExecutionConfig(stream=False, max_rounds=5, system_prompt=system_prompt))
-	return Executor(caller, ToolRegistry(), pm, ctx, routing_mode=routing_mode), ctx
+	return host_executor(caller, ToolRegistry(), pm, ctx, strategy=fixture_strategy(routing_mode)), ctx
 
 
 async def test_executor_restores_por_checkpoint_and_runs_resume_branch(monkeypatch):
@@ -276,7 +284,7 @@ async def test_executor_restores_por_checkpoint_and_runs_resume_branch(monkeypat
 			yield Event.done("resumed por")
 
 	monkeypatch.setattr(executor._loop, "_new_por_runner", lambda: Runner())
-	executor.load_resume_snapshot("por-run", {"strategy": "por", "strategy_state": {"step": 2}})
+	executor.load_resume_snapshot("por-run", {"state_version": 1, "strategy": "por", "strategy_state": {"step": 2}})
 
 	events = [event async for event in executor.run_stream("continue")]
 
@@ -326,8 +334,12 @@ async def test_executor_por_first_plan_error(monkeypatch):
 
 async def test_por_handoff_only_accepts_a_valid_plan():
 	executor, _ctx = _executor_for_branch_tests()
-	for content in ("plain text", '{"goal":"g","steps":[]}', '{"goal":"g","steps":[{"step_id":1,"depends_on":[2]}]}'):
+	for content in ("plain text", '{"goal":"g","steps":[]}'):
 		assert executor._loop._handoff({"content": content}, "goal") is None
+	from axc_agent_engine.core.errors import SchemaError
+
+	with pytest.raises(SchemaError):
+		executor._loop._handoff({"content": '{"goal":"g","steps":[{"step_id":1,"depends_on":[2]}]}'}, "goal")
 
 
 async def test_executor_exception_path_writes_failed_checkpoint_and_lifecycle_error(monkeypatch):
@@ -360,7 +372,6 @@ def test_executor_init_messages_can_skip_user_message():
 
 
 async def test_agent_resume_stream_restores_latest_execution_checkpoint():
-	from axc_agent_engine.agent import Agent
 	from axc_agent_engine.core.schema import RuntimeConfig
 	from axc_agent_engine.core.session_manager import SessionManager
 	from axc_agent_engine.storage.in_memory import InMemoryMessagePersistence
@@ -379,6 +390,8 @@ async def test_agent_resume_stream_restores_latest_execution_checkpoint():
 			kind="round",
 			status=CheckpointStatus.INTERRUPTED,
 			state={
+				"strategy": "por",
+				"state_version": 1,
 				"cursor": {"current_round": 2},
 				"messages": messages,
 				"usage": {"input_tokens": 0, "output_tokens": 0},
@@ -388,16 +401,13 @@ async def test_agent_resume_stream_restores_latest_execution_checkpoint():
 	)
 	persistence = InMemoryMessagePersistence()
 	session_manager = SessionManager("agent", persistence=persistence)
-	agent = Agent(
-		name="agent",
-		description="",
-		system_prompt="system",
-		runtime=RuntimeConfig(max_rounds=5),
+	agent = host_agent(
 		plugins=[],
-		default_model=_recording_provider([{"content": "resumed"}], captured_messages),
-		fallback_model=None,
-		session_manager=session_manager,
-		services=ExecutionServices(checkpoint_store=store),
+		definition=AgentDefinition(
+			name="agent", description="", system_prompt="system", runtime=RuntimeConfig(max_rounds=5)
+		),
+		models=AgentModels(default=_recording_provider([{"content": "resumed"}], captured_messages), fallback=None),
+		resources=AgentResources(session_manager=session_manager, services=ExecutionServices(checkpoint_store=store)),
 	)
 
 	events = []

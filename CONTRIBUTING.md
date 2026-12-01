@@ -3,8 +3,8 @@
 ## Development Setup
 
 ```bash
-git clone https://github.com/axcteam/axc-agent-engine.git
-cd axc-agent-engine
+git clone https://github.com/axclogo/AxcAgentEngine.git
+cd AxcAgentEngine
 pip install -e ".[dev]"
 pre-commit install
 python -m pytest
@@ -12,7 +12,7 @@ python -m pytest
 
 ## Code Style
 
-- Python 3.11+, full type hints
+- Follow [ENGINE_DEVELOPMENT_RULES.md](ENGINE_DEVELOPMENT_RULES.md): Python 3.11+, full type hints, tabs, 120-column lines, small functions and explicit parameters.
 - Prefer small functions and explicit module boundaries.
 - All network, storage, and model IO should be async.
 - Keep public API changes narrow and documented.
@@ -22,7 +22,8 @@ python -m pytest
 Recommended local validation:
 
 ```bash
-python -m pytest
+python -m pytest --cov=axc_agent_engine --cov-fail-under=95
+make test-core-cov
 python -m compileall -q axc_agent_engine
 ruff check axc_agent_engine tests examples
 ruff format --check axc_agent_engine tests examples
@@ -51,7 +52,7 @@ Plugins inherit `BasePlugin`. Execution drivers subclass `ExecutionStrategyPlugi
 
 The OpenAI-compatible HTTP API is a documented subset. Any change to request
 parameters, stream chunks, error shape, or `/v1/capabilities` must update
-`docs/API.md` and `tests/test_api_chat.py`.
+`docs/API.md` and `tests/api/test_api_chat.py`.
 
 ## Security-Sensitive Changes
 

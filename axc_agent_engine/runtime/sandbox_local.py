@@ -10,7 +10,7 @@ import tempfile
 import time
 from contextlib import ExitStack, suppress
 from pathlib import Path
-from typing import BinaryIO
+from typing import Any, BinaryIO
 
 from axc_agent_engine.runtime.sandbox_models import CommandResult, CommandSpec
 from axc_agent_engine.runtime.sandbox_utils import build_env, decode_output, subprocess_preexec_fn
@@ -67,19 +67,21 @@ class LocalSubprocessExecutor:
 		if not args or not args[0]:
 			raise ValueError("command is required" if spec.use_shell else "argv is required")
 		start = time.monotonic()
-		spawn = asyncio.create_subprocess_shell if spec.use_shell else asyncio.create_subprocess_exec
 		with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
-			launch = asyncio.create_task(
-				spawn(
-					*args,
-					stdout=out,
-					stderr=err,
-					cwd=spec.cwd or None,
-					env=build_env(spec.env),
-					preexec_fn=subprocess_preexec_fn(),
-					start_new_session=os.name == "posix",
-				)
+			options: dict[str, Any] = {
+				"stdout": out,
+				"stderr": err,
+				"cwd": spec.cwd or None,
+				"env": build_env(spec.env),
+				"preexec_fn": subprocess_preexec_fn(),
+				"start_new_session": os.name == "posix",
+			}
+			request = (
+				asyncio.create_subprocess_shell(args[0], **options)
+				if spec.use_shell
+				else asyncio.create_subprocess_exec(*args, **options)
 			)
+			launch = asyncio.create_task(request)
 			try:
 				proc = await asyncio.shield(launch)
 				code = await asyncio.wait_for(proc.wait(), spec.timeout)

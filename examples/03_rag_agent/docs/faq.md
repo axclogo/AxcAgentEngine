@@ -6,12 +6,12 @@ AxcAgentEngine 是一个纯 Agent 执行引擎框架，随包提供 ReAct 和 PO
 
 ## 支持哪些 LLM？
 
-支持任何 OpenAI Chat Completions 兼容的 API，包括 OpenAI、Anthropic、DeepSeek、Ollama 等。
+内置客户端面向 OpenAI Chat Completions 兼容接口。其他原生协议需要宿主提供 provider 适配器，或使用明确支持该兼容接口的网关；不把厂商名称等同于协议兼容。
 
 ## 如何安装？
 
 ```bash
-pip install axc-agent-engine
+pip install -e .  # 在仓库根目录安装当前未发布源码
 ```
 
 ## 插件系统怎么用？

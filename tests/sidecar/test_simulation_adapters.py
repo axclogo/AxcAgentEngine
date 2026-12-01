@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from axc_agent_engine.sidecar.multi_agent.simulation_session import SimulationSession
+from axc_agent_engine.sidecar.multi_agent.simulation_session import SimulationAgents, SimulationSession
 from axc_agent_engine.sidecar.simulation import (
 	ActionParseError,
 	ActionParser,
@@ -135,7 +135,9 @@ async def test_simulation_session_accepts_custom_policies():
 		async def act(self, observation, scenario, run_options, metadata):
 			return AgentAction(actor="red", type=ActionType.WAIT, intent="hold")
 
-	session = SimulationSession([agent], scenario, policies={"red": StaticPolicy()})
+	session = SimulationSession(
+		agents=[agent], scenario=scenario, agents_config=SimulationAgents(policies={"red": StaticPolicy()})
+	)
 
 	report = await session.run()
 

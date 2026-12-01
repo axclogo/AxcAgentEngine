@@ -4,7 +4,7 @@ from typing import ClassVar
 
 import pytest
 
-from axc_agent_engine import AgentModels, Engine, PluginRegistry
+from axc_agent_engine import AgentModels, PluginRegistry
 from axc_agent_engine.core.context import ExecutionContext
 from axc_agent_engine.llm.provider import LLMProvider
 from axc_agent_engine.plugins.builtin import AVAILABLE_BUILTIN_PLUGINS
@@ -12,10 +12,10 @@ from axc_agent_engine.plugins.builtin.builtin_tools.command_tools import (
 	BuiltinCommandTools,
 	ensure_venv,
 	get_command_executor,
-	store_command_artifacts,
 )
 from axc_agent_engine.plugins.builtin.builtin_tools.file_tools import (
 	BuiltinFileTools,
+	TreeOptions,
 	_build_tree,
 	_entry_line,
 	_file_glob_llm_view,
@@ -25,6 +25,7 @@ from axc_agent_engine.plugins.builtin.builtin_tools.file_tools import (
 from axc_agent_engine.plugins.builtin.builtin_tools.http_tools import BuiltinHttpPolicy, is_blocked_ip
 from axc_agent_engine.plugins.builtin.builtin_tools.path_policy import BuiltinPathPolicy, PathValidationError
 from axc_agent_engine.plugins.builtin.builtin_tools.plugin import BuiltinToolsPlugin
+from axc_agent_engine.plugins.builtin.builtin_tools.presenter import BuiltinCommandPresenter
 from axc_agent_engine.plugins.builtin.builtin_tools.tool_definitions import (
 	_artifact_page,
 	_artifact_read,
@@ -46,6 +47,7 @@ from axc_agent_engine.plugins.builtin.builtin_tools.tool_definitions import (
 from axc_agent_engine.runtime.sandbox_models import CommandResult
 from axc_agent_engine.storage.artifact_store import InMemoryArtifactStore
 from axc_agent_engine.tools.tool_output import ToolOutput
+from tests.host import host_engine
 
 
 class TestGetTime:
@@ -907,7 +909,7 @@ class TestBuiltinToolsPluginDefaults:
 		registry = PluginRegistry()
 		for cls in AVAILABLE_BUILTIN_PLUGINS.values():
 			registry.register(cls)
-		engine = Engine(plugin_registry=registry)
+		engine = host_engine(plugin_registry=registry)
 		path = tmp_path / "agent.yaml"
 		path.write_text(
 			"""
@@ -1043,7 +1045,7 @@ class TestBuiltinCommandHelpers:
 		with pytest.raises(RuntimeError, match="venv failed"):
 			await ensure_venv(str(tmp_path / "badvenv"), {"command_executor": FailingExecutor()})
 		assert get_command_executor({"command_executor": "x"}) == "x"
-		content, artifacts = await store_command_artifacts(
+		content, artifacts = await BuiltinCommandPresenter().store_artifacts(
 			CommandResult(exit_code=0, stdout="abcdef", stderr="ghijkl"),
 			{"artifact_store": InMemoryArtifactStore()},
 		)
@@ -1094,7 +1096,11 @@ class TestBuiltinFileToolExceptionBranches:
 
 		(tmp_path / "ignored").mkdir()
 		lines, entries = _build_tree(
-			str(tmp_path), ".", 0, {"ignored"}, BuiltinPathPolicy(), {"workspace": str(tmp_path)}
+			root=str(tmp_path),
+			path=".",
+			path_policy=BuiltinPathPolicy(),
+			context={"workspace": str(tmp_path)},
+			options=TreeOptions(max_depth=0, ignore={"ignored"}),
 		)
 		assert lines == ["."]
 		assert entries == []

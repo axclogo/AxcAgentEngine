@@ -14,18 +14,20 @@ import yaml
 from axc_agent_engine import (
 	AgentModels,
 	Checkpoint,
-	Engine,
 	InMemoryCheckpointStore,
 	PluginRegistry,
 	fork_failure_of,
 )
+from axc_agent_engine.core.context import ExecutionServices
 from axc_agent_engine.core.schema import LLMMessage, LLMResponse, LLMStreamChunk, LLMUsage, ToolDefinition
+from axc_agent_engine.engine import EngineServices, EngineStorage
 from axc_agent_engine.plugins.base import BasePlugin
 from axc_agent_engine.plugins.config_schema import config_schema
 from axc_agent_engine.plugins.strategies.react import ReActPlugin
 from axc_agent_engine.storage.in_memory import InMemoryMessagePersistence
 from axc_agent_engine.tools.name_mapping import ToolNameMappingConfig
 from axc_agent_engine.tools.tool_output import ToolOutput
+from tests.host import host_engine
 
 
 class ScriptedProvider:
@@ -81,7 +83,9 @@ class EchoPlugin(BasePlugin):
 		async def echo(args, context):
 			return ToolOutput.text("tool-result")
 
-		return [ToolDefinition(name="echo", description="echo", execute=echo, is_read_only=True)]
+		return [
+			ToolDefinition(name="echo", description="echo", execute=echo, is_read_only=True, display_name="测试工具")
+		]
 
 
 class RewindProbe(BasePlugin):
@@ -172,10 +176,12 @@ async def host(
 		config[extra.name] = {"enabled": True}
 	path = tmp_path / f"{name}.yaml"
 	path.write_text(yaml.safe_dump({"name": name, "plugins": config}), encoding="utf-8")
-	engine = Engine(
+	engine = host_engine(
 		plugin_registry=registry,
-		message_persistence=persistence,
-		checkpoint_store=store or InMemoryCheckpointStore(),
+		services=EngineServices(
+			storage=EngineStorage(message_persistence=persistence),
+			execution=ExecutionServices(checkpoint_store=store or InMemoryCheckpointStore()),
+		),
 	)
 	try:
 		yield engine, engine.load_agent_template(str(path)).instantiate(models=AgentModels(default=provider))

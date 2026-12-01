@@ -30,7 +30,7 @@ class RateLimitedProvider:
 
 	@property
 	def tool_name_mapping(self) -> ToolNameMappingConfig | None:
-		return getattr(self._inner, "tool_name_mapping", None)
+		return self._inner.tool_name_mapping
 
 	async def chat(self, messages: list[dict], tools: list[dict] | None = None, **kwargs: Any) -> LLMResponse:
 		async with self._limiter.slot():

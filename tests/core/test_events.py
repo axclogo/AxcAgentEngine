@@ -1,7 +1,7 @@
 """Tests for events module — Event, EventType, factory methods."""
 
 from axc_agent_engine.core.errors import ErrorCategory, ErrorEnvelope
-from axc_agent_engine.core.events import Event, EventType
+from axc_agent_engine.core.events import Event, EventType, SubAgentOutcome
 
 
 class TestEventType:
@@ -128,7 +128,11 @@ class TestEvent:
 			Event.error(envelope, metadata),
 			Event.sub_agent_start("worker", "start", metadata),
 			Event.sub_agent_step("worker", {"type": "message"}, metadata),
-			Event.sub_agent_complete("worker", True, 1, "", "done", metadata),
+			Event.sub_agent_complete(
+				agent_name="worker",
+				metadata=metadata,
+				outcome=SubAgentOutcome(success=True, duration_ms=1, error="", result="done"),
+			),
 		]
 
 		metadata["trace"]["id"] = "mutated"

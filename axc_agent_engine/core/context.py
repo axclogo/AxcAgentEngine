@@ -16,11 +16,14 @@ from typing import TYPE_CHECKING, Any
 from axc_agent_engine.core.constants import DEFAULT_MAX_PARALLEL_TOOL_CALLS
 
 if TYPE_CHECKING:
+	from axc_agent_engine.interaction import InteractionChannel
 	from axc_agent_engine.plugins.context import AgentInfo, ModelInfo
 	from axc_agent_engine.runtime.policy import PolicyEvaluator
+	from axc_agent_engine.runtime.run_control import RunControlRegistry
 	from axc_agent_engine.runtime.sandbox_models import CommandExecutor
 	from axc_agent_engine.storage.artifact_store import ArtifactStore
 	from axc_agent_engine.storage.protocols import AuditSink, CheckpointStore, MessageBus
+	from axc_agent_engine.tasks.runtime import TaskRuntime
 
 
 @dataclass(frozen=True)
@@ -49,17 +52,24 @@ class ExecutionConfig:
 
 
 @dataclass
-class ExecutionServices:
-	"""Infrastructure dependencies for one execution. 执行所需的类型化基础设施依赖。"""
+class ExecutionPorts:
+	"""Host-owned execution infrastructure. 宿主持有的执行基础设施。"""
 
 	artifact_store: ArtifactStore | None = None
 	message_bus: MessageBus | None = None
-	dispatcher: object | None = None
 	audit_sink: AuditSink | None = None
 	checkpoint_store: CheckpointStore | None = None
 	command_executor: CommandExecutor | None = None
 	policy_evaluator: PolicyEvaluator | None = None
-	run_control: object | None = None
+
+
+@dataclass
+class ExecutionServices(ExecutionPorts):
+	"""Host ports and engine-owned run services. 宿主端口与引擎持有的运行服务。"""
+
+	run_control: RunControlRegistry | None = None
+	task_runtime: TaskRuntime | None = None
+	event_queue: asyncio.Queue | None = None
 
 
 @dataclass
@@ -87,15 +97,18 @@ class ExecutionRuntimeState:
 
 	plugin_states: dict[str, Any] = field(default_factory=dict)
 	stream_delta_emitted: bool = False
-	approval_queue: Any = None
-	response_queue: Any = None
-	agent_call_depth: int = 0
+	interaction_channel: InteractionChannel | None = None
+	required_task_context: str = ""
+	required_tool_context: dict[str, str] = field(default_factory=dict)
+	context_token_budget: int | None = None
+	tool_schema_tokens: int = 0
 	risk_level: str = ""
 	llm_options: dict[str, Any] = field(default_factory=dict)
 	model_info: ModelInfo | None = None
 	agent_info: AgentInfo | None = None
 	cancel_source: ExecutionState | None = None
 	event_sink: Any = None
+	pending_events: list[Any] = field(default_factory=list)
 	agent_owner: Any = None
 	plugin_scopes: dict[str, str] = field(default_factory=dict)
 	inbox: Any = None
@@ -190,6 +203,8 @@ class ExecutionContext:
 		if metadata:
 			child_metadata.update(deepcopy(metadata))
 		child_runtime = ExecutionRuntimeState(
+			interaction_channel=self.runtime.interaction_channel,
+			required_task_context=self.runtime.required_task_context,
 			llm_options=deepcopy(self.runtime.llm_options),
 			model_info=self.runtime.model_info,
 			agent_info=self.runtime.agent_info,

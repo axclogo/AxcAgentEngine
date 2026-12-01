@@ -1,10 +1,12 @@
 """BuiltinTools plugin shell. 内置工具插件入口。"""
 
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from axc_agent_engine.core.schema import ToolDefinition
 from axc_agent_engine.plugins.base import BasePlugin
 from axc_agent_engine.plugins.builtin.config_schemas import BUILTIN_TOOLS_CONFIG_SCHEMA
+from axc_agent_engine.plugins.builtin.declarations import CAPABILITY_DECLARATIONS, TOOL_DECLARATIONS, TOOL_DESCRIPTIONS
 from axc_agent_engine.tools.tool_output import ToolOutput
 
 from .registry import DEFAULT_TOOL_NAMES
@@ -20,12 +22,21 @@ class BuiltinToolsPlugin(BasePlugin):
 	priority = 30
 	version = "3.0.0"
 	config_schema = BUILTIN_TOOLS_CONFIG_SCHEMA
+	tool_declarations = TOOL_DECLARATIONS["builtin_tools"]
+	capability_declarations = CAPABILITY_DECLARATIONS["builtin_tools"]
 
 	def initialize(self, config: dict, plugin_ctx: Any = None) -> None:  # type: ignore[override]
 		self._load: list[str] = config.get("load", [])
 		self._defer: list[str] = config.get("defer", [])
 		self._plugin_ctx: Any = plugin_ctx
 		self._tools = builtin_tool_definitions()
+		limit = config.get("diff_max_bytes", 200 * 1024)
+		if type(limit) is not int or limit < 1:
+			raise ValueError("diff_max_bytes must be a positive integer")
+		for tool in self._tools.values():
+			if tool.preview is not None:
+				tool.execute = partial(_file_call, tool.execute, limit)
+				tool.preview = partial(_file_call, tool.preview, limit)
 		_validate_tool_names(self._load, self._tools, "builtin_tools.load")
 		_validate_tool_names(self._defer, self._tools, "builtin_tools.defer")
 
@@ -51,9 +62,15 @@ class BuiltinToolsPlugin(BasePlugin):
 				tools.append(
 					ToolDefinition(
 						name=tool.name,
+						display_name=tool.display_name,
 						description=tool.description,
 						parameters=tool.parameters,
 						execute=tool.execute,
+						preview=tool.preview,
+						validate_arguments=tool.validate_arguments,
+						on_call=tool.on_call,
+						ends_run=tool.ends_run,
+						tracks_effects=tool.tracks_effects,
 						is_read_only=tool.is_read_only,
 						timeout=tool.timeout,
 						deferred=True,
@@ -67,7 +84,8 @@ class BuiltinToolsPlugin(BasePlugin):
 			tools.append(
 				ToolDefinition(
 					name="tool_search",
-					description="搜索可用的 deferred 工具，返回工具名称和描述。",
+					display_name="搜索延迟工具",
+					description=TOOL_DESCRIPTIONS["tool_search"],
 					parameters={
 						"type": "object",
 						"properties": {"query": {"type": "string", "description": "搜索关键词"}},
@@ -130,3 +148,7 @@ def _validate_tool_names(names: list[str], tools: dict[str, ToolDefinition], fie
 	unknown = [name for name in names if name not in tools]
 	if unknown:
 		raise ValueError(f"{field} contains unknown builtin tools: {', '.join(unknown)}")
+
+
+async def _file_call(execute: Any, limit: int, args: dict, context: dict) -> ToolOutput:
+	return await execute(args, {**context, "diff_max_bytes": limit})

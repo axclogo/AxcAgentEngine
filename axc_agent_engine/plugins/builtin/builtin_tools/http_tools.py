@@ -7,9 +7,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 from axc_agent_engine.plugins.builtin.common import bounded_int
-from axc_agent_engine.tools.tool_output import ArtifactRef, ToolOutput
-
-from .artifact_store import ArtifactStoreReader
+from axc_agent_engine.tools.tool_output import ToolArtifactRef, ToolOutput
 
 BLOCKED_HTTP_HOSTS = frozenset({"localhost", "metadata.google.internal"})
 MAX_TOOL_TIMEOUT = 600
@@ -30,7 +28,7 @@ def is_blocked_ip(ip: str) -> bool:
 def resolve_host_ips(hostname: str) -> list[str]:
 	"""Resolve host to IP strings for SSRF checks. 将主机名解析为 IP 地址以检查 SSRF 风险。"""
 	infos = socket.getaddrinfo(hostname, None, type=socket.SOCK_STREAM)
-	return sorted({info[4][0] for info in infos})
+	return sorted({str(info[4][0]) for info in infos})
 
 
 class BuiltinHttpPolicy:
@@ -67,11 +65,9 @@ class BuiltinHttpTools:
 		self,
 		httpx_module: Any,
 		http_policy: BuiltinHttpPolicy | None = None,
-		artifact_reader: ArtifactStoreReader | None = None,
 	) -> None:
 		self._httpx = httpx_module
-		self._http_policy = http_policy or BuiltinHttpPolicy()
-		self._artifact_reader = artifact_reader or ArtifactStoreReader()
+		self._http_policy = BuiltinHttpPolicy() if http_policy is None else http_policy
 
 	async def request(self, args: dict[str, Any], context: dict[str, Any]) -> ToolOutput:
 		url = args.get("url", "")
@@ -91,9 +87,9 @@ class BuiltinHttpTools:
 				)
 				body = resp.text
 				artifacts = []
-				artifact_store = self._artifact_reader.store(context)
+				artifact_store = context.get("artifact_store")
 				artifact_id = ""
-				if artifact_store and len(body.encode()) > HTTP_RESULT_EXTERNALIZE_BYTES:
+				if artifact_store is not None and len(body.encode()) > HTTP_RESULT_EXTERNALIZE_BYTES:
 					ref = await artifact_store.put_text(body, {"url": url}, kind="text")
 					artifacts.append(ref)
 					artifact_id = ref.id
@@ -115,7 +111,7 @@ class BuiltinHttpTools:
 			return ToolOutput.error(str(e))
 
 
-def _http_llm_view(url: str, content: dict[str, Any], artifact: ArtifactRef | None) -> str:
+def _http_llm_view(url: str, content: dict[str, Any], artifact: ToolArtifactRef | None) -> str:
 	lines = [
 		f"http_request {url}",
 		f"status: {content['status']}",

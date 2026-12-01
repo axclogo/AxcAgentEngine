@@ -1,8 +1,10 @@
 """Small pure helpers for graph plugin data shaping. 整理图插件数据的纯函数。"""
 
+from dataclasses import dataclass
 from typing import Any
 
 from axc_agent_engine.core.schema import ToolDefinition
+from axc_agent_engine.plugins.builtin.declarations import TOOL_DESCRIPTIONS, TOOL_DISPLAY_NAMES
 
 
 def metadata(value: Any, namespace: str) -> dict[str, Any]:
@@ -14,27 +16,30 @@ def metadata(value: Any, namespace: str) -> dict[str, Any]:
 	return data
 
 
+@dataclass(frozen=True)
+class GraphToolPolicy:
+	"""Graph tool authority declaration. 图工具的权限声明。"""
+
+	is_read_only: bool
+	capability: str
+	risk_level: str
+
+
 def graph_tool(
-	name: str,
-	description: str,
-	properties: dict,
-	required: list[str],
-	is_read_only: bool,
-	capability: str,
-	risk_level: str,
-	execute: Any,
+	name: str, properties: dict, required: list[str], execute: Any, *, policy: GraphToolPolicy
 ) -> ToolDefinition:
 	return ToolDefinition(
 		name=name,
-		description=description,
+		display_name=TOOL_DISPLAY_NAMES[name],
+		description=TOOL_DESCRIPTIONS[name],
 		parameters={
 			"type": "object",
 			"properties": properties,
 			**({"required": required} if required else {}),
 		},
-		is_read_only=is_read_only,
-		capability=capability,
-		risk_level=risk_level,
+		is_read_only=policy.is_read_only,
+		capability=policy.capability,
+		risk_level=policy.risk_level,
 		execute=execute,
 	)
 

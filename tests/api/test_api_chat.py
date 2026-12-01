@@ -17,6 +17,7 @@ from axc_agent_engine.api.routes.chat import (
 	create_chat_router,
 )
 from axc_agent_engine.core.events import Event
+from tests.host import host_engine
 
 
 class TestChatRequest:
@@ -254,7 +255,7 @@ async def test_stream_response_emits_content_tool_usage_and_done():
 
 
 async def test_engine_state_uses_host_registry_and_directory(tmp_path, mock_llm):
-	from axc_agent_engine import AgentModels, Engine
+	from axc_agent_engine import AgentModels
 
 	root = tmp_path / "templates"
 	root.mkdir()
@@ -265,7 +266,7 @@ async def test_engine_state_uses_host_registry_and_directory(tmp_path, mock_llm)
 	(root / "external-link.yaml").symlink_to(outside)
 	(root / "valid-link.yml").symlink_to(allowed)
 	(root / "directory.yml").mkdir()
-	engine = Engine()
+	engine = host_engine()
 	state = EngineState(engine=engine, models=AgentModels(default=mock_llm), agents_dir=str(root))
 	try:
 		preloaded = engine.load_agent_template(str(allowed)).instantiate(models=state.models)
@@ -285,12 +286,12 @@ async def test_engine_state_uses_host_registry_and_directory(tmp_path, mock_llm)
 
 
 def test_create_app_routes_and_error_handler(tmp_path, mock_llm):
-	from axc_agent_engine import AgentModels, Engine
+	from axc_agent_engine import AgentModels
 	from axc_agent_engine.core.errors import ProviderError
 
 	agent_file = tmp_path / "agent.yaml"
 	agent_file.write_text("name: agent\n", encoding="utf-8")
-	app = create_app(Engine(), models=AgentModels(default=mock_llm), agents_dir=str(tmp_path))
+	app = create_app(host_engine(), models=AgentModels(default=mock_llm), agents_dir=str(tmp_path))
 	client = TestClient(app)
 	assert client.get("/health").json() == {"status": "ok"}
 	assert client.get("/ready").json() == {"status": "ready"}
@@ -313,7 +314,7 @@ def test_create_app_routes_and_error_handler(tmp_path, mock_llm):
 def test_http_por_stream_and_completion_agree_on_final_answer_and_usage(tmp_path):
 	import json
 
-	from axc_agent_engine import AgentModels, Engine, LLMMessage, LLMResponse, LLMStreamChunk, LLMUsage, PluginRegistry
+	from axc_agent_engine import AgentModels, LLMMessage, LLMResponse, LLMStreamChunk, LLMUsage, PluginRegistry
 	from axc_agent_engine.plugins.builtin import PORPlugin
 
 	class Model:
@@ -331,7 +332,7 @@ def test_http_por_stream_and_completion_agree_on_final_answer_and_usage(tmp_path
 
 	registry = PluginRegistry()
 	registry.register(PORPlugin)
-	engine = Engine(plugin_registry=registry)
+	engine = host_engine(plugin_registry=registry)
 	models = AgentModels(default=Model())
 	(tmp_path / "report.yaml").write_text("name: report\nplugins: {por: {enabled: true}}")
 	app = create_app(engine, models=models, agents_dir=str(tmp_path))

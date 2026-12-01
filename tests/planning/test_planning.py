@@ -12,7 +12,7 @@ from axc_agent_engine.core.llm_caller import LLMCaller
 from axc_agent_engine.core.message_store import MessageStore
 from axc_agent_engine.core.plugin_manager import PluginManager
 from axc_agent_engine.core.schema import LLMMessage, LLMResponse, LLMUsage, StepStatus, ToolDefinition
-from axc_agent_engine.planning.observer import observe_step
+from axc_agent_engine.planning.observer import StepOutcome, observe_step
 from axc_agent_engine.planning.planner import Plan, PlanStep, create_plan, validate_plan
 from axc_agent_engine.planning.planning_service import PlanningService
 from axc_agent_engine.planning.por_runner import PORRunner
@@ -22,6 +22,7 @@ from axc_agent_engine.planning.scheduler import get_next_steps, get_remaining_co
 from axc_agent_engine.planning.step_executor import build_step_prompt
 from axc_agent_engine.tools.registry import ToolRegistry
 from axc_agent_engine.tools.tool_output import ToolOutput
+from tests.models import ObservationProvider, TextProvider
 
 
 class TestCreatePlan:
@@ -68,9 +69,10 @@ class TestCreatePlan:
 		with pytest.raises(SchemaError, match="cycle"):
 			validate_plan(plan)
 
-	def test_detect_plan_ignores_invalid_plan(self):
+	def test_detect_plan_rejects_invalid_plan(self):
 		message = {"content": '{"goal":"g","steps":[{"step_id":1,"description":"a","depends_on":[2]}]}'}
-		assert PlanningService.detect_plan(message) is None
+		with pytest.raises(SchemaError):
+			PlanningService.detect_plan(message)
 
 	def test_detect_plan_rejects_missing_content_and_empty_steps(self):
 		assert PlanningService.detect_plan({}) is None
@@ -79,7 +81,7 @@ class TestCreatePlan:
 		assert PlanningService.detect_plan({"content": '{"goal":"","steps":[{"step_id":1,"description":"x"}]}'}) is None
 
 	@pytest.mark.asyncio
-	async def test_generate_plan_uses_non_stream_context_and_falls_back_on_empty_plan(self):
+	async def test_generate_plan_uses_non_stream_context_and_rejects_empty_plan(self):
 		class Caller:
 			def __init__(self):
 				self.stream_flags = []
@@ -91,10 +93,9 @@ class TestCreatePlan:
 
 		ctx = ExecutionContext(config=ExecutionConfig(stream=True))
 		caller = Caller()
-		plan = await PlanningService.generate_plan(caller, ctx, "ship")
+		with pytest.raises(SchemaError):
+			await PlanningService.generate_plan(caller, ctx, "ship")
 		assert caller.stream_flags == [False]
-		assert plan.goal == "ship"
-		assert plan.steps[0].description == "ship"
 
 
 class TestScheduler:
@@ -160,27 +161,47 @@ class TestScheduler:
 class TestObserver:
 	@pytest.mark.asyncio
 	async def test_observe_step_success(self):
-		obs = await observe_step(1, StepStatus.DONE, "result", "desc", "goal", 2)
+		obs = await observe_step(
+			plan_goal="goal",
+			remaining_steps=2,
+			llm=ObservationProvider(),
+			step=StepOutcome(step_id=1, step_status=StepStatus.DONE, step_result="result", step_description="desc"),
+		)
 		assert obs.step_ok is True
 		assert obs.action == "continue"
 
 	@pytest.mark.asyncio
 	async def test_observe_step_failure_with_remaining(self):
-		obs = await observe_step(1, StepStatus.FAILED, "error", "desc", "goal", 2)
+		obs = await observe_step(
+			plan_goal="goal",
+			remaining_steps=2,
+			llm=ObservationProvider(),
+			step=StepOutcome(step_id=1, step_status=StepStatus.FAILED, step_result="error", step_description="desc"),
+		)
 		assert obs.step_ok is False
 		assert obs.action == "replan"
 
 	@pytest.mark.asyncio
 	async def test_observe_step_last_step_success(self):
-		obs = await observe_step(1, StepStatus.DONE, "result", "desc", "goal", 0)
+		obs = await observe_step(
+			plan_goal="goal",
+			remaining_steps=0,
+			llm=ObservationProvider(),
+			step=StepOutcome(step_id=1, step_status=StepStatus.DONE, step_result="result", step_description="desc"),
+		)
 		assert obs.goal_achieved is True
 		assert obs.action == "done"
 
 	@pytest.mark.asyncio
 	async def test_observe_step_last_step_failure(self):
-		obs = await observe_step(1, StepStatus.FAILED, "error", "desc", "goal", 0)
+		obs = await observe_step(
+			plan_goal="goal",
+			remaining_steps=0,
+			llm=ObservationProvider(),
+			step=StepOutcome(step_id=1, step_status=StepStatus.FAILED, step_result="error", step_description="desc"),
+		)
 		assert obs.goal_achieved is False
-		assert obs.action == "done"
+		assert obs.action == "replan"
 
 	@pytest.mark.asyncio
 	async def test_observe_with_llm(self):
@@ -188,15 +209,25 @@ class TestObserver:
 		llm.ask = AsyncMock(
 			return_value='{"step_ok": true, "goal_achieved": false, "action": "continue", "reason": "ok"}'
 		)
-		obs = await observe_step(1, StepStatus.DONE, "result", "desc", "goal", 2, llm)
+		obs = await observe_step(
+			plan_goal="goal",
+			remaining_steps=2,
+			llm=TextProvider(llm.ask),
+			step=StepOutcome(step_id=1, step_status=StepStatus.DONE, step_result="result", step_description="desc"),
+		)
 		assert obs.action == "continue"
 
 	@pytest.mark.asyncio
-	async def test_observe_with_llm_fallback(self):
+	async def test_observe_with_llm_failure_propagates(self):
 		llm = AsyncMock()
 		llm.ask = AsyncMock(side_effect=RuntimeError("fail"))
-		obs = await observe_step(1, StepStatus.DONE, "result", "desc", "goal", 2, llm)
-		assert obs.action == "continue"  # Falls back to heuristic
+		with pytest.raises(RuntimeError, match="fail"):
+			await observe_step(
+				plan_goal="goal",
+				remaining_steps=2,
+				llm=TextProvider(llm.ask),
+				step=StepOutcome(step_id=1, step_status=StepStatus.DONE, step_result="result", step_description="desc"),
+			)
 
 
 class TestReplanner:
@@ -215,9 +246,9 @@ class TestReplanner:
 				PlanStep(step_id=2, description="b", depends_on=[1]),
 			],
 		)
-		result = await replan(plan, 1)
-		assert result.replan_count == 1
-		assert result.steps[1].status == StepStatus.SKIPPED
+		with pytest.raises(ValueError, match="explicitly supplied"):
+			await replan(plan, 1)
+		assert plan.replan_count == 0
 
 	@pytest.mark.asyncio
 	async def test_replan_with_llm(self):
@@ -229,7 +260,7 @@ class TestReplanner:
 				PlanStep(step_id=1, description="a", status=StepStatus.FAILED, error="oops"),
 			],
 		)
-		result = await replan(plan, 1, llm)
+		result = await replan(plan, 1, TextProvider(llm.ask))
 		assert any(s.step_id == 5 for s in result.steps)
 
 
@@ -259,6 +290,7 @@ class TestPORRunner:
 		ctx = ExecutionContext(config=ExecutionConfig(stream=True, max_rounds=10))
 		ms = MessageStore()
 		reg = ToolRegistry()
+		ctx.utility_model = ObservationProvider()
 		runtime = PlanRuntime(llm_caller=caller, message_store=ms, registry=reg, plugin_manager=pm, ctx=ctx)
 		runner = PORRunner(runtime=runtime)
 		plan = create_plan("test", [])
@@ -301,6 +333,7 @@ class TestPORRunner:
 		ctx = ExecutionContext(config=ExecutionConfig(stream=False, max_rounds=20))
 		ms = MessageStore()
 		reg = ToolRegistry()
+		ctx.utility_model = ObservationProvider()
 		runtime = PlanRuntime(llm_caller=caller, message_store=ms, registry=reg, plugin_manager=pm, ctx=ctx)
 		runner = PORRunner(runtime=runtime)
 		plan = Plan(
@@ -360,10 +393,15 @@ class TestPORRunner:
 		ctx = ExecutionContext(config=ExecutionConfig(stream=False, max_rounds=5))
 		ms = MessageStore()
 		reg = ToolRegistry()
-		reg.register(ToolDefinition(name="noop", execute=noop, parameters={"type": "object", "properties": {}}))
+		reg.register(
+			ToolDefinition(
+				name="noop", execute=noop, parameters={"type": "object", "properties": {}}, display_name="测试工具"
+			)
+		)
+		ctx.utility_model = ObservationProvider()
 		runtime = PlanRuntime(llm_caller=caller, message_store=ms, registry=reg, plugin_manager=pm, ctx=ctx)
 		runner = PORRunner(runtime=runtime)
-		plan = Plan(goal="looping plan", steps=[PlanStep(step_id=1, description="Looping step")])
+		plan = Plan(goal="looping plan", steps=[PlanStep(step_id=1, description="Looping step")], replan_count=3)
 
 		events = []
 		async for event in runner.run(plan, "looping plan"):
@@ -418,7 +456,12 @@ class TestPORRunner:
 		ctx = ExecutionContext(config=ExecutionConfig(stream=False, max_rounds=10))
 		ms = MessageStore()
 		reg = ToolRegistry()
-		reg.register(ToolDefinition(name="noop", execute=noop, parameters={"type": "object", "properties": {}}))
+		reg.register(
+			ToolDefinition(
+				name="noop", execute=noop, parameters={"type": "object", "properties": {}}, display_name="测试工具"
+			)
+		)
+		ctx.utility_model = ObservationProvider()
 		runtime = PlanRuntime(llm_caller=caller, message_store=ms, registry=reg, plugin_manager=pm, ctx=ctx)
 		runner = PORRunner(runtime=runtime)
 		plan = Plan(goal="tool plan", steps=[PlanStep(step_id=1, description="Use a tool")])
@@ -450,19 +493,21 @@ def _response(content: str):
 		{"step_id": 1, "description": "do", "tools_needed": "fetch"},
 	],
 )
-def test_bad_model_step_is_ignored(bad_step):
-	assert PlanningService.detect_plan({"content": json.dumps({"goal": "example", "steps": [bad_step]})}) is None
+def test_bad_model_step_is_rejected(bad_step):
+	with pytest.raises(SchemaError):
+		PlanningService.detect_plan({"content": json.dumps({"goal": "example", "steps": [bad_step]})})
 
 
-async def test_invalid_replan_keeps_previous_progress_and_uses_fallback():
+async def test_invalid_replan_keeps_previous_progress_and_raises():
 	done = PlanStep(1, "done", status=StepStatus.DONE, result="useful output")
 	failed = PlanStep(2, "failed", status=StepStatus.FAILED)
 	pending = PlanStep(3, "independent")
 	plan = Plan("review", [done, failed, pending])
 	model = AsyncMock()
 	model.ask.return_value = '[{"step_id":1,"description":"repeat completed work"}]'
-	await replan(plan, 2, model)
-	assert plan.replan_count == 1
+	with pytest.raises(SchemaError):
+		await replan(plan, 2, TextProvider(model.ask))
+	assert plan.replan_count == 0
 	assert plan.steps == [done, failed, pending]
 	assert done.result == "useful output"
 

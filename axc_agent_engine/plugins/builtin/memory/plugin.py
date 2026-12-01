@@ -3,16 +3,22 @@
 import asyncio
 import logging
 import re
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Protocol
 
 from axc_agent_engine.core.errors import LLMError
 from axc_agent_engine.core.schema import ToolDefinition
+from axc_agent_engine.llm.calls import auxiliary_text
 from axc_agent_engine.plugins.base import BasePlugin
 from axc_agent_engine.plugins.builtin.common import bounded_int
 from axc_agent_engine.plugins.builtin.config_schemas import MEMORY_CONFIG_SCHEMA
+from axc_agent_engine.plugins.builtin.declarations import CAPABILITY_DECLARATIONS, TOOL_DECLARATIONS, TOOL_DESCRIPTIONS
 from axc_agent_engine.plugins.builtin.memory.support.service import (
+	MemoryAttributes,
 	MemoryLayer,
+	MemoryPolicy,
 	MemoryService,
 	char_similarity,
 	parse_facts_response,
@@ -91,7 +97,7 @@ class MemoryRepository:
 		self.scope_resolver = scope_resolver
 
 	async def load_scope(self, scope: str) -> list[dict]:
-		if not self.store:
+		if self.store is None:
 			return []
 		records: list[dict] = []
 		prefix = self.scope_resolver.key_prefix(scope)
@@ -104,24 +110,24 @@ class MemoryRepository:
 		return records
 
 	async def save_memory(self, scope: str, memory: dict) -> None:
-		if not self.store:
+		if self.store is None:
 			return
 		await self.store.set(f"{self.scope_resolver.key_prefix(scope)}{memory['id']}", memory)
 
 	async def get_memory(self, scope: str, memory_id: str) -> dict | None:
-		if not self.store:
+		if self.store is None:
 			return None
 		return await self.store.get(f"{self.scope_resolver.key_prefix(scope)}{memory_id}")
 
 	async def delete_memories(self, scope: str, ids: list[str]) -> None:
-		if not self.store:
+		if self.store is None:
 			return
 		prefix = self.scope_resolver.key_prefix(scope)
 		for mem_id in ids:
 			await self.store.delete(f"{prefix}{mem_id}")
 
 	async def persist_memories(self, scope: str, memories: list[dict], ids: list[str]) -> None:
-		if not self.store or not ids:
+		if self.store is None or not ids:
 			return
 		by_id = {item["id"]: item for item in memories}
 		for mem_id in ids:
@@ -130,55 +136,54 @@ class MemoryRepository:
 				await self.save_memory(scope, item)
 
 
+class MemoryWriter(Protocol):
+	"""Persist extracted facts with explicit scope. 按明确作用域持久化提取事实。"""
+
+	async def __call__(
+		self,
+		content: str,
+		importance: float,
+		*,
+		exec_ctx: "ExecutionContext | None" = None,
+		attributes: "MemoryWriteAttributes | None" = None,
+	) -> None: ...
+
+
+@dataclass(frozen=True)
+class MemoryExtractionCallbacks:
+	"""Scope-owned extraction validation and persistence. 作用域持有的提取校验与持久化。"""
+
+	add_memory: MemoryWriter
+	is_duplicate: Callable[[str], bool]
+	valid_fact: Callable[[dict[str, Any]], bool]
+	on_failure: Callable[[Exception], Awaitable[None]]
+
+
 class MemoryExtractionService:
 	def __init__(self, min_content_length: int) -> None:
 		self.min_content_length = min_content_length
 
 	async def extract_with_llm(
-		self,
-		conversation: str,
-		llm: Any,
-		exec_ctx: "ExecutionContext | None",
-		add_memory: Any,
-		is_duplicate: Any,
-		valid_fact: Any,
-		on_failure: Any,
+		self, conversation: str, llm: Any, exec_ctx: "ExecutionContext | None", *, callbacks: MemoryExtractionCallbacks
 	) -> None:
 		prompt = EXTRACT_PROMPT.format(conversation=conversation)
 		try:
-			content = await llm.ask(prompt)
-			if not content.strip():
-				return
-			json_facts = parse_facts_response(content)
-			if json_facts:
-				for item in json_facts:
-					if not valid_fact(item):
-						continue
-					if len(item["content"]) >= self.min_content_length and not is_duplicate(item["content"]):
-						layer = MemoryLayer.EPISODIC if item.get("type") == "episodic" else MemoryLayer.SEMANTIC
-						await add_memory(
-							item["content"],
-							item.get("importance", 0.5),
-							fact_type=item.get("type", "fact"),
-							layer=layer,
-							source="auto_extract",
-							exec_ctx=exec_ctx,
-						)
-				return
-			for line in content.strip().split("\n"):
-				line = line.strip()
-				if not line or "|" not in line:
+			content = await auxiliary_text(llm, prompt, purpose="memory.plugin")
+			for item in parse_facts_response(content):
+				if not callbacks.valid_fact(item):
 					continue
-				parts = line.split("|", 1)
-				try:
-					importance = float(parts[0].strip())
-					fact = parts[1].strip()
-				except (ValueError, IndexError):
-					continue
-				if len(fact) >= self.min_content_length and not is_duplicate(fact):
-					await add_memory(fact, min(max(importance, 0.0), 1.0), source="auto_extract", exec_ctx=exec_ctx)
+				if len(item["content"]) >= self.min_content_length and not callbacks.is_duplicate(item["content"]):
+					layer = MemoryLayer.EPISODIC if item["type"] == "episodic" else MemoryLayer.SEMANTIC
+					await callbacks.add_memory(
+						content=item["content"],
+						importance=item["importance"],
+						exec_ctx=exec_ctx,
+						attributes=MemoryWriteAttributes(fact_type=item["type"], layer=layer, source="auto_extract"),
+					)
+
 		except (LLMError, OSError, RuntimeError, ValueError) as e:
-			await on_failure(e)
+			await callbacks.on_failure(e)
+			raise
 
 
 class MemoryPlugin(BasePlugin):
@@ -195,7 +200,10 @@ class MemoryPlugin(BasePlugin):
 	display_name = "记忆系统"
 	priority = 20
 	version = "2.0.0"
+	requires_persisted_scope = True
 	config_schema = MEMORY_CONFIG_SCHEMA
+	tool_declarations = TOOL_DECLARATIONS["memory"]
+	capability_declarations = CAPABILITY_DECLARATIONS["memory"]
 
 	def initialize(self, config: dict, plugin_ctx: "PluginContext") -> None:
 		self._context_budget = config.get("context_budget", 2000)
@@ -218,20 +226,6 @@ class MemoryPlugin(BasePlugin):
 		self._repository = MemoryRepository(plugin_ctx.kv_store, self._scope_resolver)
 		self._extraction_service = MemoryExtractionService(self._min_content_length)
 		self._scopes: dict[str, ScopeMemory] = {}
-
-	def restore_legacy_scope(self, saved: dict, supplied: dict) -> str:
-		identity = dict(saved)
-		for key in self._scope_resolver.scope_keys:
-			if key in {"agent_name", "session_id"}:
-				continue
-			stored = saved.get(key)
-			if key in supplied and stored not in (None, "") and supplied[key] != stored:
-				raise ValueError(f"Resume metadata conflicts with checkpoint memory scope key: {key}")
-			value = supplied.get(key, stored)
-			if value is None or not str(value).strip():
-				raise ValueError(f"Legacy checkpoint lacks memory scope. Supply original resume metadata for: {key}")
-			identity[key] = value
-		return self._scope_resolver.from_metadata(identity)
 
 	def fork_scope(self, scope: str | None, source: dict, target: dict, state: dict | None) -> str:
 		if state is not None and ("memories" in state) != self._scope_resolver.is_private:
@@ -280,123 +274,151 @@ class MemoryPlugin(BasePlugin):
 		"""Expose memory and tiered recall tools.
 		提供 memory_add 和分层记忆工具。"""
 		return [
-			ToolDefinition(
-				name="memory_add",
-				description="手动添加一条记忆",
-				parameters={
-					"type": "object",
-					"properties": {
-						"content": {"type": "string", "description": "要记忆的内容"},
-						"importance": {"type": "number", "description": "重要程度 0.0-1.0", "default": 0.7},
-						"layer": {
-							"type": "string",
-							"description": "记忆层级",
-							"enum": [item.value for item in MemoryLayer],
-							"default": MemoryLayer.SEMANTIC.value,
-						},
-						"fact_type": {"type": "string", "description": "事实类型", "default": "fact"},
-					},
-					"required": ["content"],
-				},
-				is_read_only=False,
-				capability="memory_write",
-				risk_level="moderate",
-				execute=self._tool_memory_add,
-			),
-			ToolDefinition(
-				name="memory_add_fact",
-				description="添加事实/偏好类长期记忆",
-				parameters={
-					"type": "object",
-					"properties": {
-						"content": {"type": "string", "description": "事实内容"},
-						"importance": {"type": "number", "description": "重要程度 0.0-1.0", "default": 0.7},
-						"fact_type": {"type": "string", "description": "事实类型", "default": "fact"},
-					},
-					"required": ["content"],
-				},
-				is_read_only=False,
-				capability="memory_write",
-				risk_level="moderate",
-				execute=self._tool_memory_add_fact,
-			),
-			ToolDefinition(
-				name="memory_add_lesson",
-				description="添加经验教训记忆",
-				parameters={
-					"type": "object",
-					"properties": {
-						"content": {"type": "string", "description": "经验教训内容"},
-						"importance": {"type": "number", "description": "重要程度 0.0-1.0", "default": 0.9},
-					},
-					"required": ["content"],
-				},
-				is_read_only=False,
-				capability="memory_write",
-				risk_level="moderate",
-				execute=self._tool_memory_add_lesson,
-			),
-			ToolDefinition(
-				name="memory_search",
-				description="搜索当前作用域内的记忆",
-				parameters={
-					"type": "object",
-					"properties": {
-						"query": {"type": "string", "description": "搜索主题"},
-						"layer": {"type": "string", "enum": [item.value for item in MemoryLayer]},
-						"top_k": {"type": "integer", "default": 5},
-					},
-				},
-				is_read_only=True,
-				capability="memory_read",
-				risk_level="safe",
-				execute=self._tool_memory_search,
-			),
-			ToolDefinition(
-				name="memory_list",
-				description="列出当前作用域内的记忆",
-				parameters={
-					"type": "object",
-					"properties": {
-						"layer": {"type": "string", "enum": [item.value for item in MemoryLayer]},
-						"limit": {"type": "integer", "default": 20},
-					},
-				},
-				is_read_only=True,
-				capability="memory_read",
-				risk_level="safe",
-				execute=self._tool_memory_list,
-			),
-			ToolDefinition(
-				name="memory_delete",
-				description="删除当前作用域内的一条记忆",
-				parameters={
-					"type": "object",
-					"properties": {
-						"id": {"type": "string", "description": "记忆 ID"},
-					},
-					"required": ["id"],
-				},
-				is_read_only=False,
-				capability="memory_delete",
-				risk_level="dangerous",
-				execute=self._tool_memory_delete,
-			),
-			ToolDefinition(
-				name="memory_export",
-				description="导出当前作用域内的记忆",
-				parameters={
-					"type": "object",
-					"properties": {
-						"layer": {"type": "string", "enum": [item.value for item in MemoryLayer]},
-					},
-				},
-				is_read_only=True,
-				capability="memory_read",
-				risk_level="safe",
-				execute=self._tool_memory_export,
-			),
+			self._memory_add_definition(),
+			self._memory_add_fact_definition(),
+			self._memory_add_lesson_definition(),
+			self._memory_search_definition(),
+			self._memory_list_definition(),
+			self._memory_delete_definition(),
+			self._memory_export_definition(),
 		]
+
+	def _memory_add_definition(self) -> ToolDefinition:
+		return ToolDefinition(
+			name="memory_add",
+			display_name="添加记忆",
+			description=TOOL_DESCRIPTIONS["memory_add"],
+			parameters={
+				"type": "object",
+				"properties": {
+					"content": {"type": "string", "description": "要记忆的内容"},
+					"importance": {"type": "number", "description": "重要程度 0.0-1.0", "default": 0.7},
+					"layer": {
+						"type": "string",
+						"description": "记忆层级",
+						"enum": [item.value for item in MemoryLayer],
+						"default": MemoryLayer.SEMANTIC.value,
+					},
+					"fact_type": {"type": "string", "description": "事实类型", "default": "fact"},
+				},
+				"required": ["content"],
+			},
+			is_read_only=False,
+			capability="memory_write",
+			risk_level="moderate",
+			execute=self._tool_memory_add,
+		)
+
+	def _memory_add_fact_definition(self) -> ToolDefinition:
+		return ToolDefinition(
+			name="memory_add_fact",
+			display_name="添加事实记忆",
+			description=TOOL_DESCRIPTIONS["memory_add_fact"],
+			parameters={
+				"type": "object",
+				"properties": {
+					"content": {"type": "string", "description": "事实内容"},
+					"importance": {"type": "number", "description": "重要程度 0.0-1.0", "default": 0.7},
+					"fact_type": {"type": "string", "description": "事实类型", "default": "fact"},
+				},
+				"required": ["content"],
+			},
+			is_read_only=False,
+			capability="memory_write",
+			risk_level="moderate",
+			execute=self._tool_memory_add_fact,
+		)
+
+	def _memory_add_lesson_definition(self) -> ToolDefinition:
+		return ToolDefinition(
+			name="memory_add_lesson",
+			display_name="添加经验记忆",
+			description=TOOL_DESCRIPTIONS["memory_add_lesson"],
+			parameters={
+				"type": "object",
+				"properties": {
+					"content": {"type": "string", "description": "经验教训内容"},
+					"importance": {"type": "number", "description": "重要程度 0.0-1.0", "default": 0.9},
+				},
+				"required": ["content"],
+			},
+			is_read_only=False,
+			capability="memory_write",
+			risk_level="moderate",
+			execute=self._tool_memory_add_lesson,
+		)
+
+	def _memory_search_definition(self) -> ToolDefinition:
+		return ToolDefinition(
+			name="memory_search",
+			display_name="搜索记忆",
+			description=TOOL_DESCRIPTIONS["memory_search"],
+			parameters={
+				"type": "object",
+				"properties": {
+					"query": {"type": "string", "description": "搜索主题"},
+					"layer": {"type": "string", "enum": [item.value for item in MemoryLayer]},
+					"top_k": {"type": "integer", "default": 5},
+				},
+			},
+			is_read_only=True,
+			capability="memory_read",
+			risk_level="safe",
+			execute=self._tool_memory_search,
+		)
+
+	def _memory_list_definition(self) -> ToolDefinition:
+		return ToolDefinition(
+			name="memory_list",
+			display_name="列出记忆",
+			description=TOOL_DESCRIPTIONS["memory_list"],
+			parameters={
+				"type": "object",
+				"properties": {
+					"layer": {"type": "string", "enum": [item.value for item in MemoryLayer]},
+					"limit": {"type": "integer", "default": 20},
+				},
+			},
+			is_read_only=True,
+			capability="memory_read",
+			risk_level="safe",
+			execute=self._tool_memory_list,
+		)
+
+	def _memory_delete_definition(self) -> ToolDefinition:
+		return ToolDefinition(
+			name="memory_delete",
+			display_name="删除记忆",
+			description=TOOL_DESCRIPTIONS["memory_delete"],
+			parameters={
+				"type": "object",
+				"properties": {
+					"id": {"type": "string", "description": "记忆 ID"},
+				},
+				"required": ["id"],
+			},
+			is_read_only=False,
+			capability="memory_delete",
+			risk_level="dangerous",
+			execute=self._tool_memory_delete,
+		)
+
+	def _memory_export_definition(self) -> ToolDefinition:
+		return ToolDefinition(
+			name="memory_export",
+			display_name="导出记忆",
+			description=TOOL_DESCRIPTIONS["memory_export"],
+			parameters={
+				"type": "object",
+				"properties": {
+					"layer": {"type": "string", "enum": [item.value for item in MemoryLayer]},
+				},
+			},
+			is_read_only=True,
+			capability="memory_read",
+			risk_level="safe",
+			execute=self._tool_memory_export,
+		)
 
 	async def _tool_memory_add(self, args: dict, context: dict):
 		"""memory_add 工具实现"""
@@ -421,13 +443,22 @@ class MemoryPlugin(BasePlugin):
 		return await self._scope(context.get("exec_ctx")).export(args, context)
 
 
+@dataclass(frozen=True)
+class MemoryWriteAttributes:
+	"""Provenance and classification of a memory write. 记忆写入的来源与分类。"""
+
+	source: str = ""
+	fact_type: str = "fact"
+	layer: str = MemoryLayer.SEMANTIC
+	metadata: dict[str, Any] | None = None
+
+
 class ScopeMemory:
 	def __init__(self, plugin: MemoryPlugin, key: str) -> None:
 		self.plugin = plugin
 		self.key = key
 		self._service = MemoryService(
-			dedup_threshold=plugin._dedup_threshold,
-			decay_half_life_days=plugin._decay_half_life,
+			policy=MemoryPolicy(dedup_threshold=plugin._dedup_threshold, decay_half_life_days=plugin._decay_half_life)
 		)
 		self.loaded = False
 		self._lock = asyncio.Lock()
@@ -493,12 +524,10 @@ class ScopeMemory:
 				return ToolOutput.json_output({"status": "duplicate", "message": "记忆已存在"})
 			conflict = self._find_conflict(sanitized, fact_type, str(layer_value))
 			await self._add_memory(
-				content,
-				importance,
-				fact_type=fact_type,
-				layer=layer_value,
+				content=content,
+				importance=importance,
 				exec_ctx=exec_ctx,
-				metadata={"manual": True},
+				attributes=MemoryWriteAttributes(fact_type=fact_type, layer=layer_value, metadata={"manual": True}),
 			)
 		payload = {
 			"status": "ok",
@@ -668,26 +697,27 @@ class ScopeMemory:
 			logger.warning(f"[memory] LLM fact extraction failed: {e}")
 
 		await self.plugin._extraction_service.extract_with_llm(
-			conversation,
-			llm,
-			exec_ctx,
-			self._add_memory,
-			self._is_duplicate,
-			self._valid_extracted_fact,
-			on_failure,
+			conversation=conversation,
+			llm=llm,
+			exec_ctx=exec_ctx,
+			callbacks=MemoryExtractionCallbacks(
+				add_memory=self._add_memory,
+				is_duplicate=self._is_duplicate,
+				valid_fact=self._valid_extracted_fact,
+				on_failure=on_failure,
+			),
 		)
 
 	async def _add_memory(
 		self,
 		content: str,
 		importance: float,
-		source: str = "",
-		fact_type: str = "fact",
-		layer: str = MemoryLayer.SEMANTIC,
+		*,
 		exec_ctx: "ExecutionContext | None" = None,
-		metadata: dict[str, Any] | None = None,
+		attributes: MemoryWriteAttributes | None = None,
 	) -> None:
 		"""Add a memory record. 添加一条记忆"""
+		attributes = attributes if attributes is not None else MemoryWriteAttributes()
 		sanitized, privacy = self.plugin._privacy_policy.sanitize(content)
 		if privacy["rejected"]:
 			self._stats["rejected_sensitive"] += 1
@@ -695,8 +725,8 @@ class ScopeMemory:
 			return
 		if privacy["redacted"]:
 			self._stats["redacted"] += 1
-		conflict = self._find_conflict(sanitized, fact_type, str(layer))
-		item_metadata = dict(metadata or {})
+		conflict = self._find_conflict(sanitized, attributes.fact_type, str(attributes.layer))
+		item_metadata = dict(attributes.metadata or {})
 		item_metadata.update(
 			{
 				"scope": self.key,
@@ -707,7 +737,10 @@ class ScopeMemory:
 		if conflict:
 			self._stats["conflicts"] += 1
 		item = self._service.add(
-			sanitized, layer=layer, fact_type=fact_type, importance=importance, source=source, metadata=item_metadata
+			content=sanitized,
+			source=attributes.source,
+			metadata=item_metadata,
+			attributes=MemoryAttributes(layer=attributes.layer, fact_type=attributes.fact_type, importance=importance),
 		)
 		mem = item.to_dict()
 

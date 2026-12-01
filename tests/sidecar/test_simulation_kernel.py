@@ -15,6 +15,7 @@ from axc_agent_engine.sidecar.simulation import (
 	SimulationRunner,
 	WorldState,
 )
+from axc_agent_engine.sidecar.simulation.runner import SimulationRunContext
 
 
 async def test_simulation_runner_applies_state_delta():
@@ -167,11 +168,13 @@ async def test_runner_passes_run_context_to_policy():
 	runner = SimulationRunner(policies={"blue": policy})
 
 	await runner.run(
-		scenario,
-		run_options={"run_id": "sim-run"},
-		metadata={"tenant": "t1"},
-		actor_run_options=lambda actor, index: {"stream": False},
-		actor_metadata=lambda actor, index: {"actor_exec": actor},
+		scenario=scenario,
+		context=SimulationRunContext(
+			run_options={"run_id": "sim-run"},
+			metadata={"tenant": "t1"},
+			actor_run_options=lambda actor, index: {"stream": False},
+			actor_metadata=lambda actor, index: {"actor_exec": actor},
+		),
 	)
 
 	run_options, metadata = policy.context
@@ -193,7 +196,10 @@ async def test_runner_rejects_conflicting_run_ids():
 	try:
 		[
 			event
-			async for event in runner.stream(scenario, run_options={"run_id": "run-a"}, metadata={"run_id": "run-b"})
+			async for event in runner.stream(
+				scenario=scenario,
+				context=SimulationRunContext(run_options={"run_id": "run-a"}, metadata={"run_id": "run-b"}),
+			)
 		]
 	except ValueError as exc:
 		assert "run_options.run_id conflicts with metadata.run_id" in str(exc)
@@ -208,7 +214,7 @@ async def test_runner_rejects_invalid_run_context_inputs():
 	)
 
 	try:
-		[event async for event in runner.stream(scenario, metadata="bad")]
+		[event async for event in runner.stream(scenario=scenario, context=SimulationRunContext(metadata="bad"))]
 	except TypeError as exc:
 		assert "metadata" in str(exc)
 	else:
@@ -218,7 +224,12 @@ async def test_runner_rejects_invalid_run_context_inputs():
 		fresh = SimulationRunner(
 			policies={"blue": ScriptedPolicy("blue", [AgentAction(actor="blue", type=ActionType.WAIT, intent="wait")])}
 		)
-		[event async for event in fresh.stream(scenario, actor_run_options=lambda actor, index: "bad")]
+		[
+			event
+			async for event in fresh.stream(
+				scenario=scenario, context=SimulationRunContext(actor_run_options=lambda actor, index: "bad")
+			)
+		]
 	except TypeError as exc:
 		assert "actor_run_options" in str(exc)
 	else:
@@ -238,7 +249,7 @@ async def test_runner_preserves_zero_run_id():
 	scenario = Scenario(id="zero-run", title="Zero run", agents=[AgentProfile(name="blue")], max_steps=1)
 	runner = SimulationRunner(policies={"blue": policy})
 
-	await runner.run(scenario, run_options={"run_id": 0}, metadata={"run_id": 0})
+	await runner.run(scenario=scenario, context=SimulationRunContext(run_options={"run_id": 0}, metadata={"run_id": 0}))
 
 	run_options, metadata = policy.context
 	assert run_options["run_id"] == 0

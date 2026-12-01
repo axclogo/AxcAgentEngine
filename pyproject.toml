@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "axc-agent-engine"
-version = "3.3.2"
+version = "3.4.0"
 description = "Agent execution engine with Plan-Observe-Replan (POR) and plugin architecture"
 readme = "README.md"
 license = "Apache-2.0"
@@ -28,6 +28,8 @@ classifiers = [
 ]
 dependencies = [
 	"pydantic>=2.0,<3.0",
+	"jsonschema>=4.26,<5",
+	"referencing>=0.37,<1",
 	"pydantic-graph>=1.102.0,<2.0",
 	"httpx>=0.27.0,<0.29",
 	"pyyaml>=6.0,<7.0",
@@ -97,6 +99,4 @@ warn_unused_configs = true
 ignore_missing_imports = true
 check_untyped_defs = true
 no_implicit_optional = false
-disable_error_code = ["attr-defined", "no-any-return", "arg-type", "union-attr", "call-overload", "misc", "return-value", "override", "index"]
-# Relaxed mypy gate: structural errors caught, strict type annotations deferred.
-# To tighten: remove codes from disable_error_code one at a time and fix.
+# Typed model, strategy, resource and override contracts are checked. 模型、策略、资源及覆写契约纳入类型检查。

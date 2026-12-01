@@ -29,7 +29,11 @@ class TestPluginPostToolCallToolOutput:
 			return ToolOutput.text("hello from tool")
 
 		reg = ToolRegistry()
-		reg.register(ToolDefinition(name="t", execute=my_tool, parameters={"type": "object", "properties": {}}))
+		reg.register(
+			ToolDefinition(
+				name="t", execute=my_tool, parameters={"type": "object", "properties": {}}, display_name="测试工具"
+			)
+		)
 		ctx = ExecutionContext(config=ExecutionConfig(), state=ExecutionState())
 		pm = PluginManager([CapturePlugin()])
 		results = await execute_tool_calls([{"name": "t", "arguments": {}, "id": "x"}], reg, pm.plugins, ctx)
@@ -52,7 +56,11 @@ class TestPluginPostToolCallToolOutput:
 			return ToolOutput.text("original")
 
 		reg = ToolRegistry()
-		reg.register(ToolDefinition(name="t", execute=my_tool, parameters={"type": "object", "properties": {}}))
+		reg.register(
+			ToolDefinition(
+				name="t", execute=my_tool, parameters={"type": "object", "properties": {}}, display_name="测试工具"
+			)
+		)
 		ctx = ExecutionContext(config=ExecutionConfig(), state=ExecutionState())
 		pm = PluginManager([ModifyPlugin()])
 		results = await execute_tool_calls([{"name": "t", "arguments": {}, "id": "x"}], reg, pm.plugins, ctx)
@@ -83,7 +91,11 @@ class TestPluginPostToolCallToolOutput:
 			return ToolOutput.text("data")
 
 		reg = ToolRegistry()
-		reg.register(ToolDefinition(name="t", execute=my_tool, parameters={"type": "object", "properties": {}}))
+		reg.register(
+			ToolDefinition(
+				name="t", execute=my_tool, parameters={"type": "object", "properties": {}}, display_name="测试工具"
+			)
+		)
 		ctx = ExecutionContext(config=ExecutionConfig(), state=ExecutionState())
 		pm = PluginManager([Plugin1(), Plugin2()])
 		results = await execute_tool_calls([{"name": "t", "arguments": {}, "id": "x"}], reg, pm.plugins, ctx)
@@ -104,7 +116,11 @@ class TestPluginPostToolCallToolOutput:
 			return ToolOutput.text("ok")
 
 		reg = ToolRegistry()
-		reg.register(ToolDefinition(name="t", execute=my_tool, parameters={"type": "object", "properties": {}}))
+		reg.register(
+			ToolDefinition(
+				name="t", execute=my_tool, parameters={"type": "object", "properties": {}}, display_name="测试工具"
+			)
+		)
 		ctx = ExecutionContext(config=ExecutionConfig(), state=ExecutionState())
 		pm = PluginManager([BadPlugin()])
 		with pytest.raises(RuntimeError, match="plugin crash"):
@@ -124,7 +140,11 @@ class TestPluginPostToolCallToolOutput:
 			return ToolOutput.text("ok")
 
 		reg = ToolRegistry()
-		reg.register(ToolDefinition(name="t", execute=my_tool, parameters={"type": "object", "properties": {}}))
+		reg.register(
+			ToolDefinition(
+				name="t", execute=my_tool, parameters={"type": "object", "properties": {}}, display_name="测试工具"
+			)
+		)
 		ctx = ExecutionContext(config=ExecutionConfig(), state=ExecutionState())
 		pm = PluginManager([StrictPlugin()])
 		with pytest.raises(RuntimeError, match="strict failure"):
@@ -146,11 +166,15 @@ class TestPluginPostToolCallToolOutput:
 			raise ValueError("tool error")
 
 		reg = ToolRegistry()
-		reg.register(ToolDefinition(name="t", execute=failing_tool, parameters={"type": "object", "properties": {}}))
+		reg.register(
+			ToolDefinition(
+				name="t", execute=failing_tool, parameters={"type": "object", "properties": {}}, display_name="测试工具"
+			)
+		)
 		ctx = ExecutionContext(config=ExecutionConfig(), state=ExecutionState())
 		pm = PluginManager([CountPlugin()])
-		results = await execute_tool_calls([{"name": "t", "arguments": {}, "id": "x"}], reg, pm.plugins, ctx)
-		assert not results[0].success
+		with pytest.raises(ValueError, match="tool error"):
+			await execute_tool_calls([{"name": "t", "arguments": {}, "id": "x"}], reg, pm.plugins, ctx)
 		assert called["count"] == 0
 
 
@@ -185,7 +209,7 @@ class TestTracingWithToolOutput:
 		async def test_tool(args, ctx):
 			return ToolOutput.text("tool result")
 
-		reg.register(ToolDefinition(name="test_tool", execute=test_tool, is_read_only=True))
+		reg.register(ToolDefinition(name="test_tool", execute=test_tool, is_read_only=True, display_name="测试工具"))
 		ctx = ExecutionContext()
 		await p.on_execution_start(ctx)
 		await execute_tool_calls(

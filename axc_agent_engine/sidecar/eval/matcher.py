@@ -108,8 +108,6 @@ def _reply_match_text(reply: AnnotationReply) -> str:
 		value = metadata.get(key)
 		if value:
 			return str(value)
-	if getattr(reply, "input", ""):
-		return str(reply.input)
 	return reply.case_id
 
 

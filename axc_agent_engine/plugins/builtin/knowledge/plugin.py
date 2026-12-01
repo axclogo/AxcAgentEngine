@@ -12,12 +12,14 @@ from __future__ import annotations
 import asyncio
 import inspect
 import logging
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from axc_agent_engine.core.schema import ToolDefinition
 from axc_agent_engine.plugins.base import BasePlugin
 from axc_agent_engine.plugins.builtin.common import string_array
 from axc_agent_engine.plugins.builtin.config_schemas import KNOWLEDGE_CONFIG_SCHEMA
+from axc_agent_engine.plugins.builtin.declarations import CAPABILITY_DECLARATIONS, TOOL_DECLARATIONS, TOOL_DESCRIPTIONS
 from axc_agent_engine.plugins.builtin.knowledge.support import (
 	BM25Index,
 	InMemoryKnowledgeIndexStore,
@@ -54,12 +56,24 @@ class KnowledgeResourceError(RuntimeError):
 	"""Invalid mounted knowledge resource. 挂载的知识资源无效。"""
 
 
+@dataclass(frozen=True)
+class SearchOptions:
+	"""Retrieval limits, threshold and trace selection. 检索数量、阈值及追踪选择。"""
+
+	top_k: int = 5
+	candidate_k: int | None = None
+	min_score: float = 0.0
+	include_trace: bool | None = None
+
+
 class KnowledgePlugin(BasePlugin):
 	name = "knowledge"
 	display_name = "知识库"
 	priority = 20
 	version = "2.0.0"
 	config_schema = KNOWLEDGE_CONFIG_SCHEMA
+	tool_declarations = TOOL_DECLARATIONS["knowledge"]
+	capability_declarations = CAPABILITY_DECLARATIONS["knowledge"]
 
 	def initialize(self, config: dict, plugin_ctx: PluginContext) -> None:
 		super().initialize(config, plugin_ctx)
@@ -116,7 +130,8 @@ class KnowledgePlugin(BasePlugin):
 		return [
 			ToolDefinition(
 				name="knowledge_search",
-				description="搜索知识库中的相关内容",
+				display_name="搜索知识库",
+				description=TOOL_DESCRIPTIONS["knowledge_search"],
 				parameters={
 					"type": "object",
 					"properties": {
@@ -153,12 +168,14 @@ class KnowledgePlugin(BasePlugin):
 		if not query:
 			return ToolOutput.error("query 不能为空")
 		payload = await self._hybrid_search_payload(
-			query,
-			top_k=int(args.get("top_k", 5)),
-			candidate_k=int(args.get("candidate_k", self._default_candidate_k)),
+			query=query,
 			filters=_tool_filters(args),
-			min_score=float(args.get("min_score", 0.0) or 0.0),
-			include_trace=bool(args.get("include_trace", self._include_trace_default)),
+			options=SearchOptions(
+				top_k=int(args.get("top_k", 5)),
+				candidate_k=int(args.get("candidate_k", self._default_candidate_k)),
+				min_score=float(args.get("min_score", 0.0) or 0.0),
+				include_trace=bool(args.get("include_trace", self._include_trace_default)),
+			),
 		)
 		return ToolOutput(
 			content=payload,
@@ -168,25 +185,39 @@ class KnowledgePlugin(BasePlugin):
 		)
 
 	async def _hybrid_search_payload(
-		self,
-		query: str,
-		top_k: int = 5,
-		candidate_k: int | None = None,
-		filters: KnowledgeFilter | dict | None = None,
-		min_score: float = 0.0,
-		include_trace: bool | None = None,
+		self, query: str, filters: KnowledgeFilter | dict | None = None, *, options: SearchOptions | None = None
 	) -> dict:
+		options = options if options is not None else SearchOptions()
 		if self._vector_store and not self._embedding:
 			raise RuntimeError("knowledge.vector_store requires mounted knowledge.embedding")
-		include_trace = self._include_trace_default if include_trace is None else include_trace
+		include_trace = self._include_trace_default if options.include_trace is None else options.include_trace
 		request = KnowledgeSearchRequest(
 			query=query,
-			top_k=max(1, int(top_k)),
-			candidate_k=max(1, int(candidate_k or self._default_candidate_k)),
+			top_k=max(1, int(options.top_k)),
+			candidate_k=max(1, int(options.candidate_k or self._default_candidate_k)),
 			filters=_merge_filters(self._default_filter, filters),
-			min_score=float(min_score or 0.0),
+			min_score=float(options.min_score or 0.0),
 			include_trace=bool(include_trace),
 		)
+		result_sets, trace_sources = await self._retrieve_sources(request)
+
+		merged = self._merge_result_sets(result_sets, request)
+		trace = None
+		if request.include_trace:
+			trace = {
+				"query": request.query,
+				"rewritten_queries": [request.query],
+				"candidate_count": sum(len(items) for items in result_sets),
+				"returned_count": len(merged),
+				"filtered": request.filters != KnowledgeFilter(),
+				"reranked": bool(self._reranker),
+				"sources": trace_sources,
+			}
+		return {"results": [result.to_dict() for result in merged], "trace": trace}
+
+	async def _retrieve_sources(
+		self, request: KnowledgeSearchRequest
+	) -> tuple[list[list[RetrievalResult]], list[dict[str, Any]]]:
 		result_sets: list[list[RetrievalResult]] = []
 		trace_sources: list[dict[str, Any]] = []
 
@@ -219,19 +250,7 @@ class KnowledgePlugin(BasePlugin):
 				}
 			)
 
-		merged = self._merge_result_sets(result_sets, request)
-		trace = None
-		if request.include_trace:
-			trace = {
-				"query": request.query,
-				"rewritten_queries": [request.query],
-				"candidate_count": sum(len(items) for items in result_sets),
-				"returned_count": len(merged),
-				"filtered": request.filters != KnowledgeFilter(),
-				"reranked": bool(self._reranker),
-				"sources": trace_sources,
-			}
-		return {"results": [result.to_dict() for result in merged], "trace": trace}
+		return result_sets, trace_sources
 
 	def _has_retrieval_source(self) -> bool:
 		return bool(self._mounted_index or self._mounted_documents or self._documents or self._vector_store)
@@ -289,6 +308,7 @@ class KnowledgePlugin(BasePlugin):
 		raise RuntimeError("knowledge.index must expose search_with_trace(request) or search(...)")
 
 	async def _search_vector_store(self, request: KnowledgeSearchRequest) -> list[RetrievalResult]:
+		assert self._embedding is not None and self._vector_store is not None
 		vectors = await _maybe_await(self._embedding.embed([request.query]))
 		if not vectors:
 			raise RuntimeError("knowledge.embedding returned no vectors")

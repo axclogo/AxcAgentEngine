@@ -18,6 +18,7 @@ from axc_agent_engine.plugins.builtin.output_format.support.service import (
 	extract_json,
 	strip_code_fence,
 )
+from tests.models import scripted_text_model
 
 
 def test_output_format_service_validates_json_schema():
@@ -30,6 +31,7 @@ def test_output_format_service_validates_json_schema():
 @pytest.mark.asyncio
 @pytest.mark.parametrize("reply", ['{"answer":"fixed"}', 'prefix {"answer":"fixed"} suffix'])
 async def test_output_format_service_repairs_with_utility_model(reply):
+	@scripted_text_model
 	class Utility:
 		async def ask(self, prompt):
 			return reply
@@ -262,6 +264,7 @@ async def test_output_repairer_uses_local_repair_without_prompt_or_model():
 
 @pytest.mark.asyncio
 async def test_output_repairer_timeout_zero_and_empty_model_result_use_local():
+	@scripted_text_model
 	class EmptyUtility:
 		async def ask(self, prompt):
 			return ""
@@ -273,6 +276,7 @@ async def test_output_repairer_timeout_zero_and_empty_model_result_use_local():
 
 @pytest.mark.asyncio
 async def test_output_format_service_repair_failure_records_error():
+	@scripted_text_model
 	class FailingUtility:
 		async def ask(self, prompt):
 			raise RuntimeError("repair down")
@@ -369,6 +373,7 @@ async def test_output_format_validate_tool(plugin_ctx):
 
 @pytest.mark.asyncio
 async def test_output_format_validate_tool_empty_and_repair(plugin_ctx):
+	@scripted_text_model
 	class Utility:
 		async def ask(self, prompt):
 			return '```json\n{"answer":"ok"}\n```'
@@ -429,6 +434,7 @@ async def test_output_format_plugin_json_context_validate_schema_and_non_strict_
 
 @pytest.mark.asyncio
 async def test_output_format_plugin_auto_repair_failure_strict_and_non_strict(plugin_ctx):
+	@scripted_text_model
 	class BadUtility:
 		async def ask(self, prompt):
 			return "still bad"

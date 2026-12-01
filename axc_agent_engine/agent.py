@@ -7,10 +7,11 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import sys
 from collections.abc import AsyncGenerator, AsyncIterator, Callable
 from contextlib import aclosing, asynccontextmanager
 from dataclasses import dataclass, replace
-from typing import Any
+from typing import Any, Literal
 from uuid import uuid4
 
 from axc_agent_engine.core.context import ExecutionConfig, ExecutionContext, ExecutionServices
@@ -22,11 +23,13 @@ from axc_agent_engine.core.llm_caller import LLMCaller
 from axc_agent_engine.core.message_store import MessageStore
 from axc_agent_engine.core.plugin_manager import PluginManager
 from axc_agent_engine.core.run_context import checkpoint_owner_conflict, context_run_id, dict_or_empty
-from axc_agent_engine.core.run_request import RunRequest
+from axc_agent_engine.core.run_request import RunContext, RunOptions, RunRequest
 from axc_agent_engine.core.schema import RuntimeConfig
 from axc_agent_engine.core.session import RewindResult, Session
 from axc_agent_engine.core.session_manager import SessionManager
-from axc_agent_engine.llm.provider import LLMProvider
+from axc_agent_engine.interaction import InteractionChannel
+from axc_agent_engine.llm.calls import model_run
+from axc_agent_engine.llm.models import AgentModels
 from axc_agent_engine.plugins.base import BasePlugin
 from axc_agent_engine.plugins.context import agent_info_from_runtime, model_info_from_models
 from axc_agent_engine.plugins.loader import close_plugins
@@ -41,6 +44,7 @@ from axc_agent_engine.runtime.checkpoint import (
 from axc_agent_engine.runtime.concurrency import ExecutionLimiter, SessionExecutionGate
 from axc_agent_engine.runtime.inbox import receipt
 from axc_agent_engine.runtime.input import InputProvider, InputProviderResult, PassthroughInputProvider
+from axc_agent_engine.runtime.lifecycle import RunStreams
 from axc_agent_engine.runtime.policy import CapabilityPolicyEvaluator
 from axc_agent_engine.runtime.run_control import RunControlRegistry
 from axc_agent_engine.runtime.tasks import managed_stream
@@ -99,6 +103,36 @@ def _fork_failure(
 	)
 
 
+@dataclass(frozen=True)
+class AgentDefinition:
+	"""Agent identity and declarative behavior. Agent 身份与声明式行为。"""
+
+	name: str
+	description: str
+	system_prompt: str
+	runtime: RuntimeConfig
+	metadata: dict[str, Any] | None = None
+
+
+@dataclass(frozen=True)
+class AgentScheduling:
+	"""Shared admission and workflow execution ports. 共享准入与工作流执行端口。"""
+
+	engine_limiter: ExecutionLimiter | None = None
+	workflow_runtime: WorkflowRuntime | None = None
+
+
+@dataclass(frozen=True)
+class AgentResources:
+	"""Explicit per-instance runtime resources. 显式的实例运行资源。"""
+
+	session_manager: SessionManager | None = None
+	registry: ToolRegistry | None = None
+	services: ExecutionServices | None = None
+	input_provider: InputProvider | None = None
+	scheduling: AgentScheduling | None = None
+
+
 class Agent:
 	"""Agent 实例 — 由 AgentTemplate.instantiate() 创建。
 
@@ -107,47 +141,34 @@ class Agent:
 
 	def __init__(
 		self,
-		name: str,
-		description: str,
-		system_prompt: str,
-		runtime: RuntimeConfig,
 		plugins: list[BasePlugin],
-		default_model: LLMProvider,
-		fallback_model: LLMProvider | None,
-		utility_model: LLMProvider | None = None,
-		session_manager: SessionManager | None = None,
-		registry: ToolRegistry | None = None,
-		artifact_store: object | None = None,
-		services: ExecutionServices | None = None,
-		input_provider: InputProvider | None = None,
-		engine_limiter: ExecutionLimiter | None = None,
-		workflow_runtime: WorkflowRuntime | None = None,
-		metadata: dict[str, Any] | None = None,
+		*,
+		definition: AgentDefinition,
+		models: AgentModels,
+		resources: AgentResources | None = None,
 	) -> None:
-		self.name = name
-		self._registered_name = name
-		self.description = description
-		self._system_prompt = system_prompt
-		self._runtime = runtime
+		resources = resources if resources is not None else AgentResources()
+		scheduling = resources.scheduling if resources.scheduling is not None else AgentScheduling()
+		self.name = definition.name
+		self._registered_name = definition.name
+		self.description = definition.description
+		self._system_prompt = definition.system_prompt
+		self._runtime = definition.runtime
 		self._plugin_manager = PluginManager(plugins)
-		self._strategy, self._strategy_reason = select_strategy(plugins, runtime.strategy, runtime.routing.mode)
-		self._default_model = default_model
-		self._fallback_model = fallback_model
-		self._utility_model = utility_model
-		self._session_manager = session_manager or SessionManager(name)
-		self._registry = registry or ToolRegistry()
-		self._services = services or ExecutionServices(artifact_store=artifact_store)
-		if self._services.run_control is None:
-			self._services = replace(self._services, run_control=RunControlRegistry())
-		self._input_provider = input_provider or PassthroughInputProvider()
-		self._workflow_runtime = workflow_runtime or create_workflow_runtime()
-		self._metadata = dict_or_empty(metadata, "metadata")
+		self._strategy, self._strategy_reason = select_strategy(plugins, definition.runtime.strategy)
+		self._default_model = models.default
+		self._fallback_model = models.fallback
+		self._utility_model = models.utility
+		self._bind_resources(resources, scheduling)
+		self._metadata = dict_or_empty(definition.metadata, "metadata")
+		self._streams = RunStreams()
+		self._close_task: asyncio.Task | None = None
 		queue_timeout = self._runtime.concurrency.queue_timeout
-		self._engine_limiter = engine_limiter or ExecutionLimiter()
+		self._engine_limiter = ExecutionLimiter() if scheduling.engine_limiter is None else scheduling.engine_limiter
 		self._agent_limiter = ExecutionLimiter(
 			self._runtime.concurrency.max_agent_concurrent_runs,
 			queue_timeout,
-			name=f"agent:{name}",
+			name=f"agent:{definition.name}",
 		)
 		self._session_gate = SessionExecutionGate(
 			self._runtime.concurrency.max_session_concurrent_runs,
@@ -157,7 +178,24 @@ class Agent:
 			tools = plugin.get_tools()
 			self._registry.register_many(tools)
 		self._registry.freeze()
-		logger.info(f"Agent '{name}' loaded: {len(plugins)} plugins, {self._registry.count} tools")
+		logger.info(f"Agent '{definition.name}' loaded: {len(plugins)} plugins, {self._registry.count} tools")
+
+	def _bind_resources(self, resources: AgentResources, scheduling: AgentScheduling) -> None:
+		self._session_manager = (
+			SessionManager(self.name) if resources.session_manager is None else resources.session_manager
+		)
+		self._registry = ToolRegistry() if resources.registry is None else resources.registry
+		self._services = ExecutionServices() if resources.services is None else resources.services
+		if self._services.run_control is None:
+			self._services = replace(self._services, run_control=RunControlRegistry())
+		assert self._services.run_control is not None
+		self._run_control = self._services.run_control
+		self._input_provider = (
+			PassthroughInputProvider() if resources.input_provider is None else resources.input_provider
+		)
+		self._workflow_runtime = (
+			create_workflow_runtime() if scheduling.workflow_runtime is None else scheduling.workflow_runtime
+		)
 
 	@property
 	def registered_name(self) -> str:
@@ -230,9 +268,7 @@ class Agent:
 				user_message=message,
 				session_id=session_id,
 				stream=False,
-				llm_options=llm_options,
-				run_options=run_options,
-				metadata=metadata,
+				context=RunContext(llm_options=llm_options, run_options=run_options, metadata=metadata),
 			)
 		)
 
@@ -252,9 +288,7 @@ class Agent:
 				inject_messages=messages,
 				session_id=session_id,
 				stream=False,
-				llm_options=llm_options,
-				run_options=run_options,
-				metadata=metadata,
+				context=RunContext(llm_options=llm_options, run_options=run_options, metadata=metadata),
 			)
 		)
 
@@ -270,9 +304,7 @@ class Agent:
 		return self._execute_stream(
 			user_message=message,
 			session_id=session_id,
-			llm_options=llm_options,
-			run_options=run_options,
-			metadata=metadata,
+			context=RunContext(llm_options=llm_options, run_options=run_options, metadata=metadata),
 		)
 
 	def stream_with_messages(
@@ -289,9 +321,7 @@ class Agent:
 			user_message=user_msg,
 			inject_messages=messages,
 			session_id=session_id,
-			llm_options=llm_options,
-			run_options=run_options,
-			metadata=metadata,
+			context=RunContext(llm_options=llm_options, run_options=run_options, metadata=metadata),
 		)
 
 	async def fork_run(self, run_id: str, checkpoint_id: str, *, metadata: dict | None = None) -> ForkedRun:
@@ -319,7 +349,7 @@ class Agent:
 		target = {**source, "session_id": branch.session_id, "run_id": branch.run_id}
 		scopes = self._plugin_manager.fork_scopes(state.get("plugin_scopes", {}), source, target, state["fork_state"])
 		seed = fork_checkpoint(checkpoint, branch, scopes, continuation, self._strategy.state_version)
-		with self._services.run_control.claim(branch.run_id):
+		with self._run_control.claim(branch.run_id):
 			if await store.latest(branch.run_id) is not None:
 				raise ValueError("Generated branch run ID already exists")
 			try:
@@ -414,7 +444,11 @@ class Agent:
 			checkpoint_store=self._services.checkpoint_store,
 			metadata=dict_or_empty(metadata, "metadata"),
 		)
-		return self._claimed_stream(run_id, lambda: self._workflow_runtime.resume(request))
+		return self._claimed_stream(
+			run_id,
+			lambda: self._workflow_runtime.resume(request),
+			RunOptions.from_dict(run_options).interaction_channel,
+		)
 
 	async def _resume_from_workflow_plan(
 		self,
@@ -439,9 +473,7 @@ class Agent:
 			request = RunRequest.create(
 				user_message=message,
 				session_id=session_id,
-				llm_options=llm_options,
-				run_options=run_options,
-				metadata=request_metadata,
+				context=RunContext(llm_options=llm_options, run_options=run_options, metadata=request_metadata),
 			)
 			ctx = self._execution_context(request)
 			executor = self._create_executor(ctx)
@@ -470,6 +502,25 @@ class Agent:
 				or current.sequence != plan.snapshot.get("sequence", current.sequence)
 			):
 				raise ValueError("Checkpoint changed while waiting for a slot. Retry resume")
+
+	async def call_host_operation(self, operation: str, session_id: str) -> object:
+		"""Run declared host operations under lifecycle ownership. 在生命周期管理下执行声明的宿主操作。"""
+		return await self._streams.call(lambda: self._host_operation(operation, session_id))
+
+	async def _host_operation(self, operation: str, session_id: str) -> object:
+		if not session_id or not session_id.strip():
+			raise ValueError("session_id must be nonempty")
+		providers = [p for p in self._plugin_manager.plugins if operation in p.host_operations]
+		if len(providers) != 1:
+			raise ValueError(f"Host operation {operation} requires exactly one loaded provider")
+		provider = providers[0]
+		ctx = ExecutionContext(services=self._services)
+		ctx.state.metadata.update(agent_name=self.registered_name, session_id=session_id)
+		with model_run(ctx, self._plugin_manager):
+			if operation in provider.exclusive_host_operations:
+				async with self._session_gate.exclusive(session_id):
+					return await provider.call_host_operation(operation, ctx)
+			return await provider.call_host_operation(operation, ctx)
 
 	async def get_session(self, session_id: str) -> Session | None:
 		return await self._session_manager.get(session_id)
@@ -536,7 +587,24 @@ class Agent:
 			yield
 
 	async def close(self) -> None:
-		await close_plugins(self._plugin_manager.plugins)
+		self.stop_admission()
+		if self._close_task is None or self._close_task.done() and self._close_task.exception() is not None:
+			self._close_task = asyncio.create_task(self._close_resources())
+		await asyncio.shield(self._close_task)
+
+	def check_shutdown(self) -> None:
+		self._streams.check_shutdown()
+
+	def stop_admission(self) -> None:
+		"""Reject new runs before shutdown starts awaiting resources. 关闭开始等待资源前拒绝新运行。"""
+		self._streams.stop_admission()
+
+	async def _close_resources(self) -> None:
+		results: list[object] = list(await asyncio.gather(self._streams.close(), return_exceptions=True))
+		results.extend(await asyncio.gather(close_plugins(self._plugin_manager.plugins), return_exceptions=True))
+		errors = [error for error in results if isinstance(error, BaseException)]
+		if errors:
+			raise BaseExceptionGroup("Agent cleanup failed", errors)
 
 	def _execute_stream(
 		self,
@@ -544,33 +612,50 @@ class Agent:
 		session_id: str = "",
 		inject_messages: list[dict] | None = None,
 		stream: bool = True,
-		llm_options: dict | None = None,
-		run_options: dict | None = None,
-		metadata: dict | None = None,
+		*,
+		context: RunContext | None = None,
 	) -> AsyncGenerator[Event, None]:
 		"""Process input and write back the session before delivering the terminal event. 处理输入，在终止事件前写回会话。"""
+		context = context if context is not None else RunContext()
 		request = RunRequest.create(
 			user_message=user_message,
 			session_id=session_id,
 			stream=stream,
 			messages=inject_messages,
-			llm_options=llm_options,
-			run_options=run_options,
-			metadata=metadata,
+			context=context,
 		)
-		return self._claimed_stream(request.metadata["run_id"], lambda: self._execute_request(request))
+		return self._claimed_stream(
+			request.metadata["run_id"], lambda: self._execute_request(request), request.options.interaction_channel
+		)
 
-	async def _claimed_stream(
-		self, run_id: str, open_stream: Callable[[], AsyncIterator[Event]]
+	def _claimed_stream(
+		self, run_id: str, open_stream: Callable[[], AsyncIterator[Event]], channel: InteractionChannel | None = None
 	) -> AsyncGenerator[Event, None]:
-		with self._services.run_control.claim(run_id):
-			async with managed_stream(open_stream()) as events:
-				async for event in events:
-					if event.type in TERMINAL_EVENTS:
-						break
-					yield event
-				else:
-					return
+		self._streams.require_open()
+		return self._streams.stream(lambda: self._owned_stream(run_id, open_stream, channel))
+
+	async def _owned_stream(
+		self, run_id: str, open_stream: Callable[[], AsyncIterator[Event]], channel: InteractionChannel | None = None
+	) -> AsyncGenerator[Event, None]:
+		if channel is not None:
+			channel.bind(run_id)
+		reason: Literal["run_finished", "run_cancelled"] = "run_finished"
+		try:
+			with self._run_control.claim(run_id):
+				async with managed_stream(open_stream()) as events:
+					async for event in events:
+						if event.type in TERMINAL_EVENTS:
+							if event.type == EventType.CANCELLED:
+								reason = "run_cancelled"
+							break
+						yield event
+					else:
+						return
+		finally:
+			if channel is not None:
+				if isinstance(sys.exception(), (asyncio.CancelledError, CancelledError, GeneratorExit)):
+					reason = "run_cancelled"
+				channel.close(reason)
 		yield event
 
 	async def _execute_request(self, request: RunRequest) -> AsyncGenerator[Event, None]:
@@ -629,13 +714,13 @@ class Agent:
 		services = replace(self._services)
 		ctx = ExecutionContext(config=config, services=services, utility_model=self._utility_model)
 		model_info = model_info_from_models(self._default_model, self._fallback_model, self._utility_model)
-		routing_mode = self._runtime.routing.mode
+		strategy = self._strategy.name
 		agent_info = agent_info_from_runtime(
 			name=self.registered_name,
 			description=self.description,
 			workspace=self._runtime.workspace,
 			session_id=request.session_id,
-			routing_mode=routing_mode,
+			strategy=strategy,
 		)
 		ctx.runtime.agent_owner = self
 		ctx.runtime.model_info = model_info
@@ -646,16 +731,14 @@ class Agent:
 			ctx.state.metadata.update(self._metadata)
 		if request.metadata:
 			ctx.state.metadata.update(request.metadata)
-		depth = ctx.state.metadata.get("agent_call_depth", 0)
-		if type(depth) is not int or depth < 0:
-			raise ValueError("agent_call_depth must be a nonnegative integer")
-		ctx.runtime.agent_call_depth = depth
+		from axc_agent_engine.tasks.binding import apply_task_binding
+
+		apply_task_binding(ctx)
 		ctx.state.metadata["agent_name"] = self.registered_name
 		ctx.state.metadata["session_id"] = request.session_id
 		if request.llm_options:
 			ctx.runtime.llm_options = dict(request.llm_options)
-		ctx.runtime.approval_queue = request.options.approval_queue
-		ctx.runtime.response_queue = request.options.response_queue
+		ctx.runtime.interaction_channel = request.options.interaction_channel
 		return ctx
 
 	def _create_executor(self, ctx: ExecutionContext) -> Executor:

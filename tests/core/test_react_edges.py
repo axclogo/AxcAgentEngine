@@ -106,7 +106,7 @@ def official_loop(ctx=None, plugins=None, handoff=None, checkpoint=None):
 async def test_react_kernel_sets_start_time_and_reports_timeout():
 	ctx = ExecutionContext(config=ExecutionConfig(total_timeout=0.5, max_rounds=2))
 	kernel = official_loop(ctx)
-	kernel.runtime._start_time -= 1
+	kernel.runtime.started_at -= 1
 
 	events = [event async for event in kernel.run("hi", None)]
 
@@ -221,14 +221,11 @@ async def test_react_turn_runner_stream_fallback_event_filter_and_tool_flow_erro
 
 @pytest.mark.asyncio
 async def test_tool_call_flow_can_suppress_events_and_por_event_filter():
+	async def execute(args, ctx):
+		return ToolOutput.text("ok")
+
 	registry = ToolRegistry()
-	registry.register(
-		ToolDefinition(
-			name="x",
-			execute=lambda args, ctx: ToolOutput.text("ok"),
-			is_read_only=True,
-		)
-	)
+	registry.register(ToolDefinition(name="x", execute=execute, is_read_only=True, display_name="测试工具"))
 	flow = ToolCallFlow(registry, PluginManager([]), ExecutionContext(), MessageStore())
 	result = await flow.run(
 		[

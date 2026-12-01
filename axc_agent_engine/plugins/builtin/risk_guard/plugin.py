@@ -24,6 +24,8 @@ class RiskGuardPlugin(BasePlugin):
 	priority = 7
 	version = "1.0.0"
 	config_schema = RISK_GUARD_CONFIG_SCHEMA
+	tool_declarations = ()
+	capability_declarations = ()
 
 	def initialize(self, config: dict, plugin_ctx: "PluginContext" = None) -> None:
 		self._custom_rules = config.get("rules", [])

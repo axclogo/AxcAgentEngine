@@ -11,7 +11,7 @@ from axc_agent_engine.sidecar.eval import (
 )
 from axc_agent_engine.sidecar.eval.judge import LLMJudge
 from axc_agent_engine.sidecar.eval.report import generate_report
-from axc_agent_engine.sidecar.eval.runner import EvalCaseExecutor, EvalScorer
+from axc_agent_engine.sidecar.eval.runner import EvalCaseExecutor, EvalRunContext, EvalScorer
 
 
 class FakeAgent:
@@ -87,11 +87,13 @@ async def test_eval_runner_passes_run_request_context_per_case():
 	]
 
 	await runner.run_cases(
-		cases,
-		run_options={"run_id": "batch", "stream_idle_timeout": 9},
-		metadata={"external_trace_id": "trace-1001", "tenant": "t1"},
-		case_run_options=lambda case, index: {"run_id": "explicit-c1"} if index == 0 else {"stream": False},
-		case_metadata=lambda case, index: {"eval_case_id": "override-c1"} if index == 0 else {"case_tag": "second"},
+		cases=cases,
+		context=EvalRunContext(
+			run_options={"run_id": "batch", "stream_idle_timeout": 9},
+			metadata={"external_trace_id": "trace-1001", "tenant": "t1"},
+			case_run_options=lambda case, index: {"run_id": "explicit-c1"} if index == 0 else {"stream": False},
+			case_metadata=lambda case, index: {"eval_case_id": "override-c1"} if index == 0 else {"case_tag": "second"},
+		),
 	)
 
 	first, second = engine.agent.calls
@@ -112,8 +114,7 @@ async def test_eval_runner_derives_case_run_id_from_metadata_run_id():
 	runner = EvalRunner(engine, "agent")
 
 	await runner.run_cases(
-		[EvalCase(input="a", case_id="c1")],
-		metadata={"run_id": "batch", "tenant": "t1"},
+		cases=[EvalCase(input="a", case_id="c1")], context=EvalRunContext(metadata={"run_id": "batch", "tenant": "t1"})
 	)
 
 	call = engine.agent.calls[0]
@@ -127,9 +128,10 @@ async def test_eval_runner_honors_explicit_case_metadata_run_id():
 	runner = EvalRunner(engine, "agent")
 
 	await runner.run_cases(
-		[EvalCase(input="a", case_id="c1")],
-		run_options={"stream": False},
-		case_metadata=lambda case, index: {"run_id": "case-meta"},
+		cases=[EvalCase(input="a", case_id="c1")],
+		context=EvalRunContext(
+			run_options={"stream": False}, case_metadata=lambda case, index: {"run_id": "case-meta"}
+		),
 	)
 
 	call = engine.agent.calls[0]
@@ -143,9 +145,11 @@ async def test_eval_runner_rejects_case_run_id_conflict():
 	runner = EvalRunner(FakeEngine(), "agent")
 	with pytest.raises(ValueError, match="run_options.run_id conflicts with metadata.run_id"):
 		await runner.run_cases(
-			[EvalCase(input="a", case_id="c1")],
-			case_run_options=lambda case, index: {"run_id": "option"},
-			case_metadata=lambda case, index: {"run_id": "metadata"},
+			cases=[EvalCase(input="a", case_id="c1")],
+			context=EvalRunContext(
+				case_run_options=lambda case, index: {"run_id": "option"},
+				case_metadata=lambda case, index: {"run_id": "metadata"},
+			),
 		)
 
 
@@ -155,9 +159,8 @@ async def test_eval_runner_rejects_conflicting_run_ids():
 	runner = EvalRunner(FakeEngine(), "agent")
 	with pytest.raises(ValueError, match="run_options.run_id conflicts with metadata.run_id"):
 		await runner.run_cases(
-			[EvalCase(input="a", case_id="c1")],
-			run_options={"run_id": "batch"},
-			metadata={"run_id": "other"},
+			cases=[EvalCase(input="a", case_id="c1")],
+			context=EvalRunContext(run_options={"run_id": "batch"}, metadata={"run_id": "other"}),
 		)
 
 
@@ -166,14 +169,16 @@ async def test_eval_runner_rejects_invalid_context_factories_and_zero_run_id():
 
 	runner = EvalRunner(FakeEngine(), "agent")
 	with pytest.raises(TypeError, match="case_run_options must return a dict"):
-		await runner.run_cases([EvalCase(input="a", case_id="c1")], case_run_options=lambda case, index: "bad")
+		await runner.run_cases(
+			cases=[EvalCase(input="a", case_id="c1")],
+			context=EvalRunContext(case_run_options=lambda case, index: "bad"),
+		)
 	with pytest.raises(TypeError, match="metadata must be a dict"):
-		await runner.run_cases([EvalCase(input="a", case_id="c1")], metadata="bad")
+		await runner.run_cases(cases=[EvalCase(input="a", case_id="c1")], context=EvalRunContext(metadata="bad"))
 
 	await runner.run_cases(
-		[EvalCase(input="a", case_id="c1")],
-		run_options={"run_id": 0},
-		metadata={"run_id": 0},
+		cases=[EvalCase(input="a", case_id="c1")],
+		context=EvalRunContext(run_options={"run_id": 0}, metadata={"run_id": 0}),
 	)
 	call = runner._engine.agent.calls[-1]
 	assert call["run_options"]["run_id"] == "0:c1"

@@ -1,9 +1,9 @@
 """Graph audit event recording. 记录图操作的审计事件。"""
 
 import time
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
-from axc_agent_engine.core.errors import ErrorEnvelope
+from axc_agent_engine.plugins.builtin.common import ToolAuditIdentity, ToolAuditOutcome
 
 from .config import GraphConfig
 
@@ -19,13 +19,10 @@ class GraphAuditRecorder:
 		self,
 		exec_ctx: "ExecutionContext | None",
 		event_type: str,
-		tool_name: str,
-		capability: str,
-		risk_level: str,
 		started: float,
-		allowed: bool,
-		metadata: dict[str, Any],
-		error: ErrorEnvelope | None = None,
+		*,
+		identity: ToolAuditIdentity,
+		outcome: ToolAuditOutcome,
 	) -> None:
 		if not self._config.audit_enabled or not exec_ctx or not exec_ctx.services.audit_sink:
 			return
@@ -37,12 +34,12 @@ class GraphAuditRecorder:
 				type=event_type,
 				actor=str(state_metadata.get("user_id") or state_metadata.get("agent_name") or ""),
 				session_id=str(state_metadata.get("session_id") or ""),
-				tool_name=tool_name,
-				capability=capability,
-				risk_level=risk_level,
-				allowed=allowed,
+				tool_name=identity.tool_name,
+				capability=identity.capability,
+				risk_level=identity.risk_level,
+				allowed=outcome.allowed,
 				duration_ms=int((time.time() - started) * 1000),
-				error=error.to_dict() if error else {},
-				metadata={**metadata, "namespace": self._config.namespace},
+				error=outcome.error.to_dict() if outcome.error else {},
+				metadata={**outcome.metadata, "namespace": self._config.namespace},
 			)
 		)

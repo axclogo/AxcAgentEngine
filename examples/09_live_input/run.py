@@ -15,6 +15,8 @@ from axc_agent_engine import (
 	LLMStreamChunk,
 	PluginRegistry,
 )
+from axc_agent_engine.core.context import ExecutionServices
+from axc_agent_engine.engine import EngineServices
 from axc_agent_engine.plugins.builtin import PORPlugin
 
 
@@ -56,7 +58,9 @@ async def main(cancel=False, fork=False):
 	registry = PluginRegistry()
 	registry.register(PORPlugin)
 	store = InMemoryCheckpointStore()
-	engine = Engine(plugin_registry=registry, checkpoint_store=store)
+	engine = Engine(
+		plugin_registry=registry, services=EngineServices(execution=ExecutionServices(checkpoint_store=store))
+	)
 	model = DemoModel()
 	try:
 		agent = engine.load_agent_template(str(Path(__file__).with_name("agent.yaml"))).instantiate(

@@ -9,7 +9,7 @@ from axc_agent_engine.plugins.builtin.graph.plugin import GraphPlugin
 from axc_agent_engine.plugins.builtin.graph.policy import GraphPolicy
 from axc_agent_engine.plugins.builtin.graph.presenter import GraphPresenter
 from axc_agent_engine.plugins.builtin.graph.service import GraphService
-from axc_agent_engine.plugins.builtin.graph.source_loader import GraphSourceLoader
+from axc_agent_engine.plugins.builtin.graph.source_loader import GraphSourceAccess, GraphSourceLoader
 from axc_agent_engine.plugins.builtin.graph.support import InMemoryGraphStore
 from axc_agent_engine.plugins.builtin.graph.tool_handlers import GraphToolHandlers
 from axc_agent_engine.storage.artifact_store import InMemoryArtifactStore
@@ -284,13 +284,15 @@ def test_graph_source_loader_limits_validation_and_store_errors(tmp_path):
 		],
 	}
 	loader = GraphSourceLoader(
-		config,
-		store,
-		GraphPolicy({"person"}, set(), {"KNOWS"}, set()),
-		errors,
-		lambda path: (items["entities"], items["relations"]),
-		lambda: len(store.entities),
-		lambda: len(store.relations),
+		config=config,
+		store=store,
+		policy=GraphPolicy({"person"}, set(), {"KNOWS"}, set()),
+		load_errors=errors,
+		sources=GraphSourceAccess(
+			read_source=lambda path: (items["entities"], items["relations"]),
+			entity_count=lambda: len(store.entities),
+			relation_count=lambda: len(store.relations),
+		),
 	)
 	with pytest.raises(ValueError, match="not allowed"):
 		loader.load()
@@ -311,13 +313,15 @@ def test_graph_source_loader_records_store_exceptions(tmp_path):
 			raise RuntimeError("relation boom")
 
 	loader = GraphSourceLoader(
-		config,
-		Store(),
-		GraphPolicy(set(), set(), set(), set()),
-		errors,
-		lambda path: ([{"id": "e", "name": "E"}], [{"id": "r", "source": "A", "target": "B"}]),
-		lambda: 0,
-		lambda: 0,
+		config=config,
+		store=Store(),
+		policy=GraphPolicy(set(), set(), set(), set()),
+		load_errors=errors,
+		sources=GraphSourceAccess(
+			read_source=lambda path: ([{"id": "e", "name": "E"}], [{"id": "r", "source": "A", "target": "B"}]),
+			entity_count=lambda: 0,
+			relation_count=lambda: 0,
+		),
 	)
 	with pytest.raises(RuntimeError, match="entity boom"):
 		loader.load()

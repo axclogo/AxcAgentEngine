@@ -55,7 +55,7 @@ async def test_sync_response_cache_hit_and_llm_options_are_forwarded(monkeypatch
 
 	assert message["content"] == "ok"
 	assert provider.chat_calls[0][0] == [{"role": "user", "content": "hi"}]
-	assert provider.chat_calls[0][2] == {"parallel_tool_calls": True, "temperature": 0.2}
+	assert provider.chat_calls[0][2] == {"thinking": "auto", "parallel_tool_calls": True, "temperature": 0.2}
 	assert [event.type for event in events] == [EventType.CACHE_HIT, EventType.COST_UPDATE]
 	assert events[0].metadata == {"cached_tokens": 1, "cache_type": "prompt"}
 

@@ -11,6 +11,7 @@ from axc_agent_engine.core.errors import ConfigValueError
 from axc_agent_engine.core.schema import ToolDefinition
 from axc_agent_engine.plugins.base import BasePlugin
 from axc_agent_engine.plugins.builtin.config_schemas import SESSIONS_CONFIG_SCHEMA
+from axc_agent_engine.plugins.builtin.declarations import CAPABILITY_DECLARATIONS, TOOL_DECLARATIONS, TOOL_DESCRIPTIONS
 from axc_agent_engine.plugins.builtin.sessions.protocol import (
 	SessionCaller,
 	SessionInfo,
@@ -40,6 +41,8 @@ class SessionsPlugin(BasePlugin):
 	priority = 40
 	version = "1.0.0"
 	config_schema = SESSIONS_CONFIG_SCHEMA
+	tool_declarations = TOOL_DECLARATIONS["sessions"]
+	capability_declarations = CAPABILITY_DECLARATIONS["sessions"]
 
 	def initialize(self, config: dict, plugin_ctx: PluginContext) -> None:
 		"""Read configuration and bind the host session service. 读取配置并绑定宿主会话服务。"""
@@ -68,7 +71,8 @@ class SessionsPlugin(BasePlugin):
 		"""Build the session_list tool. 构建 session_list 工具。"""
 		return ToolDefinition(
 			name="session_list",
-			description="列出当前用户可见的会话，可按 Agent、标题、状态和更新时间筛选",
+			display_name="列出会话",
+			description=TOOL_DESCRIPTIONS["session_list"],
 			parameters={
 				"type": "object",
 				"properties": {
@@ -96,7 +100,8 @@ class SessionsPlugin(BasePlugin):
 		"""Build the session_read tool. 构建 session_read 工具。"""
 		return ToolDefinition(
 			name="session_read",
-			description="读取另一个会话的文本消息，只返回用户和助手的正文",
+			display_name="读取会话",
+			description=TOOL_DESCRIPTIONS["session_read"],
 			parameters={
 				"type": "object",
 				"properties": {
@@ -123,7 +128,8 @@ class SessionsPlugin(BasePlugin):
 		"""Build the session_send tool. 构建 session_send 工具。"""
 		return ToolDefinition(
 			name="session_send",
-			description="向另一个会话发送消息并立即返回，对方完成后会收到通知",
+			display_name="发送会话消息",
+			description=TOOL_DESCRIPTIONS["session_send"],
 			parameters={
 				"type": "object",
 				"properties": {
@@ -143,7 +149,8 @@ class SessionsPlugin(BasePlugin):
 		"""Build the session_stop tool. 构建 session_stop 工具。"""
 		return ToolDefinition(
 			name="session_stop",
-			description="停止另一个会话当前的运行；空闲会话是无操作，不会连带停止它派出的会话",
+			display_name="停止会话",
+			description=TOOL_DESCRIPTIONS["session_stop"],
 			parameters={
 				"type": "object",
 				"properties": {"session_id": {"type": "string", "description": "目标会话 ID"}},
@@ -160,7 +167,8 @@ class SessionsPlugin(BasePlugin):
 		"""Build the session_create tool. 构建 session_create 工具。"""
 		return ToolDefinition(
 			name="session_create",
-			description="用指定 Agent 新建会话并发送首条任务，立即返回会话 ID",
+			display_name="创建会话",
+			description=TOOL_DESCRIPTIONS["session_create"],
 			parameters={
 				"type": "object",
 				"properties": {
@@ -181,7 +189,8 @@ class SessionsPlugin(BasePlugin):
 		"""Build the session_watch tool. 构建 session_watch 工具。"""
 		return ToolDefinition(
 			name="session_watch",
-			description="订阅或取消订阅一个会话的完成通知",
+			display_name="订阅会话通知",
+			description=TOOL_DESCRIPTIONS["session_watch"],
 			parameters={
 				"type": "object",
 				"properties": {
@@ -201,7 +210,8 @@ class SessionsPlugin(BasePlugin):
 		"""Build the session_wait tool. 构建 session_wait 工具。"""
 		return ToolDefinition(
 			name="session_wait",
-			description="等待当前会话收到新输入（用户插话或后台会话完成通知），只返回是否超时",
+			display_name="等待会话输入",
+			description=TOOL_DESCRIPTIONS["session_wait"],
 			parameters={
 				"type": "object",
 				"properties": {
@@ -421,6 +431,7 @@ class SessionsPlugin(BasePlugin):
 				return "granted"
 			if (target, level) in state["denied"]:
 				return "denied"
+			assert self._service is not None
 			result = await self._service.authorize(caller.to_dict(), target, level, self._cross_agent)
 			if result not in {"granted", "denied", "unavailable"}:
 				raise TypeError("SessionService.authorize must return granted, denied or unavailable")

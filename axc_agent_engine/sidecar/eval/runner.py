@@ -157,6 +157,26 @@ class EvalScorer:
 		return score / parts
 
 
+@dataclass(frozen=True)
+class EvalRunContext:
+	"""Base attribution and per-case context factories. 基础归属与逐用例上下文工厂。"""
+
+	run_options: dict | None = None
+	metadata: dict | None = None
+	case_run_options: CaseOptionsFactory | None = None
+	case_metadata: CaseOptionsFactory | None = None
+
+
+@dataclass(frozen=True)
+class EvalCaseContext:
+	"""Normalized base options and case-specific factories. 规范化基础选项与用例工厂。"""
+
+	base_run_options: dict
+	base_metadata: dict
+	case_run_options: CaseOptionsFactory | None
+	case_metadata: CaseOptionsFactory | None
+
+
 class EvalRunner:
 	"""Evaluation runner.
 	评估执行器。"""
@@ -181,21 +201,20 @@ class EvalRunner:
 		judge_llm: Any = None,
 		custom_judge: Callable[[EvalCase, EvalResult], float] | None = None,
 		run_id: str = "",
-		run_options: dict | None = None,
-		metadata: dict | None = None,
-		case_run_options: CaseOptionsFactory | None = None,
-		case_metadata: CaseOptionsFactory | None = None,
+		*,
+		context: EvalRunContext | None = None,
 	) -> list[EvalResult]:
 		"""Run evaluation cases.
 		执行评估用例。"""
+		context = context if context is not None else EvalRunContext()
 		agent = self._engine.get_agent(self._agent_name)
 		if not agent:
 			raise ValueError(f"Agent '{self._agent_name}' 未找到")
 		from axc_agent_engine.sidecar.eval.judge import LLMJudge
 
 		judge = LLMJudge(judge_llm) if judge_llm else None
-		base_run_options = dict_or_empty(run_options, "run_options")
-		base_metadata = dict_or_empty(metadata, "metadata")
+		base_run_options = dict_or_empty(context.run_options, "run_options")
+		base_metadata = dict_or_empty(context.metadata, "metadata")
 		sync_run_id(base_run_options, base_metadata)
 		base_run_id = context_run_id(base_run_options) or context_run_id(base_metadata)
 		run_id = run_id or base_run_id or uuid.uuid4().hex[:12]
@@ -207,13 +226,15 @@ class EvalRunner:
 			case_id = case.case_id or f"case_{i}"
 			case = await self._apply_annotation(case, case_id)
 			effective_options, effective_metadata = self._case_request_context(
-				case,
-				i,
-				case_id,
-				base_run_options,
-				base_metadata,
-				case_run_options,
-				case_metadata,
+				case=case,
+				index=i,
+				case_id=case_id,
+				context=EvalCaseContext(
+					base_run_options=base_run_options,
+					base_metadata=base_metadata,
+					case_run_options=context.case_run_options,
+					case_metadata=context.case_metadata,
+				),
 			)
 			result = await self._run_single(agent, case, case_id, effective_options, effective_metadata)
 			await self._scorer.score(case, result, judge, custom_judge)
@@ -228,23 +249,19 @@ class EvalRunner:
 		judge_llm: Any = None,
 		custom_judge: Callable[[EvalCase, EvalResult], float] | None = None,
 		run_id: str = "",
-		run_options: dict | None = None,
-		metadata: dict | None = None,
-		case_run_options: CaseOptionsFactory | None = None,
-		case_metadata: CaseOptionsFactory | None = None,
+		*,
+		context: EvalRunContext | None = None,
 	) -> list[EvalResult]:
+		context = context if context is not None else EvalRunContext()
 		if self._store:
 			for case in dataset.cases:
 				await self._store.save_case(dataset.suite_id, case)
 		return await self.run_cases(
-			dataset.cases,
+			cases=dataset.cases,
 			judge_llm=judge_llm,
 			custom_judge=custom_judge,
 			run_id=run_id or dataset.suite_id,
-			run_options=run_options,
-			metadata=metadata,
-			case_run_options=case_run_options,
-			case_metadata=case_metadata,
+			context=context,
 		)
 
 	async def run_suite(
@@ -253,23 +270,19 @@ class EvalRunner:
 		judge_llm: Any = None,
 		custom_judge: Callable[[EvalCase, EvalResult], float] | None = None,
 		run_id: str = "",
-		run_options: dict | None = None,
-		metadata: dict | None = None,
-		case_run_options: CaseOptionsFactory | None = None,
-		case_metadata: CaseOptionsFactory | None = None,
+		*,
+		context: EvalRunContext | None = None,
 	) -> list[EvalResult]:
+		context = context if context is not None else EvalRunContext()
 		if not self._store:
 			raise ValueError("EvalStore is required to run a stored suite")
 		cases = await self._store.list_cases(suite_id)
 		return await self.run_cases(
-			cases,
+			cases=cases,
 			judge_llm=judge_llm,
 			custom_judge=custom_judge,
 			run_id=run_id or suite_id,
-			run_options=run_options,
-			metadata=metadata,
-			case_run_options=case_run_options,
-			case_metadata=case_metadata,
+			context=context,
 		)
 
 	async def _run_single(
@@ -310,17 +323,10 @@ class EvalRunner:
 		)
 
 	def _case_request_context(
-		self,
-		case: EvalCase,
-		index: int,
-		case_id: str,
-		base_run_options: dict,
-		base_metadata: dict,
-		case_run_options: CaseOptionsFactory | None,
-		case_metadata: CaseOptionsFactory | None,
+		self, case: EvalCase, index: int, case_id: str, *, context: EvalCaseContext
 	) -> tuple[dict, dict]:
-		options = self._case_run_options(case, index, case_id, base_run_options, case_run_options)
-		metadata = self._case_metadata(case, index, case_id, base_metadata, case_metadata)
+		options = self._case_run_options(case, index, case_id, context.base_run_options, context.case_run_options)
+		metadata = self._case_metadata(case, index, case_id, context.base_metadata, context.case_metadata)
 		return normalize_run_context(options, metadata)
 
 	def _case_run_options(

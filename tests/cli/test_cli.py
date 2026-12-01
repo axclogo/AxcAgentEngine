@@ -221,8 +221,8 @@ def test_cli_plugin_registry_contains_builtins():
 			"por",
 		),
 		("plugins: {react: {enabled: true}}", "single_enabled", "react"),
-		("runtime: {routing: {mode: react_only}}", "runtime_routing", "react"),
-		("", "runtime_routing", "por"),
+		("runtime: {strategy: react}\nplugins: {react: {enabled: true}}", "explicit", "react"),
+		("plugins: {por: {enabled: true, mode: auto}}", "single_enabled", "por"),
 	],
 )
 def test_inspect_reports_resolved_configuration_without_credentials(
@@ -240,7 +240,7 @@ def test_inspect_reports_resolved_configuration_without_credentials(
 	assert result["strategy"]["name"] == driver
 	assert result["strategy"]["reason"] == reason
 	assert result["policy"] == "CapabilityPolicyEvaluator"
-	if reason == "explicit":
+	if reason == "explicit" and driver == "por":
 		assert result["strategy"]["settings"] == {"mode": "auto", "max_parallel_steps": 4}
 		assert [tool["name"] for tool in result["tools"]] == ["get_time"]
 		assert result["plugins"] == ["builtin_tools", "por"]

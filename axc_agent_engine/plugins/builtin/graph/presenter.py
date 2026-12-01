@@ -21,13 +21,7 @@ class GraphPresenter:
 		encoded = json.dumps(payload, ensure_ascii=False, default=str)
 		store = artifact_store_from_context(context, self._plugin_ctx)
 		content, ref = await externalize_text(
-			encoded,
-			store,
-			self._config.max_result_bytes,
-			{"kind": kind, "namespace": self._config.namespace},
-			logger,
-			"graph",
-			2000,
+			encoded, store, self._config.max_result_bytes, {"kind": kind, "namespace": self._config.namespace}
 		)
 		if ref is None:
 			return ToolOutput(

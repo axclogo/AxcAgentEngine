@@ -9,7 +9,7 @@ from axc_agent_engine.plugins.builtin.common import bounded_int
 from axc_agent_engine.runtime.risk import check_shell_command
 from axc_agent_engine.runtime.sandbox_code import PythonSandboxExecutor
 from axc_agent_engine.runtime.sandbox_local import LocalSubprocessExecutor
-from axc_agent_engine.runtime.sandbox_models import CommandResult, CommandSpec
+from axc_agent_engine.runtime.sandbox_models import CommandSpec
 from axc_agent_engine.tools.tool_output import ToolOutput
 
 from .http_tools import MAX_TOOL_TIMEOUT
@@ -23,8 +23,8 @@ class BuiltinCommandTools:
 		path_policy: BuiltinPathPolicy | None = None,
 		presenter: BuiltinCommandPresenter | None = None,
 	) -> None:
-		self._path_policy = path_policy or BuiltinPathPolicy()
-		self._presenter = presenter or BuiltinCommandPresenter()
+		self._path_policy = BuiltinPathPolicy() if path_policy is None else path_policy
+		self._presenter = BuiltinCommandPresenter() if presenter is None else presenter
 
 	async def python_exec(self, args: dict[str, Any], context: dict[str, Any]) -> ToolOutput:
 		code = args.get("code", "")
@@ -167,7 +167,7 @@ async def ensure_venv(venv_dir: str, context: dict[str, Any]) -> str:
 	result = await executor.run(
 		CommandSpec(
 			argv=[sys.executable, "-m", "venv", venv_dir],
-			cwd=context.get("workspace") or None,
+			cwd=context.get("workspace") or "",
 			timeout=120,
 		)
 	)
@@ -178,12 +178,5 @@ async def ensure_venv(venv_dir: str, context: dict[str, Any]) -> str:
 
 def get_command_executor(context: dict[str, Any]):
 	"""Return configured command executor or the local restricted baseline. 选择配置的执行器或本地受限执行器。"""
-	return context.get("command_executor") or LocalSubprocessExecutor()
-
-
-async def store_command_artifacts(
-	result: CommandResult,
-	context: dict[str, Any],
-):
-	"""Build command output content and artifact refs. 构建命令结果内容和产物引用。"""
-	return await BuiltinCommandPresenter().store_artifacts(result, context)
+	executor = context.get("command_executor")
+	return LocalSubprocessExecutor() if executor is None else executor

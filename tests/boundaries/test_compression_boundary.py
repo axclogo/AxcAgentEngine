@@ -1,6 +1,9 @@
+from unittest.mock import AsyncMock
+
 import pytest
 
 from axc_agent_engine.core.context import ExecutionConfig, ExecutionContext
+from axc_agent_engine.engine import EngineServices, EngineStorage
 from axc_agent_engine.plugins import PluginContext
 from axc_agent_engine.plugins.builtin.compress.context.boundary import (
 	CompressionBoundary,
@@ -10,12 +13,16 @@ from axc_agent_engine.plugins.builtin.compress.context.boundary import (
 from axc_agent_engine.plugins.builtin.compress.plugin import CompressPlugin
 from axc_agent_engine.runtime.resources import ResourceRegistry
 from axc_agent_engine.tools.tool_output import ToolOutput
+from tests.host import host_engine
+from tests.models import TextProvider, scripted_text_model
 
 
 @pytest.mark.asyncio
 async def test_compress_plugin_persists_and_restores_boundary():
 	store = InMemoryCompressionBoundaryStore()
-	ctx = PluginContext(resources=ResourceRegistry({"boundary": store}))
+	ctx = PluginContext(
+		resources=ResourceRegistry({"boundary": store}), utility_model=TextProvider(AsyncMock(return_value="summary"))
+	)
 	plugin = CompressPlugin()
 	plugin.initialize(
 		{
@@ -42,6 +49,7 @@ async def test_compress_plugin_persists_and_restores_boundary():
 
 @pytest.mark.asyncio
 async def test_compress_plugin_restores_file_cache_after_summary():
+	@scripted_text_model
 	class LLM:
 		async def ask(self, prompt):
 			return "summary"
@@ -82,13 +90,14 @@ async def test_compress_plugin_restores_file_cache_after_summary():
 	restored.initialize({"boundary": {"resource": "boundary"}}, ctx)
 	exec_ctx = ExecutionContext(state=exec_ctx.state)
 	await restored.on_execution_start(exec_ctx)
-	messages = restored.transform_messages([{"role": "user", "content": "continue"}], exec_ctx)
+	messages = await restored.transform_messages([{"role": "user", "content": "continue"}], exec_ctx)
 	assert any("[恢复的文件缓存]" in m.get("content", "") for m in messages)
 	assert any("print('cached')" in m.get("content", "") for m in messages)
 
 
 @pytest.mark.asyncio
 async def test_compress_plugin_generates_and_persists_tool_summary():
+	@scripted_text_model
 	class LLM:
 		async def ask(self, prompt):
 			assert "file_read" in prompt
@@ -120,7 +129,7 @@ async def test_compress_plugin_generates_and_persists_tool_summary():
 	restored.initialize({"boundary": {"resource": "boundary"}}, ctx)
 	exec_ctx = ExecutionContext(state=exec_ctx.state)
 	await restored.on_execution_start(exec_ctx)
-	messages = restored.transform_messages([{"role": "user", "content": "continue"}], exec_ctx)
+	messages = await restored.transform_messages([{"role": "user", "content": "continue"}], exec_ctx)
 	assert any("[工具摘要]" in m.get("content", "") for m in messages)
 
 
@@ -132,7 +141,7 @@ async def test_boundary_roundtrip_and_store_clones():
 			"session_id": "s",
 			"summary": "",
 			"round_count": 2,
-			"compressed_rounds": 1,
+			"rounds_covered": 1,
 			"last_message_index": 9,
 			"buffer": ["x", ""],
 			"file_cache": [{"path": "p"}],
@@ -155,7 +164,7 @@ async def test_boundary_roundtrip_and_store_clones():
 
 
 @pytest.mark.asyncio
-async def test_kv_boundary_store_noops_and_keyed_roundtrip():
+async def test_kv_boundary_store_requires_resources_and_uses_one_key_format():
 	class KV:
 		def __init__(self):
 			self.data = {}
@@ -171,17 +180,22 @@ async def test_kv_boundary_store_noops_and_keyed_roundtrip():
 			self.deleted.append(key)
 			self.data.pop(key, None)
 
-	assert await KVCompressionBoundaryStore(None).load("a", "s") is None
+	with pytest.raises(ValueError, match="KV store"):
+		KVCompressionBoundaryStore(None)
 	store = KVCompressionBoundaryStore(KV(), prefix="p:")
-	assert await store.load("a", "") is None
-	await store.save(CompressionBoundary(agent_name="a", session_id=""))
+	with pytest.raises(ValueError, match="session ID"):
+		await store.load("a", "")
+	with pytest.raises(ValueError, match="session ID"):
+		await store.save(CompressionBoundary(agent_name="a", session_id=""))
 	assert store.kv_store.data == {}
 	await store.save(CompressionBoundary(agent_name="a", session_id="s", summary="sum"))
 	assert await store.load("a", "s")
 	await store.delete("a", "s")
-	assert store.kv_store.deleted == ["p:a:s"]
+	assert store.kv_store.deleted == ["v2:p:a:s"]
 	old = CompressionBoundary(agent_name="a:b", session_id="中", summary="private")
 	store.kv_store.data["p:a:b:中"] = old.to_dict()
+	assert await store.load("a:b", "中") is None
+	await store.save(old)
 	assert (await store.load("a:b", "中")).summary == "private"
 	assert await store.load("a", "b:中") is None
 	await store.save(CompressionBoundary(agent_name="a", session_id="b:中", summary="second"))
@@ -191,7 +205,7 @@ async def test_kv_boundary_store_noops_and_keyed_roundtrip():
 	assert await store.load("a:b", "中") is None
 
 
-async def test_kv_clear_removes_legacy_and_encoded_records_only_for_agent():
+async def test_kv_clear_removes_encoded_records_only_for_agent():
 	from axc_agent_engine.storage.in_memory import InMemoryKVStore
 
 	kv = InMemoryKVStore()
@@ -200,7 +214,6 @@ async def test_kv_clear_removes_legacy_and_encoded_records_only_for_agent():
 		for sid in ("plain", "old:session"):
 			boundary = CompressionBoundary(agent_name=name, session_id=sid, summary=name)
 			await store.save(boundary)
-			await kv.set(f"compress:boundary:{name}:{sid}", boundary.to_dict())
 	await store.clear("team:one")
 	assert await store.load("team:one", "plain") is None
 	assert await store.load("team:one", "old:session") is None
@@ -213,7 +226,7 @@ async def test_reset_excludes_stale_summary_from_next_model_input(tmp_path):
 
 	import yaml
 
-	from axc_agent_engine import AgentModels, Engine, LLMMessage, LLMResponse, PluginRegistry
+	from axc_agent_engine import AgentModels, LLMMessage, LLMResponse, PluginRegistry
 	from axc_agent_engine.plugins.builtin import ReActPlugin
 	from axc_agent_engine.storage.in_memory import InMemoryKVStore
 
@@ -237,7 +250,9 @@ async def test_reset_excludes_stale_summary_from_next_model_input(tmp_path):
 
 	registry = PluginRegistry()
 	registry.register_many([ReActPlugin, CompressPlugin])
-	engine = Engine(plugin_registry=registry, kv_store=InMemoryKVStore())
+	engine = host_engine(
+		plugin_registry=registry, services=EngineServices(storage=EngineStorage(kv_store=InMemoryKVStore()))
+	)
 	model = Model()
 
 	def agent(name, concurrent):
@@ -326,6 +341,6 @@ async def test_corrupt_stored_boundary_stops_restore(key, value):
 	from axc_agent_engine.storage.in_memory import InMemoryKVStore
 
 	kv = InMemoryKVStore()
-	await kv.set("compress:boundary:a:s", {"agent_name": "a", "session_id": "s", key: value})
+	await kv.set("v2:compress:boundary:a:s", {"agent_name": "a", "session_id": "s", key: value})
 	with pytest.raises(ValueError, match=key):
 		await KVCompressionBoundaryStore(kv).load("a", "s")

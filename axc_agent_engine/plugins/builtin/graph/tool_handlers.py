@@ -4,10 +4,10 @@ import time
 from typing import Any
 
 from axc_agent_engine.core.errors import ErrorCategory, ErrorEnvelope
-from axc_agent_engine.plugins.builtin.common import exec_ctx_from_tool_context
+from axc_agent_engine.plugins.builtin.common import ToolAuditIdentity, ToolAuditOutcome, exec_ctx_from_tool_context
 from axc_agent_engine.plugins.builtin.graph.audit import GraphAuditRecorder
 from axc_agent_engine.plugins.builtin.graph.presenter import GraphPresenter
-from axc_agent_engine.plugins.builtin.graph.service import GraphService
+from axc_agent_engine.plugins.builtin.graph.service import GraphService, GraphWriteRejected
 from axc_agent_engine.plugins.builtin.graph.utils import filter_metadata
 
 
@@ -45,14 +45,13 @@ class GraphToolHandlers:
 		)
 		self.sync_metadata(exec_ctx_from_tool_context(context), "search")
 		await self.audit(
-			exec_ctx_from_tool_context(context),
-			"graph_search",
-			"graph_search",
-			"graph_read",
-			"safe",
-			started,
-			True,
-			{"query": query, "count": payload["count"], "depth": payload["depth"]},
+			exec_ctx=exec_ctx_from_tool_context(context),
+			event_type="graph_search",
+			started=started,
+			identity=ToolAuditIdentity(tool_name="graph_search", capability="graph_read", risk_level="safe"),
+			outcome=ToolAuditOutcome(
+				allowed=True, metadata={"query": query, "count": payload["count"], "depth": payload["depth"]}
+			),
 		)
 		return await self._presenter.json_output(
 			payload, context, f"graph_search：为 '{query}' 找到 {payload['count']} 个实体", "graph_search_result"
@@ -62,51 +61,43 @@ class GraphToolHandlers:
 		from axc_agent_engine.tools.tool_output import ToolOutput
 
 		started = time.time()
+		identity = ToolAuditIdentity(tool_name="graph_upsert_entity", capability="graph_write", risk_level="moderate")
 		if not self._service.config.allow_writes:
 			return await self.error(
-				"graph writes disabled",
-				context,
-				"graph_upsert_entity",
-				"graph_write",
-				"moderate",
-				started,
-				"graph.write_disabled",
+				message="graph writes disabled",
+				context=context,
+				started=started,
+				code="graph.write_disabled",
+				identity=identity,
 			)
 		if self._service.entity_count() >= self._service.config.max_entities:
 			return await self.error(
-				"实体数量超过限制",
-				context,
-				"graph_upsert_entity",
-				"graph_write",
-				"moderate",
-				started,
-				"graph.entity_limit",
+				message="实体数量超过限制",
+				context=context,
+				started=started,
+				code="graph.entity_limit",
+				identity=identity,
 			)
-		prepared = self._service.upsert_entity(args)
-		type_error = self._service.validate_entity_type(prepared["type"])
-		if type_error:
+		try:
+			prepared = self._service.upsert_entity(args)
+		except GraphWriteRejected as exc:
 			return await self.error(
-				type_error,
-				context,
-				"graph_upsert_entity",
-				"graph_write",
-				"moderate",
-				started,
-				"graph.entity_type_denied",
+				message=str(exc),
+				context=context,
+				started=started,
+				code="graph.entity_type_denied",
+				identity=identity,
 			)
-		if not prepared["name"]:
-			return ToolOutput.error("name 不能为空")
 		entity = prepared["entity"]
 		self.sync_metadata(exec_ctx_from_tool_context(context), "upsert_entity")
 		await self.audit(
-			exec_ctx_from_tool_context(context),
-			"graph_entity_upserted",
-			"graph_upsert_entity",
-			"graph_write",
-			"moderate",
-			started,
-			True,
-			{"entity_id": entity["id"], "name": prepared["name"], "type": prepared["type"]},
+			exec_ctx=exec_ctx_from_tool_context(context),
+			event_type="graph_entity_upserted",
+			started=started,
+			identity=identity,
+			outcome=ToolAuditOutcome(
+				allowed=True, metadata={"entity_id": entity["id"], "name": prepared["name"], "type": prepared["type"]}
+			),
 		)
 		return ToolOutput.json_output(
 			{"entity": filter_metadata(entity, self._service.config.include_metadata)},
@@ -114,59 +105,56 @@ class GraphToolHandlers:
 		)
 
 	async def upsert_relation(self, args: dict, context: dict):
-		from axc_agent_engine.tools.tool_output import ToolOutput
 
 		started = time.time()
+		identity = ToolAuditIdentity(tool_name="graph_upsert_relation", capability="graph_write", risk_level="moderate")
 		if not self._service.config.allow_writes:
 			return await self.error(
-				"graph writes disabled",
-				context,
-				"graph_upsert_relation",
-				"graph_write",
-				"moderate",
-				started,
-				"graph.write_disabled",
+				message="graph writes disabled",
+				context=context,
+				started=started,
+				code="graph.write_disabled",
+				identity=identity,
 			)
 		if self._service.relation_count() >= self._service.config.max_relations:
 			return await self.error(
-				"关系数量超过限制",
-				context,
-				"graph_upsert_relation",
-				"graph_write",
-				"moderate",
-				started,
-				"graph.relation_limit",
+				message="关系数量超过限制",
+				context=context,
+				started=started,
+				code="graph.relation_limit",
+				identity=identity,
 			)
-		prepared = self._service.upsert_relation(args)
-		type_error = self._service.validate_relation_type(prepared["relation_type"])
-		if type_error:
+		try:
+			prepared = self._service.upsert_relation(args)
+		except GraphWriteRejected as exc:
 			return await self.error(
-				type_error,
-				context,
-				"graph_upsert_relation",
-				"graph_write",
-				"moderate",
-				started,
-				"graph.relation_type_denied",
+				message=str(exc),
+				context=context,
+				started=started,
+				code="graph.relation_type_denied",
+				identity=identity,
 			)
-		if not prepared["source"] or not prepared["target"]:
-			return ToolOutput.error("source 和 target 不能为空")
+		return await self._relation_output(prepared, context, started, identity)
+
+	async def _relation_output(self, prepared: dict, context: dict, started: float, identity: ToolAuditIdentity):
+		from axc_agent_engine.tools.tool_output import ToolOutput
+
 		relation = prepared["relation"]
 		self.sync_metadata(exec_ctx_from_tool_context(context), "upsert_relation")
 		await self.audit(
-			exec_ctx_from_tool_context(context),
-			"graph_relation_upserted",
-			"graph_upsert_relation",
-			"graph_write",
-			"moderate",
-			started,
-			True,
-			{
-				"relation_id": relation["id"],
-				"source": prepared["source"],
-				"target": prepared["target"],
-				"relation_type": prepared["relation_type"],
-			},
+			exec_ctx=exec_ctx_from_tool_context(context),
+			event_type="graph_relation_upserted",
+			started=started,
+			identity=identity,
+			outcome=ToolAuditOutcome(
+				allowed=True,
+				metadata={
+					"relation_id": relation["id"],
+					"source": prepared["source"],
+					"target": prepared["target"],
+					"relation_type": prepared["relation_type"],
+				},
+			),
 		)
 		return ToolOutput.json_output(
 			{"relation": filter_metadata(relation, self._service.config.include_metadata)},
@@ -207,26 +195,25 @@ class GraphToolHandlers:
 		started = time.time()
 		if not self._service.config.allow_deletes:
 			return await self.error(
-				"graph deletes disabled",
-				context,
-				"graph_delete_entity",
-				"graph_delete",
-				"dangerous",
-				started,
-				"graph.delete_disabled",
+				message="graph deletes disabled",
+				context=context,
+				started=started,
+				code="graph.delete_disabled",
+				identity=ToolAuditIdentity(
+					tool_name="graph_delete_entity", capability="graph_delete", risk_level="dangerous"
+				),
 			)
 		entity_id = str(args.get("entity_id", ""))
 		deleted = self._service.delete_entity(entity_id)
 		self.sync_metadata(exec_ctx_from_tool_context(context), "delete_entity")
 		await self.audit(
-			exec_ctx_from_tool_context(context),
-			"graph_entity_deleted",
-			"graph_delete_entity",
-			"graph_delete",
-			"dangerous",
-			started,
-			deleted,
-			{"entity_id": entity_id},
+			exec_ctx=exec_ctx_from_tool_context(context),
+			event_type="graph_entity_deleted",
+			started=started,
+			identity=ToolAuditIdentity(
+				tool_name="graph_delete_entity", capability="graph_delete", risk_level="dangerous"
+			),
+			outcome=ToolAuditOutcome(allowed=deleted, metadata={"entity_id": entity_id}),
 		)
 		return ToolOutput.json_output({"deleted": deleted}, summary="实体已删除" if deleted else "实体不存在")
 
@@ -246,26 +233,25 @@ class GraphToolHandlers:
 		started = time.time()
 		if not self._service.config.allow_deletes:
 			return await self.error(
-				"graph deletes disabled",
-				context,
-				"graph_delete_relation",
-				"graph_delete",
-				"dangerous",
-				started,
-				"graph.delete_disabled",
+				message="graph deletes disabled",
+				context=context,
+				started=started,
+				code="graph.delete_disabled",
+				identity=ToolAuditIdentity(
+					tool_name="graph_delete_relation", capability="graph_delete", risk_level="dangerous"
+				),
 			)
 		relation_id = str(args.get("relation_id", ""))
 		deleted = self._service.delete_relation(relation_id)
 		self.sync_metadata(exec_ctx_from_tool_context(context), "delete_relation")
 		await self.audit(
-			exec_ctx_from_tool_context(context),
-			"graph_relation_deleted",
-			"graph_delete_relation",
-			"graph_delete",
-			"dangerous",
-			started,
-			deleted,
-			{"relation_id": relation_id},
+			exec_ctx=exec_ctx_from_tool_context(context),
+			event_type="graph_relation_deleted",
+			started=started,
+			identity=ToolAuditIdentity(
+				tool_name="graph_delete_relation", capability="graph_delete", risk_level="dangerous"
+			),
+			outcome=ToolAuditOutcome(allowed=deleted, metadata={"relation_id": relation_id}),
 		)
 		return ToolOutput.json_output({"deleted": deleted}, summary="关系已删除" if deleted else "关系不存在")
 
@@ -284,30 +270,35 @@ class GraphToolHandlers:
 		started = time.time()
 		if not self._service.config.allow_writes:
 			return await self.error(
-				"graph writes disabled",
-				context,
-				"graph_reload_sources",
-				"graph_write",
-				"moderate",
-				started,
-				"graph.write_disabled",
+				message="graph writes disabled",
+				context=context,
+				started=started,
+				code="graph.write_disabled",
+				identity=ToolAuditIdentity(
+					tool_name="graph_reload_sources", capability="graph_write", risk_level="moderate"
+				),
 			)
 		try:
 			self._service.reload_sources(clear_existing=bool(args.get("clear_existing", False)))
 		except (OSError, ValueError, RuntimeError) as e:
 			return await self.error(
-				str(e), context, "graph_reload_sources", "graph_write", "moderate", started, "graph.reload_failed"
+				message=str(e),
+				context=context,
+				started=started,
+				code="graph.reload_failed",
+				identity=ToolAuditIdentity(
+					tool_name="graph_reload_sources", capability="graph_write", risk_level="moderate"
+				),
 			)
 		self.sync_metadata(exec_ctx_from_tool_context(context), "reload_sources")
 		await self.audit(
-			exec_ctx_from_tool_context(context),
-			"graph_sources_reloaded",
-			"graph_reload_sources",
-			"graph_write",
-			"moderate",
-			started,
-			True,
-			self._service.source_stats,
+			exec_ctx=exec_ctx_from_tool_context(context),
+			event_type="graph_sources_reloaded",
+			started=started,
+			identity=ToolAuditIdentity(
+				tool_name="graph_reload_sources", capability="graph_write", risk_level="moderate"
+			),
+			outcome=ToolAuditOutcome(allowed=True, metadata=self._service.source_stats),
 		)
 		return ToolOutput.json_output(
 			self._service.status_payload(),
@@ -324,36 +315,25 @@ class GraphToolHandlers:
 			exec_ctx.state.metadata["graph"] = self._service.metadata_payload(action)
 
 	async def audit(
-		self,
-		exec_ctx,
-		event_type: str,
-		tool_name: str,
-		capability: str,
-		risk_level: str,
-		started: float,
-		allowed: bool,
-		metadata: dict[str, Any],
-		error: ErrorEnvelope | None = None,
+		self, exec_ctx, event_type: str, started: float, *, identity: ToolAuditIdentity, outcome: ToolAuditOutcome
 	) -> None:
 		await self._audit_recorder.record(
-			exec_ctx, event_type, tool_name, capability, risk_level, started, allowed, metadata, error
+			exec_ctx=exec_ctx,
+			event_type=event_type,
+			started=started,
+			identity=identity,
+			outcome=outcome,
 		)
 
-	async def error(
-		self, message: str, context: dict, tool_name: str, capability: str, risk_level: str, started: float, code: str
-	):
+	async def error(self, message: str, context: dict, started: float, code: str, *, identity: ToolAuditIdentity):
 		from axc_agent_engine.tools.tool_output import ToolOutput
 
 		error = ErrorEnvelope(code=code, message=message, category=ErrorCategory.TOOL)
 		await self.audit(
-			exec_ctx_from_tool_context(context),
-			f"{tool_name}_rejected",
-			tool_name,
-			capability,
-			risk_level,
-			started,
-			False,
-			{},
-			error,
+			exec_ctx=exec_ctx_from_tool_context(context),
+			event_type=f"{identity.tool_name}_rejected",
+			started=started,
+			identity=identity,
+			outcome=ToolAuditOutcome(allowed=False, metadata={}, error=error),
 		)
 		return ToolOutput.error(message)

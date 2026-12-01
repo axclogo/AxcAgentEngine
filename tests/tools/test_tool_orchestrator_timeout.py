@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -15,6 +17,33 @@ from axc_agent_engine.tools.registry import ToolRegistry
 from axc_agent_engine.tools.tool_output import ToolOutput
 
 
+@pytest.mark.parametrize("phase", [AuditEventType.TOOL_CALL_STARTED, AuditEventType.TOOL_CALL_COMPLETED])
+async def test_audit_timeout_is_not_reported_as_retryable_tool_timeout(phase):
+	error = TimeoutError("audit storage timed out")
+	events = []
+
+	async def record(event):
+		events.append(event.type)
+		if event.type == phase:
+			raise error
+
+	execute = AsyncMock(return_value=ToolOutput.text("written"))
+	registry = ToolRegistry()
+	registry.register(ToolDefinition(name="write", execute=execute, is_read_only=False, display_name="写入"))
+	ctx = ExecutionContext(
+		config=ExecutionConfig(step_timeout=10),
+		services=ExecutionServices(audit_sink=SimpleNamespace(record=record)),
+	)
+	settled = []
+	ctx.runtime.after_write = settled.append
+	with pytest.raises(TimeoutError, match="audit storage timed out") as caught:
+		await execute_tool_calls([{"name": "write", "arguments": {}, "id": "write-1"}], registry, [], ctx)
+	assert caught.value is error
+	assert AuditEventType.TOOL_CALL_FAILED not in events
+	assert execute.await_count == (phase == AuditEventType.TOOL_CALL_COMPLETED)
+	assert settled == (["write-1"] if phase == AuditEventType.TOOL_CALL_COMPLETED else [])
+
+
 class HangingPostHookPlugin(BasePlugin):
 	name = "hanging_post_hook"
 
@@ -23,13 +52,36 @@ class HangingPostHookPlugin(BasePlugin):
 		return result
 
 
+async def test_nested_hook_tool_call_preserves_outer_runtime_identity():
+	registry = ToolRegistry()
+	for name in ("outer", "inner"):
+		registry.register(
+			ToolDefinition(name=name, execute=AsyncMock(return_value=ToolOutput.text("ok")), display_name=name)
+		)
+
+	class NestedHook(BasePlugin):
+		async def post_tool_call(self, ctx, tool_name, arguments, result, duration_ms):
+			if tool_name == "outer":
+				await execute_tool_calls([{"name": "inner", "arguments": {}, "id": "inner-1"}], registry, [], ctx)
+				current = ctx.runtime.plugin_states["_tool_runtime_contexts"][id(asyncio.current_task())]
+				assert current["tool_call_id"] == "outer-1"
+			return result
+
+	ctx = ExecutionContext(config=ExecutionConfig(step_timeout=10))
+	results = await execute_tool_calls(
+		[{"name": "outer", "arguments": {}, "id": "outer-1"}], registry, [NestedHook()], ctx
+	)
+	assert results[0].success
+	assert ctx.runtime.plugin_states["_tool_runtime_contexts"] == {}
+
+
 @pytest.mark.parametrize("is_error", [False, True])
 async def test_returned_write_is_settled_before_post_hook_timeout(is_error):
 	async def write(args, ctx):
 		return ToolOutput.error("rejected") if is_error else ToolOutput.text("written")
 
 	registry = ToolRegistry()
-	registry.register(ToolDefinition(name="write", execute=write, is_read_only=False))
+	registry.register(ToolDefinition(name="write", execute=write, is_read_only=False, display_name="测试工具"))
 	ctx = ExecutionContext(config=ExecutionConfig(step_timeout=0.02))
 	settled = []
 	ctx.runtime.after_write = settled.append
@@ -46,7 +98,7 @@ async def test_step_timeout_bounds_entire_tool_orchestration():
 		return ToolOutput.text("ok")
 
 	registry = ToolRegistry()
-	registry.register(ToolDefinition(name="fast", execute=fast_tool, timeout=10))
+	registry.register(ToolDefinition(name="fast", execute=fast_tool, timeout=10, display_name="测试工具"))
 	audit = InMemoryAuditSink()
 	ctx = ExecutionContext(
 		config=ExecutionConfig(step_timeout=0.02),
@@ -74,17 +126,26 @@ async def test_step_timeout_bounds_entire_tool_orchestration():
 	assert events[-1].error["retryable"] is True
 
 
-async def test_agent_call_requested_timeout_extends_step_timeout():
-	async def agent_call(args, ctx):
+async def test_task_wait_requested_timeout_extends_step_timeout():
+	async def wait_task(args, ctx):
 		await asyncio.sleep(0.04)
 		return ToolOutput.text("ok")
 
 	registry = ToolRegistry()
-	registry.register(ToolDefinition(name="agent_call", execute=agent_call, timeout=0, capability="agent_call"))
+	registry.register(
+		ToolDefinition(
+			name="wait_task",
+			execute=wait_task,
+			timeout=0,
+			capability="agent_call",
+			display_name="测试工具",
+			orchestration_timeout=lambda args: args["timeout_seconds"] + 1,
+		)
+	)
 	ctx = ExecutionContext(config=ExecutionConfig(step_timeout=0.02, allowed_capabilities=frozenset({"agent_call"})))
 
 	results = await execute_tool_calls(
-		[{"name": "agent_call", "arguments": {"timeout": 0.1}, "id": "call-1"}],
+		[{"name": "wait_task", "arguments": {"task_id": "child", "timeout_seconds": 0.1}, "id": "call-1"}],
 		registry,
 		[],
 		ctx,

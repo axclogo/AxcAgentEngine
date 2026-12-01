@@ -1,23 +1,22 @@
 # Session Operations
 
 `plugins.sessions` lets an Agent read, message, stop, and create host-owned
-sessions. It is a plugin over a host service; the engine core keeps no session
-storage, user table, or authorization state.
+sessions. It is a plugin over a host service. The engine maintains scoped Agent
+conversation history through `SessionManager` and optional `MessagePersistence`;
+the host owns user-visible session records, user tables and authorization.
 
-## Session operations are not `agent_call`
+## Sessions and engineering tasks
 
-| | `collaboration.agent_call` | `plugins.sessions` |
+| | Contract tasks | `plugins.sessions` |
 | --- | --- | --- |
-| Object | an Agent, for one call | a durable, user-visible Session |
-| Lifetime | caller waits for the reply | caller gets an accepted receipt; completion arrives as a notice |
-| History | hidden implementation detail | the Session's own durable history |
-| User control | none | user can open, steer, or stop the same Session |
-| Authority | Agent allowlist plus capability | per-target host authorization plus capability |
-| Result | returned inline | observed through `session_read` or a completion notice |
+| Object | A versioned engineering objective | A durable user-visible session |
+| Authority | Host scope, inherited contract and capability policy | Per-target host authorization and capability |
+| History | Immutable requirements, attempts, results and evidence | The session's durable conversation |
+| Completion | Independent verification produces `accepted` | Host session notices describe the conversation lifecycle |
+| Observation | `inspect_task`, `wait_task`, persistent task events | `session_read` and completion notices |
 
-`agent_call` is a synchronous request/reply over the dispatcher. Session
-operations always address a host Session id and never call another Agent
-directly.
+Task execution uses TaskRuntime. Session operations address host session IDs; a session completion notice is not
+engineering task acceptance. See [Task runtime](TASK_RUNTIME.md).
 
 ## Host service
 
@@ -228,6 +227,7 @@ except Exception as error:
         # Retry after the checkpoint/message store recovers. Idempotent.
         result = await agent.discard_fork(failure)
         assert result.cleaned
+    raise  # Cleanup does not turn the failed fork into success.
 ```
 
 `ForkFailure` carries `branch_run_id`, `branch_session_id`, `source_run_id`,

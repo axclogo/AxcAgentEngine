@@ -40,6 +40,8 @@ class RepetitionGuardPlugin(BasePlugin):
 	priority = 6
 	version = "1.0.0"
 	config_schema = REPETITION_GUARD_CONFIG_SCHEMA
+	tool_declarations = ()
+	capability_declarations = ()
 
 	def initialize(self, config: dict, plugin_ctx: "PluginContext") -> None:
 		self._rules = config.get("rules", DEFAULT_RULES)

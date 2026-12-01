@@ -2,15 +2,10 @@
 
 from __future__ import annotations
 
-import logging
 from typing import TYPE_CHECKING, Any
-
-from axc_agent_engine.core.errors import LLMError
 
 if TYPE_CHECKING:
 	from axc_agent_engine.sidecar.multi_agent.shared_context import SharedContext
-
-logger = logging.getLogger(__name__)
 
 
 class LLMBasedStop:
@@ -23,6 +18,8 @@ class LLMBasedStop:
 	recent_limit: int = 6
 
 	def __init__(self, llm_client: Any | None = None, check_interval: int = 3, max_rounds: int = 20) -> None:
+		if llm_client is None or check_interval < 1 or max_rounds < 1:
+			raise ValueError("LLM stop requires a model and positive interval and round limit")
 		self._llm_client = llm_client
 		self._check_interval = check_interval
 		self._max_rounds = max_rounds
@@ -32,16 +29,10 @@ class LLMBasedStop:
 			return True, f"已达到最大轮次 {self._max_rounds}"
 		if round_num == 0 or round_num % self._check_interval != 0:
 			return False, ""
-		if not self._llm_client:
-			return False, ""
-		try:
-			content = ctx.get_recent_contents(limit=self.recent_limit)
-			prompt = self.prompt_template.format(content=content)
-			answer = await self._llm_client.ask(prompt)
-			return self._evaluate(answer.strip(), ctx, round_num)
-		except (LLMError, OSError, RuntimeError, ValueError) as e:
-			logger.warning(f"[{self.__class__.__name__}] LLM call failed: {e}")
-		return False, ""
+		content = ctx.get_recent_contents(limit=self.recent_limit)
+		prompt = self.prompt_template.format(content=content)
+		answer = await self._llm_client.ask(prompt)
+		return self._evaluate(answer.strip(), ctx, round_num)
 
 	def _evaluate(self, answer: str, ctx: SharedContext, round_num: int) -> tuple[bool, str]:
 		"""Evaluate the model reply against the stop condition.

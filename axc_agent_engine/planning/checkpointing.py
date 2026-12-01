@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Any
 
 from axc_agent_engine.core.schema import StepStatus
@@ -14,6 +15,8 @@ def plan_to_state(plan: Plan, current_step_id: int | None = None, phase: str = "
 	plan_payload = {
 		"goal": plan.goal,
 		"replan_count": plan.replan_count,
+		"revision_step_id": plan.revision_step_id,
+		"revision_reason": plan.revision_reason,
 		"steps": [
 			{
 				"step_id": step.step_id,
@@ -45,6 +48,8 @@ def plan_from_state(state: dict[str, Any]) -> Plan | None:
 	plan = create_plan(raw["goal"], items)
 	validate_plan(plan)
 	plan.replan_count = raw.get("replan_count", 0)
+	plan.revision_step_id = raw.get("revision_step_id")
+	plan.revision_reason = raw.get("revision_reason", "")
 	for step, item in zip(plan.steps, items, strict=True):
 		step.status = StepStatus(item.get("status", StepStatus.PENDING))
 		step.result = item.get("result", "")
@@ -52,25 +57,35 @@ def plan_from_state(state: dict[str, Any]) -> Plan | None:
 	return plan
 
 
+@dataclass(frozen=True)
+class PlanCheckpointCursor:
+	"""Durable run and plan position. 持久运行与计划位置。"""
+
+	run_id: str
+	sequence: int
+	current_step_id: int | None = None
+
+
 async def save_plan_checkpoint(
 	store: Any,
-	run_id: str,
-	sequence: int,
 	plan: Plan,
 	status: CheckpointStatus = CheckpointStatus.RUNNING,
-	current_step_id: int | None = None,
 	metadata: dict[str, Any] | None = None,
+	*,
+	cursor: PlanCheckpointCursor,
 ) -> None:
 	"""Persist a POR checkpoint through the generic CheckpointStore protocol. 通过宿主提供的检查点存储持久化 POR 进度。"""
-	if not store or not run_id:
+	if not store or not cursor.run_id:
 		return
 	checkpoint_metadata = metadata or {}
-	state = plan_to_state(plan, current_step_id=current_step_id, phase=str(checkpoint_metadata.get("phase") or "por"))
+	state = plan_to_state(
+		plan, current_step_id=cursor.current_step_id, phase=str(checkpoint_metadata.get("phase") or "por")
+	)
 	state["metadata"] = dict(checkpoint_metadata)
 	await store.save(
 		Checkpoint(
-			run_id=run_id,
-			sequence=sequence,
+			run_id=cursor.run_id,
+			sequence=cursor.sequence,
 			status=status,
 			kind="por",
 			state=state,

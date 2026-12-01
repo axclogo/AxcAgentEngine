@@ -75,7 +75,7 @@ async def test_custom_policy_evaluator_blocks_tool_and_is_audited():
 		return ToolOutput.text("should not run")
 
 	registry = ToolRegistry()
-	registry.register(ToolDefinition(name="echo", execute=echo))
+	registry.register(ToolDefinition(name="echo", execute=echo, display_name="测试工具"))
 	audit = InMemoryAuditSink()
 	ctx = ExecutionContext(
 		services=ExecutionServices(policy_evaluator=DenyAllPolicy(), audit_sink=audit),
@@ -99,7 +99,7 @@ async def test_default_policy_preserves_allowed_capabilities_behavior():
 		return ToolOutput.text("ok")
 
 	registry = ToolRegistry()
-	registry.register(ToolDefinition(name="shell", execute=shell, capability=Capability.SHELL))
+	registry.register(ToolDefinition(name="shell", execute=shell, capability=Capability.SHELL, display_name="测试工具"))
 	ctx = ExecutionContext(config=ExecutionConfig(allowed_capabilities=frozenset({Capability.SHELL})))
 
 	results = await execute_tool_calls(

@@ -9,11 +9,11 @@ from axc_agent_engine.core.message_store import MessageStore
 from axc_agent_engine.core.plugin_manager import PluginManager
 from axc_agent_engine.core.schema import ToolDefinition
 from axc_agent_engine.storage.artifact_store import InMemoryArtifactStore
-from axc_agent_engine.tools.decorator import tool
+from axc_agent_engine.tools.decorator import ToolOptions, tool
 from axc_agent_engine.tools.executor import ToolResult, execute_tool
 from axc_agent_engine.tools.orchestrator import execute_tool_calls
 from axc_agent_engine.tools.registry import ToolRegistry
-from axc_agent_engine.tools.tool_output import ArtifactRef, ToolOutput
+from axc_agent_engine.tools.tool_output import ToolArtifactRef, ToolOutput
 
 
 class TestToolOutputWithArtifactStore:
@@ -82,7 +82,11 @@ class TestToolOutputNoLLMInDefaultPath:
 			return ToolOutput.text("x" * 10000, summary="10000 chars of x")
 
 		reg = ToolRegistry()
-		reg.register(ToolDefinition(name="big", execute=big_tool, parameters={"type": "object", "properties": {}}))
+		reg.register(
+			ToolDefinition(
+				name="big", execute=big_tool, parameters={"type": "object", "properties": {}}, display_name="测试工具"
+			)
+		)
 		ctx = ExecutionContext(config=ExecutionConfig(), state=ExecutionState())
 		pm = PluginManager([])
 		results = await execute_tool_calls([{"name": "big", "arguments": {}, "id": "1"}], reg, pm.plugins, ctx)
@@ -108,10 +112,22 @@ class TestToolOutputConcurrentExecution:
 
 		reg = ToolRegistry()
 		reg.register(
-			ToolDefinition(name="a", execute=tool_a, is_read_only=True, parameters={"type": "object", "properties": {}})
+			ToolDefinition(
+				name="a",
+				execute=tool_a,
+				is_read_only=True,
+				parameters={"type": "object", "properties": {}},
+				display_name="测试工具",
+			)
 		)
 		reg.register(
-			ToolDefinition(name="b", execute=tool_b, is_read_only=True, parameters={"type": "object", "properties": {}})
+			ToolDefinition(
+				name="b",
+				execute=tool_b,
+				is_read_only=True,
+				parameters={"type": "object", "properties": {}},
+				display_name="测试工具",
+			)
 		)
 		ctx = ExecutionContext(config=ExecutionConfig(), state=ExecutionState())
 		pm = PluginManager([])
@@ -134,11 +150,21 @@ class TestToolOutputConcurrentExecution:
 		reg = ToolRegistry()
 		reg.register(
 			ToolDefinition(
-				name="good", execute=good, is_read_only=True, parameters={"type": "object", "properties": {}}
+				name="good",
+				execute=good,
+				is_read_only=True,
+				parameters={"type": "object", "properties": {}},
+				display_name="测试工具",
 			)
 		)
 		reg.register(
-			ToolDefinition(name="bad", execute=bad, is_read_only=True, parameters={"type": "object", "properties": {}})
+			ToolDefinition(
+				name="bad",
+				execute=bad,
+				is_read_only=True,
+				parameters={"type": "object", "properties": {}},
+				display_name="测试工具",
+			)
 		)
 		ctx = ExecutionContext(config=ExecutionConfig(), state=ExecutionState())
 		pm = PluginManager([])
@@ -168,7 +194,7 @@ class TestToolOutputMessageStoreIntegration:
 
 	def test_artifacts_referenced_in_messages(self):
 		ms = MessageStore()
-		ref = ArtifactRef(id="art123", kind="text", size=50000)
+		ref = ToolArtifactRef(id="art123", kind="text", size=50000)
 		output = ToolOutput(content="preview", content_type="text", artifacts=[ref])
 		results = [ToolResult(tool_call_id="1", tool_name="t", arguments={}, output=output, success=True)]
 		ms.append_tool_results(results)
@@ -182,7 +208,7 @@ class TestToolOutputEdgeCases:
 		async def empty(args, ctx):
 			return ToolOutput.text("")
 
-		td = ToolDefinition(name="empty", execute=empty)
+		td = ToolDefinition(name="empty", execute=empty, display_name="测试工具")
 		result = await execute_tool(td, {}, "id1")
 		assert result.success
 		assert result.output.content == ""
@@ -192,17 +218,17 @@ class TestToolOutputEdgeCases:
 		async def meta(args, ctx):
 			return ToolOutput(content="ok", content_type="text", metadata={"key": None})
 
-		td = ToolDefinition(name="meta", execute=meta)
+		td = ToolDefinition(name="meta", execute=meta, display_name="测试工具")
 		result = await execute_tool(td, {}, "id1")
 		assert result.success
 
 	@pytest.mark.asyncio
 	async def test_tool_returns_tooloutput_with_many_artifacts(self):
 		async def multi(args, ctx):
-			refs = [ArtifactRef(id=f"a{i}", kind="text", size=i * 100) for i in range(10)]
+			refs = [ToolArtifactRef(id=f"a{i}", kind="text", size=i * 100) for i in range(10)]
 			return ToolOutput(content="multi", content_type="text", artifacts=refs)
 
-		td = ToolDefinition(name="multi", execute=multi)
+		td = ToolDefinition(name="multi", execute=multi, display_name="测试工具")
 		result = await execute_tool(td, {}, "id1")
 		assert result.success
 		assert len(result.output.artifacts) == 10
@@ -213,7 +239,7 @@ class TestToolOutputEdgeCases:
 			data = {"level1": {"level2": {"level3": [1, 2, 3]}}}
 			return ToolOutput.json_output(data)
 
-		td = ToolDefinition(name="nested", execute=nested)
+		td = ToolDefinition(name="nested", execute=nested, display_name="测试工具")
 		result = await execute_tool(td, {}, "id1")
 		assert result.success
 		assert result.output.content["level1"]["level2"]["level3"] == [1, 2, 3]
@@ -223,7 +249,7 @@ class TestToolOutputEdgeCases:
 		async def unicode_tool(args, ctx):
 			return ToolOutput.text("你好世界 🌍")
 
-		td = ToolDefinition(name="unicode", execute=unicode_tool)
+		td = ToolDefinition(name="unicode", execute=unicode_tool, display_name="测试工具")
 		result = await execute_tool(td, {}, "id1")
 		assert result.success
 		assert "你好" in result.output.content
@@ -234,7 +260,7 @@ class TestToolOutputEdgeCases:
 			await asyncio.sleep(10)
 			return ToolOutput.text("never")
 
-		td = ToolDefinition(name="slow", execute=slow, timeout=0.05)
+		td = ToolDefinition(name="slow", execute=slow, timeout=0.05, display_name="测试工具")
 		result = await execute_tool(td, {}, "id1")
 		assert not result.success
 		assert "timeout" in result.error.lower()
@@ -245,11 +271,9 @@ class TestToolOutputEdgeCases:
 		async def crash(args, ctx):
 			raise RuntimeError("unexpected crash")
 
-		td = ToolDefinition(name="crash", execute=crash)
-		result = await execute_tool(td, {}, "id1")
-		assert not result.success
-		assert "unexpected crash" in result.error
-		assert result.output is None
+		td = ToolDefinition(name="crash", execute=crash, display_name="测试工具")
+		with pytest.raises(RuntimeError, match="unexpected crash"):
+			await execute_tool(td, {}, "id1")
 
 
 class TestDecoratorWithToolOutput:
@@ -257,7 +281,7 @@ class TestDecoratorWithToolOutput:
 
 	@pytest.mark.asyncio
 	async def test_decorated_tool_in_registry(self):
-		@tool(name="reg_test", is_read_only=True)
+		@tool(name="reg_test", display_name="测试工具", options=ToolOptions(is_read_only=True))
 		async def reg_test(x: str) -> ToolOutput:
 			return ToolOutput.text(x)
 
@@ -270,7 +294,7 @@ class TestDecoratorWithToolOutput:
 
 	@pytest.mark.asyncio
 	async def test_decorated_tool_in_orchestrator(self):
-		@tool(name="orch_test", is_read_only=True)
+		@tool(name="orch_test", display_name="测试工具", options=ToolOptions(is_read_only=True))
 		async def orch_test(msg: str) -> ToolOutput:
 			return ToolOutput.text(f"echo: {msg}")
 

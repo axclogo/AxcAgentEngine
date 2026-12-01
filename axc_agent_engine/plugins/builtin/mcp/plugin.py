@@ -43,6 +43,7 @@ class MCPToolFactory:
 		timeout = strict_bounded_int(override.get("timeout", 120), 1, 3600, f"mcp.tool_overrides.{tool_name}.timeout")
 		return ToolDefinition(
 			name=tool_name,
+			display_name=f"MCP 工具：{tool.name}",
 			description=tool.description,
 			parameters=tool.input_schema,
 			is_read_only=read_only,
@@ -117,8 +118,6 @@ class MCPOutputPresenter:
 			artifact_store_from_context(context),
 			plugin._max_result_bytes,
 			{"source": "mcp", "content_type": output.content_type},
-			logger,
-			"mcp",
 		)
 		if ref is None:
 			return output
@@ -134,6 +133,9 @@ class MCPPlugin(BasePlugin):
 	priority = 30
 	version = "2.0.0"
 	config_schema = MCP_CONFIG_SCHEMA
+	tool_declarations = ()
+	capability_declarations = ()
+	dynamic_tools = True
 
 	def initialize(self, config: dict, plugin_ctx: PluginContext) -> None:
 		super().initialize(config, plugin_ctx)
@@ -166,6 +168,8 @@ class MCPPlugin(BasePlugin):
 		async with self._init_lock:
 			if self._initialized or not self._servers:
 				return
+			if self._connections:
+				raise RuntimeError("MCP cleanup is incomplete; close remaining connections before reinitializing")
 			try:
 				await self._async_initialize()
 				registry = self._plugin_ctx.tool_registry if self._plugin_ctx else None
@@ -182,13 +186,18 @@ class MCPPlugin(BasePlugin):
 		self._health.clear()
 
 	async def _close_connections(self) -> None:
+		errors = []
+		self._initialized = False
 		for name, conn in list(self._connections.items()):
 			try:
 				await conn.close()
-			except (OSError, RuntimeError, ExceptionGroup) as e:
-				logger.warning("[mcp] failed to close %s: %s", name, e)
-		self._connections.clear()
-		self._initialized = False
+			except (OSError, RuntimeError, ExceptionGroup) as exc:
+				exc.add_note(f"MCP server: {name}")
+				errors.append(exc)
+			else:
+				del self._connections[name]
+		if errors:
+			raise ExceptionGroup("MCP connections failed to close", errors)
 
 	async def _async_initialize(self) -> None:
 		await self._discovery.initialize()

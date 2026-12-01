@@ -219,7 +219,7 @@ class TestOpenAIClient:
 		assert chunks[-1].usage.output_tokens == 2
 
 	@pytest.mark.asyncio
-	async def test_stream_skips_non_data_and_bad_json(self):
+	async def test_stream_skips_comments_and_parses_reasoning(self):
 		class FakeStreamResponse:
 			def raise_for_status(self):
 				return None
@@ -232,7 +232,6 @@ class TestOpenAIClient:
 
 			async def aiter_lines(self):
 				yield ": keepalive"
-				yield "data: not-json"
 				yield 'data: {"choices":[{"delta":{"reasoning_content":"think","tool_calls":[{"index":0,"id":"tc","function":{"name":"t","arguments":"{}"}}]},"finish_reason":null}]}'
 				yield "data: [DONE]"
 

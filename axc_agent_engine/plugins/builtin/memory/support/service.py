@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import hashlib
-import json
 import math
 import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Any, Protocol, runtime_checkable
+
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
 from axc_agent_engine.plugins.builtin.memory.support.graph import GraphMemory
 from axc_agent_engine.plugins.builtin.memory.support.retrieval import (
@@ -175,24 +176,43 @@ class SimilarityDeduplicator:
 		return None
 
 
+@dataclass(frozen=True)
+class MemoryPolicy:
+	"""Memory deduplication and decay behavior. 记忆去重与衰减策略。"""
+
+	dedup_threshold: float = 0.85
+	decay_half_life_days: int = 7
+
+
+@dataclass(frozen=True)
+class MemoryAttributes:
+	"""Memory classification and strength. 记忆分类与强度。"""
+
+	layer: str = MemoryLayer.SEMANTIC
+	fact_type: str = "fact"
+	importance: float = 0.5
+	confidence: float = 0.8
+
+
 class MemoryService:
 	"""Four-layer memory with deduplication, decay, BM25 retrieval, and graph hooks. 具有去重、衰减、BM25 检索和图钩子的四层记忆。"""
 
 	def __init__(
 		self,
-		dedup_threshold: float = 0.85,
-		decay_half_life_days: int = 7,
+		*,
 		graph: GraphMemory | None = None,
 		store: MemoryStore | None = None,
 		deduplicator: Deduplicator | None = None,
 		fact_extractor: FactExtractor | None = None,
+		policy: MemoryPolicy | None = None,
 	) -> None:
-		self.dedup_threshold = dedup_threshold
-		self.decay_half_life_days = max(1, decay_half_life_days)
-		self.graph = graph or GraphMemory()
-		self.store = store or InMemoryMemoryStore()
-		self.deduplicator = deduplicator or SimilarityDeduplicator(dedup_threshold)
-		self.fact_extractor = fact_extractor or JsonFactExtractor()
+		policy = policy if policy is not None else MemoryPolicy()
+		self.dedup_threshold = policy.dedup_threshold
+		self.decay_half_life_days = max(1, policy.decay_half_life_days)
+		self.graph = GraphMemory() if graph is None else graph
+		self.store = InMemoryMemoryStore() if store is None else store
+		self.deduplicator = SimilarityDeduplicator(policy.dedup_threshold) if deduplicator is None else deduplicator
+		self.fact_extractor = JsonFactExtractor() if fact_extractor is None else fact_extractor
 		self._bm25: dict[str, BM25Index] = {}
 		self._dirty_layers: set[str] = set()
 
@@ -214,27 +234,26 @@ class MemoryService:
 	def add(
 		self,
 		content: str,
-		layer: str = MemoryLayer.SEMANTIC,
-		fact_type: str = "fact",
-		importance: float = 0.5,
-		confidence: float = 0.8,
+		*,
 		source: str = "",
 		metadata: dict[str, Any] | None = None,
+		attributes: MemoryAttributes | None = None,
 	) -> MemoryItem:
+		attributes = attributes if attributes is not None else MemoryAttributes()
 		content = content.strip()
 		if not content:
 			raise ValueError("memory content cannot be empty")
-		duplicate = self.find_duplicate(content, layer)
+		duplicate = self.find_duplicate(content, attributes.layer)
 		if duplicate:
-			self.merge(duplicate, content, importance)
+			self.merge(duplicate, content, attributes.importance)
 			return duplicate
 		item = MemoryItem(
 			id=str(uuid.uuid4()),
-			layer=str(layer),
+			layer=str(attributes.layer),
 			content=content,
-			fact_type=fact_type,
-			importance=_normalize_importance(importance),
-			confidence=max(0.0, min(float(confidence), 1.0)),
+			fact_type=attributes.fact_type,
+			importance=_normalize_importance(attributes.importance),
+			confidence=max(0.0, min(float(attributes.confidence), 1.0)),
 			source=source,
 			metadata=metadata or {},
 		)
@@ -384,36 +403,19 @@ class MemoryService:
 		return item
 
 
+class _ExtractedFact(BaseModel):
+	model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
+	type: str = "fact"
+	content: str = Field(min_length=1, pattern=r"\S")
+	importance: float = Field(default=0.5, ge=0, le=1)
+
+
+_FACT_RESPONSE = TypeAdapter(list[_ExtractedFact])
+
+
 def parse_facts_response(text: str) -> list[dict[str, Any]]:
-	"""Parse JSON fact extraction responses. 解析事实抽取的 JSON 响应。"""
-	if not text:
-		return []
-	text = text.strip()
-	if text.startswith("```"):
-		lines = text.split("\n")
-		text = "\n".join(lines[1:-1] if lines and lines[-1].strip() == "```" else lines[1:])
-	start = text.find("[")
-	end = text.rfind("]")
-	if start < 0 or end <= start:
-		return []
-	try:
-		raw = json.loads(text[start : end + 1])
-	except (json.JSONDecodeError, TypeError):
-		return []
-	if not isinstance(raw, list):
-		return []
-	facts = []
-	for item in raw:
-		if not isinstance(item, dict) or not item.get("content"):
-			continue
-		facts.append(
-			{
-				"type": item.get("type", "fact"),
-				"content": str(item["content"]).strip(),
-				"importance": _normalize_importance(item.get("importance", 0.5)),
-			}
-		)
-	return facts
+	"""Accept only complete JSON fact arrays; never repair model text. 只接受完整 JSON 事实数组，不修补模型文本。"""
+	return [item.model_dump() for item in _FACT_RESPONSE.validate_json(text)]
 
 
 def char_similarity(a: str, b: str) -> float:

@@ -26,7 +26,7 @@ class LLMProvider(Protocol):
 
 	async def chat(self, messages: list[dict], tools: list[dict] | None = None, **kwargs: Any) -> LLMResponse: ...
 
-	async def stream(
+	def stream(
 		self, messages: list[dict], tools: list[dict] | None = None, **kwargs: Any
 	) -> AsyncIterator[LLMStreamChunk]: ...
 

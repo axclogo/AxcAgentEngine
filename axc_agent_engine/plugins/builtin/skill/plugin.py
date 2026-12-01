@@ -17,6 +17,8 @@ from axc_agent_engine.core.errors import ConfigValueError, ErrorCategory, ErrorE
 from axc_agent_engine.core.schema import ToolDefinition
 from axc_agent_engine.plugins.base import BasePlugin
 from axc_agent_engine.plugins.builtin.common import (
+	ToolAuditIdentity,
+	ToolAuditOutcome,
 	artifact_store_from_context,
 	command_log_artifact,
 	exec_ctx_from_tool_context,
@@ -24,6 +26,7 @@ from axc_agent_engine.plugins.builtin.common import (
 	strict_bounded_int,
 )
 from axc_agent_engine.plugins.builtin.config_schemas import SKILL_CONFIG_SCHEMA
+from axc_agent_engine.plugins.builtin.declarations import CAPABILITY_DECLARATIONS, TOOL_DECLARATIONS, TOOL_DESCRIPTIONS
 from axc_agent_engine.runtime.sandbox_local import LocalSubprocessExecutor
 from axc_agent_engine.runtime.sandbox_models import CommandSpec
 from axc_agent_engine.runtime.sandbox_workspace import WorkspaceCommandExecutor
@@ -179,13 +182,10 @@ class SkillAuditRecorder:
 		self,
 		exec_ctx: Any,
 		event_type: str,
-		tool_name: str,
-		capability: str,
-		risk_level: str,
 		duration_ms: int,
-		allowed: bool,
-		metadata: dict[str, Any],
-		error: ErrorEnvelope | None = None,
+		*,
+		identity: ToolAuditIdentity,
+		outcome: ToolAuditOutcome,
 	) -> None:
 		audit_sink = getattr(getattr(exec_ctx, "services", None), "audit_sink", None)
 		if not audit_sink:
@@ -204,15 +204,24 @@ class SkillAuditRecorder:
 					or ""
 				),
 				session_id=str(state_metadata.get("session_id") or getattr(agent_info, "session_id", "") or ""),
-				tool_name=tool_name,
-				capability=capability,
-				risk_level=risk_level,
-				allowed=allowed,
+				tool_name=identity.tool_name,
+				capability=identity.capability,
+				risk_level=identity.risk_level,
+				allowed=outcome.allowed,
 				duration_ms=duration_ms,
-				error=error.to_dict() if error else {},
-				metadata=metadata,
+				error=outcome.error.to_dict() if outcome.error else {},
+				metadata=outcome.metadata,
 			)
 		)
+
+
+@dataclass(frozen=True)
+class ScriptAttempt:
+	"""Identity and start time of one script attempt. 单次脚本尝试的标识与开始时间。"""
+
+	skill_name: str
+	script_name: str
+	started: float
 
 
 class SkillPlugin(BasePlugin):
@@ -221,6 +230,8 @@ class SkillPlugin(BasePlugin):
 	priority = 20
 	version = "2.0.0"
 	config_schema = SKILL_CONFIG_SCHEMA
+	tool_declarations = TOOL_DECLARATIONS["skill"]
+	capability_declarations = CAPABILITY_DECLARATIONS["skill"]
 
 	def initialize(self, config: dict, plugin_ctx: PluginContext) -> None:
 		self._plugin_ctx = plugin_ctx
@@ -266,71 +277,91 @@ class SkillPlugin(BasePlugin):
 		"""Expose skill discovery, reload and execution tools.
 		提供 skill 查询、加载、状态、重载和脚本执行工具。"""
 		return [
-			ToolDefinition(
-				name="list_skills",
-				description="列出可用技能，可按关键词过滤",
-				parameters={
-					"type": "object",
-					"properties": {
-						"query": {"type": "string", "description": "关键词，可为空", "default": ""},
-					},
-				},
-				is_read_only=True,
-				capability="skill_read",
-				risk_level="safe",
-				execute=self._tool_list_skills,
-			),
-			ToolDefinition(
-				name="load_skill",
-				description="加载技能的详细指令内容",
-				parameters={
-					"type": "object",
-					"properties": {
-						"skill_name": {"type": "string", "description": "技能名称"},
-					},
-					"required": ["skill_name"],
-				},
-				is_read_only=True,
-				capability="skill_read",
-				risk_level="safe",
-				execute=self._tool_load_skill,
-			),
-			ToolDefinition(
-				name="skill_status",
-				description="查看技能系统加载状态、配置和错误",
-				parameters={"type": "object", "properties": {}},
-				is_read_only=True,
-				capability="skill_read",
-				risk_level="safe",
-				execute=self._tool_skill_status,
-			),
-			ToolDefinition(
-				name="reload_skills",
-				description="重新扫描并加载技能目录",
-				parameters={"type": "object", "properties": {}},
-				is_read_only=False,
-				capability="skill_read",
-				risk_level="moderate",
-				execute=self._tool_reload_skills,
-			),
-			ToolDefinition(
-				name="run_skill_script",
-				description="执行技能目录下的脚本",
-				parameters={
-					"type": "object",
-					"properties": {
-						"skill_name": {"type": "string", "description": "技能名称"},
-						"script_name": {"type": "string", "description": "脚本文件名"},
-						"args": {"type": "string", "description": "脚本参数", "default": ""},
-					},
-					"required": ["skill_name", "script_name"],
-				},
-				is_read_only=False,
-				capability="shell",
-				risk_level="dangerous",
-				execute=self._tool_run_script,
-			),
+			self._list_skills_definition(),
+			self._load_skill_definition(),
+			self._skill_status_definition(),
+			self._reload_skills_definition(),
+			self._run_skill_script_definition(),
 		]
+
+	def _list_skills_definition(self) -> ToolDefinition:
+		return ToolDefinition(
+			name="list_skills",
+			display_name="列出技能",
+			description=TOOL_DESCRIPTIONS["list_skills"],
+			parameters={
+				"type": "object",
+				"properties": {
+					"query": {"type": "string", "description": "关键词，可为空", "default": ""},
+				},
+			},
+			is_read_only=True,
+			capability="skill_read",
+			risk_level="safe",
+			execute=self._tool_list_skills,
+		)
+
+	def _load_skill_definition(self) -> ToolDefinition:
+		return ToolDefinition(
+			name="load_skill",
+			display_name="加载技能",
+			description=TOOL_DESCRIPTIONS["load_skill"],
+			parameters={
+				"type": "object",
+				"properties": {
+					"skill_name": {"type": "string", "description": "技能名称"},
+				},
+				"required": ["skill_name"],
+			},
+			is_read_only=True,
+			capability="skill_read",
+			risk_level="safe",
+			execute=self._tool_load_skill,
+		)
+
+	def _skill_status_definition(self) -> ToolDefinition:
+		return ToolDefinition(
+			name="skill_status",
+			display_name="查看技能状态",
+			description=TOOL_DESCRIPTIONS["skill_status"],
+			parameters={"type": "object", "properties": {}},
+			is_read_only=True,
+			capability="skill_read",
+			risk_level="safe",
+			execute=self._tool_skill_status,
+		)
+
+	def _reload_skills_definition(self) -> ToolDefinition:
+		return ToolDefinition(
+			name="reload_skills",
+			display_name="重新加载技能",
+			description=TOOL_DESCRIPTIONS["reload_skills"],
+			parameters={"type": "object", "properties": {}},
+			is_read_only=False,
+			capability="skill_read",
+			risk_level="moderate",
+			execute=self._tool_reload_skills,
+		)
+
+	def _run_skill_script_definition(self) -> ToolDefinition:
+		return ToolDefinition(
+			name="run_skill_script",
+			display_name="执行技能脚本",
+			description=TOOL_DESCRIPTIONS["run_skill_script"],
+			parameters={
+				"type": "object",
+				"properties": {
+					"skill_name": {"type": "string", "description": "技能名称"},
+					"script_name": {"type": "string", "description": "脚本文件名"},
+					"args": {"type": "string", "description": "脚本参数", "default": ""},
+				},
+				"required": ["skill_name", "script_name"],
+			},
+			is_read_only=False,
+			capability="shell",
+			risk_level="dangerous",
+			execute=self._tool_run_script,
+		)
 
 	def _load_skills(self) -> None:
 		"""Discover skills in a directory. 扫描技能目录"""
@@ -448,19 +479,7 @@ class SkillPlugin(BasePlugin):
 		exec_ctx = exec_ctx_from_tool_context(context)
 		skill_name = args.get("skill_name", "")
 		if skill_name not in self._skills:
-			available = list(self._skills.keys())
-			await self._audit(
-				exec_ctx,
-				"skill_load_rejected",
-				"load_skill",
-				"skill_read",
-				"safe",
-				int((time.time() - started) * 1000),
-				False,
-				{"skill_name": skill_name, "available": available},
-				_error_envelope("skill.not_found", f"技能 '{skill_name}' 不存在", {"available": available}),
-			)
-			return ToolOutput.error(f"技能 '{skill_name}' 不存在, available: {available}")
+			return await self._missing_skill(skill_name, exec_ctx, started)
 		skill = self._skills[skill_name]
 		content, artifact = await _maybe_externalize_text(
 			skill["content"],
@@ -485,14 +504,13 @@ class SkillPlugin(BasePlugin):
 		artifacts = [artifact] if artifact else []
 		self._sync_metadata(exec_ctx, "load", skill_name)
 		await self._audit(
-			exec_ctx,
-			"skill_loaded",
-			"load_skill",
-			"skill_read",
-			"safe",
-			int((time.time() - started) * 1000),
-			True,
-			{"skill_name": skill_name, "artifact_id": artifact.id if artifact else ""},
+			exec_ctx=exec_ctx,
+			event_type="skill_loaded",
+			duration_ms=int((time.time() - started) * 1000),
+			identity=ToolAuditIdentity(tool_name="load_skill", capability="skill_read", risk_level="safe"),
+			outcome=ToolAuditOutcome(
+				allowed=True, metadata={"skill_name": skill_name, "artifact_id": artifact.id if artifact else ""}
+			),
 		)
 		return ToolOutput(
 			content=payload,
@@ -501,6 +519,23 @@ class SkillPlugin(BasePlugin):
 			artifacts=artifacts,
 			metadata={"skill_name": skill_name, "capability": "skill_read", "risk_level": "safe"},
 		)
+
+	async def _missing_skill(self, skill_name: str, exec_ctx: Any, started: float):
+		from axc_agent_engine.tools.tool_output import ToolOutput
+
+		available = list(self._skills.keys())
+		await self._audit(
+			exec_ctx=exec_ctx,
+			event_type="skill_load_rejected",
+			duration_ms=int((time.time() - started) * 1000),
+			identity=ToolAuditIdentity(tool_name="load_skill", capability="skill_read", risk_level="safe"),
+			outcome=ToolAuditOutcome(
+				allowed=False,
+				metadata={"skill_name": skill_name, "available": available},
+				error=_error_envelope("skill.not_found", f"技能 '{skill_name}' 不存在", {"available": available}),
+			),
+		)
+		return ToolOutput.error(f"技能 '{skill_name}' 不存在, available: {available}")
 
 	async def _tool_skill_status(self, args: dict, context: dict):
 		"""skill_status 工具实现"""
@@ -520,20 +555,16 @@ class SkillPlugin(BasePlugin):
 		self._sync_metadata(exec_ctx, "reload")
 		payload = self._status_payload()
 		await self._audit(
-			exec_ctx,
-			"skills_reloaded",
-			"reload_skills",
-			"skill_read",
-			"moderate",
-			int((time.time() - started) * 1000),
-			True,
-			{"loaded": len(self._skills), "errors": 0},
+			exec_ctx=exec_ctx,
+			event_type="skills_reloaded",
+			duration_ms=int((time.time() - started) * 1000),
+			identity=ToolAuditIdentity(tool_name="reload_skills", capability="skill_read", risk_level="moderate"),
+			outcome=ToolAuditOutcome(allowed=True, metadata={"loaded": len(self._skills), "errors": 0}),
 		)
 		return ToolOutput.json_output(payload, summary=f"已重新加载 {len(self._skills)} 个 skill")
 
 	async def _tool_run_script(self, args: dict, context: dict):
 		"""run_skill_script 工具实现"""
-		from axc_agent_engine.tools.tool_output import ToolOutput
 
 		started = time.time()
 		exec_ctx = exec_ctx_from_tool_context(context)
@@ -542,66 +573,51 @@ class SkillPlugin(BasePlugin):
 		if not isinstance(resolved_or_error, ResolvedSkillScript):
 			return resolved_or_error
 		resolved = resolved_or_error
-		try:
-			result = await self._script_command_runner.run(resolved, request, context)
-			payload, artifacts = await self._script_success_payload(request, result, context, started)
-			self._sync_metadata(exec_ctx, "run_script", request.skill_name)
-			error = None
-			if result.exit_code != 0 or result.timed_out:
-				error = _error_envelope(
-					"skill.script_failed",
-					"技能脚本执行失败",
-					{"returncode": result.exit_code, "timed_out": result.timed_out},
-				)
-			await self._audit(
-				exec_ctx,
-				"skill_script_executed",
-				"run_skill_script",
-				"shell",
-				"dangerous",
-				payload["duration_ms"],
-				True,
-				{
+		result = await self._script_command_runner.run(resolved, request, context)
+		return await self._present_script_result(request, result, context, started)
+
+	async def _present_script_result(self, request: SkillScriptRequest, result: Any, context: dict, started: float):
+		from axc_agent_engine.tools.tool_output import ToolOutput
+
+		exec_ctx = exec_ctx_from_tool_context(context)
+		payload, artifacts = await self._script_success_payload(request, result, context, started)
+		self._sync_metadata(exec_ctx, "run_script", request.skill_name)
+		error = None
+		if result.exit_code != 0 or result.timed_out:
+			error = _error_envelope(
+				"skill.script_failed",
+				"技能脚本执行失败",
+				{"returncode": result.exit_code, "timed_out": result.timed_out},
+			)
+		await self._audit(
+			exec_ctx=exec_ctx,
+			event_type="skill_script_executed",
+			duration_ms=payload["duration_ms"],
+			identity=ToolAuditIdentity(tool_name="run_skill_script", capability="shell", risk_level="dangerous"),
+			outcome=ToolAuditOutcome(
+				allowed=True,
+				metadata={
 					"skill_name": request.skill_name,
 					"script_name": request.script_name,
 					"returncode": result.exit_code,
 					"timed_out": result.timed_out,
 					"artifact_ids": [ref.id for ref in artifacts],
 				},
-				error,
-			)
-			return ToolOutput(
-				content=payload,
-				content_type="json",
-				summary=f"脚本 {request.script_name}：exit_code={result.exit_code}",
-				artifacts=artifacts,
-				metadata={
-					"skill_name": request.skill_name,
-					"script_name": request.script_name,
-					"capability": "shell",
-					"risk_level": "dangerous",
-				},
-			)
-		except ValueError as e:
-			return await self._script_error(
-				f"脚本参数不合法: {e}",
-				exec_ctx,
-				started,
-				request.skill_name,
-				request.script_name,
-				"skill.bad_args",
-				allowed=False,
-			)
-		except (OSError, RuntimeError) as e:
-			return await self._script_error(
-				str(e),
-				exec_ctx,
-				started,
-				request.skill_name,
-				request.script_name,
-				"skill.execution_error",
-				allowed=True,
-			)
+				error=error,
+			),
+		)
+		return ToolOutput(
+			content=payload,
+			content_type="json",
+			summary=f"脚本 {request.script_name}：exit_code={result.exit_code}",
+			artifacts=artifacts,
+			metadata={
+				"skill_name": request.skill_name,
+				"script_name": request.script_name,
+				"capability": "shell",
+				"risk_level": "dangerous",
+			},
+		)
 
 	def _script_request(self, args: dict) -> SkillScriptRequest:
 		return SkillScriptRequest(
@@ -636,24 +652,28 @@ class SkillPlugin(BasePlugin):
 			return resolved
 		message, code, allowed = resolved
 		return await self._script_error(
-			message, exec_ctx, started, request.skill_name, request.script_name, code, allowed=allowed
+			message=message,
+			exec_ctx=exec_ctx,
+			code=code,
+			allowed=allowed,
+			attempt=ScriptAttempt(started=started, skill_name=request.skill_name, script_name=request.script_name),
 		)
 
 	async def _script_error(
-		self, message: str, exec_ctx: Any, started: float, skill_name: str, script_name: str, code: str, allowed: bool
+		self, message: str, exec_ctx: Any, code: str, allowed: bool, *, attempt: ScriptAttempt
 	) -> Any:
 		from axc_agent_engine.tools.tool_output import ToolOutput
 
 		await self._audit(
-			exec_ctx,
-			"skill_script_rejected" if not allowed else "skill_script_failed",
-			"run_skill_script",
-			"shell",
-			"dangerous",
-			int((time.time() - started) * 1000),
-			allowed,
-			{"skill_name": skill_name, "script_name": script_name},
-			_error_envelope(code, message),
+			exec_ctx=exec_ctx,
+			event_type="skill_script_rejected" if not allowed else "skill_script_failed",
+			duration_ms=int((time.time() - attempt.started) * 1000),
+			identity=ToolAuditIdentity(tool_name="run_skill_script", capability="shell", risk_level="dangerous"),
+			outcome=ToolAuditOutcome(
+				allowed=allowed,
+				metadata={"skill_name": attempt.skill_name, "script_name": attempt.script_name},
+				error=_error_envelope(code, message),
+			),
 		)
 		return ToolOutput.error(message)
 
@@ -661,24 +681,17 @@ class SkillPlugin(BasePlugin):
 		self,
 		exec_ctx: Any,
 		event_type: str,
-		tool_name: str,
-		capability: str,
-		risk_level: str,
 		duration_ms: int,
-		allowed: bool,
-		metadata: dict[str, Any],
-		error: ErrorEnvelope | None = None,
+		*,
+		identity: ToolAuditIdentity,
+		outcome: ToolAuditOutcome,
 	) -> None:
 		await self._audit_recorder.record(
-			exec_ctx,
-			event_type,
-			tool_name,
-			capability,
-			risk_level,
-			duration_ms,
-			allowed,
-			metadata,
-			error,
+			exec_ctx=exec_ctx,
+			event_type=event_type,
+			duration_ms=duration_ms,
+			identity=identity,
+			outcome=outcome,
 		)
 
 	def _sync_metadata(self, exec_ctx: Any, action: str, skill_name: str = "") -> None:
@@ -806,9 +819,7 @@ def _file_sha256(path: str) -> str:
 async def _maybe_externalize_text(
 	content: str, artifact_store: Any, threshold: int, kind: str, metadata: dict[str, Any]
 ) -> tuple[Any, Any]:
-	return await externalize_text(
-		content, artifact_store, threshold, {**metadata, "kind": kind}, logger, "skill", threshold
-	)
+	return await externalize_text(content, artifact_store, threshold, {**metadata, "kind": kind})
 
 
 def _normalize_relpath(value: Any) -> str:

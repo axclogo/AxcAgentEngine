@@ -3,11 +3,11 @@
 import asyncio
 import os
 
-from axc_agent_engine import AgentModels, Engine, LLMConfig, PluginRegistry
+from axc_agent_engine import AgentModels, LLMConfig, PluginRegistry
 from axc_agent_engine.llm.client import OpenAIClient
 from axc_agent_engine.plugins.builtin import PORPlugin
-from axc_agent_engine.sidecar.multi_agent import MultiAgentSession, SessionMode
-from axc_agent_engine.storage.in_memory import InMemoryMessageBus
+from axc_agent_engine.sidecar.multi_agent import MultiAgentSession, SessionConfig, SessionMode
+from examples.task_host import discussion_host
 
 
 def _agent_models() -> AgentModels:
@@ -25,17 +25,20 @@ def _agent_models() -> AgentModels:
 async def main():
 	registry = PluginRegistry()
 	registry.register(PORPlugin)
-	engine = Engine(message_bus=InMemoryMessageBus(), plugin_registry=registry)
+	engine, contract_factory = await discussion_host(registry, "设计一个用户反馈系统")
 	models = _agent_models()
 	base = os.path.dirname(__file__)
 	pm = engine.load_agent_template(os.path.join(base, "agent_pm.yaml")).instantiate(models=models)
 	dev = engine.load_agent_template(os.path.join(base, "agent_dev.yaml")).instantiate(models=models)
 	session = MultiAgentSession(
 		agents=[pm, dev],
-		dispatcher=engine._dispatcher,
-		mode=SessionMode.GROUP_CHAT,
-		topic="设计一个用户反馈系统",
-		max_rounds=4,
+		runtime=engine.tasks,
+		contract_factory=contract_factory,
+		config=SessionConfig(
+			mode=SessionMode.GROUP_CHAT,
+			topic="设计一个用户反馈系统",
+			max_rounds=4,
+		),
 	)
 	async for event in session.stream():
 		if event.type == "message":

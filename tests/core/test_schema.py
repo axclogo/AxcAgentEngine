@@ -37,7 +37,7 @@ class TestEnums:
 
 class TestToolDefinition:
 	def test_basic(self):
-		td = ToolDefinition(name="test", description="desc")
+		td = ToolDefinition(name="test", description="desc", display_name="测试工具")
 		assert td.name == "test"
 		assert td.is_read_only is False
 		assert td.timeout == 120
@@ -48,6 +48,7 @@ class TestToolDefinition:
 			name="echo",
 			description="Echo text",
 			parameters={"type": "object", "properties": {"text": {"type": "string"}}},
+			display_name="测试工具",
 		)
 		schema = td.to_openai_schema()
 		assert schema["type"] == "function"
@@ -55,20 +56,22 @@ class TestToolDefinition:
 		assert schema["function"]["description"] == "Echo text"
 
 	def test_defaults(self):
-		td = ToolDefinition(name="x")
+		td = ToolDefinition(name="x", display_name="测试工具")
 		assert td.parameters == {"type": "object", "properties": {}}
 		assert td.execute is None
 
 	def test_direct_creation_copies_parameters(self):
 		parameters = {"type": "object", "properties": {"x": {"type": "string"}}}
-		td = ToolDefinition(name="x", parameters=parameters)
+		td = ToolDefinition(name="x", parameters=parameters, display_name="测试工具")
 
 		parameters["properties"]["x"]["type"] = "number"
 
 		assert td.parameters == {"type": "object", "properties": {"x": {"type": "string"}}}
 
 	def test_to_openai_schema_copies_parameters(self):
-		td = ToolDefinition(name="x", parameters={"type": "object", "properties": {"x": {"type": "string"}}})
+		td = ToolDefinition(
+			name="x", parameters={"type": "object", "properties": {"x": {"type": "string"}}}, display_name="测试工具"
+		)
 		schema = td.to_openai_schema()
 
 		schema["function"]["parameters"]["properties"]["x"]["type"] = "number"

@@ -1,272 +1,179 @@
-from __future__ import annotations
+"""Session turns share the task kernel and cannot hide rejection. 会话轮次共用任务内核且不能隐藏验收拒绝。"""
 
+import json
+from importlib import import_module
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 
-from axc_agent_engine.core.dispatcher import AgentEnvelope
-from axc_agent_engine.sidecar.multi_agent.session import (
-	AgentOrchestrationWorker,
-	MultiAgentEventSink,
-	MultiAgentSession,
-)
+from axc_agent_engine.sidecar.multi_agent.session import MultiAgentEventSink, MultiAgentSession, SessionConfig
 from axc_agent_engine.sidecar.multi_agent.types import MultiAgentEventType, SessionMode
+from axc_agent_engine.storage.task_artifacts import InMemoryTaskArtifactStore
+from axc_agent_engine.tasks.contracts import TaskSubmission, VerificationRecord
+from axc_agent_engine.tasks.errors import TaskError
+from axc_agent_engine.tasks.execution import AgentTaskExecutor
+from axc_agent_engine.tasks.runtime import TaskResources, TaskRuntime
+from axc_agent_engine.tasks.verification import VerifierRegistry, result_hash
+from tests.task_fixtures import contract, submitted_event
 
 
-class ReplyDispatcher:
-	def __init__(self, replies: dict[str, str] | None = None, fail: set[str] | None = None) -> None:
-		self.replies = replies or {}
-		self.fail = fail or set()
-		self.envelopes: list[AgentEnvelope] = []
+def session_resources(service, replies):
+	def get_agent(name):
+		async def stream(*args, **kwargs):
+			yield await submitted_event(json.dumps({"output": replies[name], "completed_requirements": ["R1"]}))
 
-	async def request(self, envelope: AgentEnvelope, timeout: float = 60.0) -> AgentEnvelope:
-		self.envelopes.append(envelope)
-		if envelope.recipient in self.fail:
-			return AgentEnvelope(
-				sender=envelope.recipient,
-				recipient=envelope.sender,
-				type="error",
-				content=f"{envelope.recipient} failed",
-				conversation_id=envelope.conversation_id,
-				trace_id=envelope.trace_id,
-			)
-		return AgentEnvelope(
-			sender=envelope.recipient,
-			recipient=envelope.sender,
-			type="reply",
-			content=self.replies.get(envelope.recipient, f"{envelope.recipient} says hi"),
-			conversation_id=envelope.conversation_id,
-			trace_id=envelope.trace_id,
+		return SimpleNamespace(name=name, stream=stream)
+
+	async def verify(request):
+		result = request.record.attempts[-1].result
+		return VerificationRecord(
+			check_id=request.check.check_id,
+			verifier_id=request.check.verifier_id,
+			contract_hash=request.record.contract.digest,
+			result_hash=result_hash(result),
+			passed=result.output != "rejected",
+			detail="Host checks the delivered turn",
 		)
 
+	verifiers = VerifierRegistry()
+	verifiers.register(
+		"test_verifier",
+		verify,
+		description="Verify the fixture contract independently",
+		rule_schema={"type": "object", "additionalProperties": False},
+	)
+	runtime = TaskRuntime(
+		TaskResources("project", service.store, InMemoryTaskArtifactStore(), verifiers), AgentTaskExecutor(get_agent)
+	)
 
-class StopAfterRound:
-	def __init__(self, stop_round: int = 1, reason: str = "done") -> None:
-		self.stop_round = stop_round
-		self.reason = reason
+	def factory(turn):
+		task_id = f"{turn.session_id}-{turn.index}"
+		return TaskSubmission(
+			contract=contract(task_id).model_copy(
+				update={
+					"agent_name": turn.agent_name,
+					"objective": turn.prompt,
+					"output_schema": {"type": "string"},
+				}
+			),
+			idempotency_key=task_id,
+		)
 
-	async def should_stop(self, ctx, round_num: int):
-		return (round_num >= self.stop_round, self.reason if round_num >= self.stop_round else "")
+	return runtime, factory
 
 
-def _agent(name: str):
-	return SimpleNamespace(name=name)
-
-
-def test_multi_agent_event_sink_copies_done_metadata():
+def test_event_sink_copies_done_metadata():
 	metadata = {"stats": {"total_speaks": 1}}
 	event = MultiAgentEventSink().done("done", 1, metadata)
-
 	metadata["stats"]["total_speaks"] = 2
-
 	assert event.metadata == {"stats": {"total_speaks": 1}}
 
 
-@pytest.mark.asyncio
-async def test_multi_agent_session_streams_round_messages_and_stats():
-	dispatcher = ReplyDispatcher({"alpha": "first", "beta": "second"})
+async def test_session_only_presents_accepted_turns_and_original_requirements(service):
+	runtime, factory = session_resources(service, {"alpha": "first", "beta": "second"})
 	session = MultiAgentSession(
-		[_agent("alpha"), _agent("beta")],
-		dispatcher,
-		mode=SessionMode.GROUP_CHAT,
-		topic="topic",
-		stop_condition=StopAfterRound(1),
+		[SimpleNamespace(name="alpha"), SimpleNamespace(name="beta")],
+		runtime,
+		factory,
+		SessionConfig(topic="topic", max_rounds=1),
 	)
-
 	events = [event async for event in session.stream()]
-
-	assert [event.type for event in events] == [
-		MultiAgentEventType.ROUND_START,
-		MultiAgentEventType.MESSAGE,
-		MultiAgentEventType.MESSAGE,
-		MultiAgentEventType.ROUND_END,
-		MultiAgentEventType.ROUND_START,
-		MultiAgentEventType.DONE,
-	]
 	assert [event.content for event in events if event.type == MultiAgentEventType.MESSAGE] == ["first", "second"]
 	assert events[-1].metadata["total_speaks"] == 2
-	assert events[-1].metadata["agent_speaks"] == {"alpha": 1, "beta": 1}
-	assert [envelope.recipient for envelope in dispatcher.envelopes] == ["alpha", "beta"]
-	assert dispatcher.envelopes[0].sender == "session"
+	records = await runtime.service.list_tasks()
+	assert len(records) == 2
+	assert all(record.status == "accepted" for record in records)
+	assert all(record.attempts[-1].manifest.requirements[0].source_text == "计数必须为正整数。" for record in records)
+	await runtime.close()
 
 
-@pytest.mark.asyncio
-async def test_multi_agent_session_run_collects_messages_and_errors():
-	dispatcher = ReplyDispatcher({"alpha": "ok"}, fail={"beta"})
+async def test_session_rejection_cannot_become_done(service):
+	runtime, factory = session_resources(service, {"alpha": "rejected"})
+	session = MultiAgentSession([SimpleNamespace(name="alpha")], runtime, factory, SessionConfig(max_rounds=1))
+	events = []
+	with pytest.raises(TaskError, match="failed"):
+		async for event in session.stream():
+			events.append(event)
+	assert not any(event.type == MultiAgentEventType.DONE for event in events)
+	assert (await runtime.service.list_tasks())[0].status == "failed"
+	await runtime.close()
+
+
+async def test_social_feed_and_persona_are_presentation_over_accepted_results(service):
+	runtime, factory = session_resources(
+		service, {"alpha": '{"type":"post","content":"json"}', "beta": '{"type":"post","content":"plain"}'}
+	)
 	session = MultiAgentSession(
-		[_agent("alpha"), _agent("beta")],
-		dispatcher,
-		mode=SessionMode.GROUP_CHAT,
-		topic="topic",
-		stop_condition=StopAfterRound(1),
+		[SimpleNamespace(name="alpha"), SimpleNamespace(name="beta")],
+		runtime,
+		factory,
+		SessionConfig(mode=SessionMode.SOCIAL, topic="topic", max_rounds=1, persona={"alpha": {"role": "analyst"}}),
 	)
-
-	result = await session.run()
-
-	assert "[alpha] ok" in result
-	assert "[错误] beta failed" in result
-
-
-@pytest.mark.asyncio
-async def test_multi_agent_session_done_when_no_speakers_and_manual_stop():
-	empty = MultiAgentSession(
-		[],
-		ReplyDispatcher(),
-		scheduler=SimpleNamespace(
-			select_speakers=lambda ctx, agents, step: [],
-			steps_per_round=lambda agents: 1,
-		),
-		stop_condition=StopAfterRound(99),
-	)
-	manual = MultiAgentSession([_agent("a")], ReplyDispatcher(), stop_condition=StopAfterRound(99))
-	manual.stop()
-
-	empty_events = [event async for event in empty.stream()]
-	manual_events = [event async for event in manual.stream()]
-
-	assert empty_events[-1].content == "无可用发言者"
-	assert manual_events[-1].content == "手动停止"
-
-
-@pytest.mark.asyncio
-async def test_multi_agent_session_social_feed_parses_json_and_plain_posts():
-	dispatcher = ReplyDispatcher({"alpha": '{"type":"post","content":"json"}', "beta": "plain"})
-	session = MultiAgentSession(
-		[_agent("alpha"), _agent("beta")],
-		dispatcher,
-		mode=SessionMode.SOCIAL,
-		topic="topic",
-		stop_condition=StopAfterRound(1),
-	)
-
-	events = [event async for event in session.stream()]
+	assert "analyst" in session._build_prompt(SimpleNamespace(name="alpha"))
+	await session.run()
 	feed = session._shared.artifacts["feed"]
-
-	assert events[-1].type == MultiAgentEventType.DONE
-	assert feed[0]["agent"] == "alpha"
 	assert feed[0]["content"] == "json"
-	assert feed[1] == {"type": "post", "agent": "beta", "content": "plain", "round": 0}
+	assert feed[1]["content"] == "plain"
+	await runtime.close()
 
 
-@pytest.mark.asyncio
-async def test_multi_agent_session_prompt_includes_persona_history_and_feed():
+async def test_manual_stop_does_not_create_tasks(service):
+	runtime, factory = session_resources(service, {"alpha": "first"})
+	session = MultiAgentSession([SimpleNamespace(name="alpha")], runtime, factory)
+	session.stop()
+	events = [event async for event in session.stream()]
+	assert events[-1].content == "手动停止"
+	assert await runtime.service.list_tasks() == []
+	await runtime.close()
+
+
+async def test_manual_stop_between_speakers_does_not_dispatch_next_turn(service):
+	runtime, factory = session_resources(service, {"alpha": "first", "beta": "second"})
+	session = MultiAgentSession([SimpleNamespace(name="alpha"), SimpleNamespace(name="beta")], runtime, factory)
+	events = []
+	async for event in session.stream():
+		events.append(event)
+		if event.type == MultiAgentEventType.MESSAGE:
+			session.stop()
+	assert events[-1].content == "手动停止"
+	assert len(await runtime.service.list_tasks()) == 1
+	await runtime.close()
+
+
+async def test_manual_stop_skips_semantic_evaluation_at_next_round(service):
+	runtime, factory = session_resources(service, {"alpha": "first"})
+	check = AsyncMock(side_effect=[(False, ""), TimeoutError("stop model unavailable")])
 	session = MultiAgentSession(
-		[_agent("alpha"), _agent("beta")],
-		ReplyDispatcher(),
-		mode=SessionMode.SOCIAL,
-		topic="topic",
-		persona={"alpha": {"role": "analyst", "team": "blue"}},
+		[SimpleNamespace(name="alpha")],
+		runtime,
+		factory,
+		SessionConfig(stop_condition=SimpleNamespace(should_stop=check)),
 	)
-	session._shared.add_message("beta", "previous", 0)
-	session._shared.artifacts["feed"] = [{"type": "post", "content": "feed"}]
-
-	prompt = session._build_prompt(_agent("alpha"))
-
-	assert "讨论主题：topic" in prompt
-	assert "你的角色：analyst" in prompt
-	assert "[beta] previous" in prompt
-	assert "--- 信息流 ---" in prompt
-	assert "请回应 [beta]" in prompt
-
-
-@pytest.mark.asyncio
-async def test_multi_agent_session_generates_string_persona_with_utility_model():
-	class Utility:
-		async def chat(self, messages):
-			from axc_agent_engine.core.schema import LLMMessage, LLMResponse
-
-			return LLMResponse(message=LLMMessage(content="角色：专家\n立场：中立\n背景：工程\n行为规则：简洁"))
-
-	session = MultiAgentSession(
-		[_agent("alpha")],
-		ReplyDispatcher(),
-		topic="topic",
-		persona={"alpha": "expert"},
-		utility_model=Utility(),
-	)
-
-	await session._ensure_persona_generated()
-
-	assert session._persona["alpha"]["role"] == "专家"
-
-
-@pytest.mark.asyncio
-async def test_agent_orchestration_worker_raises_dispatcher_error_reply():
-	worker = AgentOrchestrationWorker(ReplyDispatcher(fail={"child"}), "conv", "trace")
-
-	with pytest.raises(RuntimeError, match="child failed"):
-		await worker.request(_agent("child"), "prompt", {"run_id": "r1"}, {"run_id": "r1"})
-
-
-@pytest.mark.asyncio
-async def test_multi_agent_session_passes_run_context_to_dispatcher():
-	dispatcher = ReplyDispatcher({"alpha": "ok"})
-	session = MultiAgentSession(
-		[_agent("alpha")],
-		dispatcher,
-		topic="topic",
-		stop_condition=StopAfterRound(1),
-	)
-
-	events = [
-		event
-		async for event in session.stream(
-			run_options={"run_id": "batch", "stream": False},
-			metadata={"tenant": "t1"},
-			agent_run_options=lambda agent, index: {"run_id": f"batch:{agent.name}"},
-			agent_metadata=lambda agent, index: {"actor_exec": agent.name},
-		)
-	]
-
+	events = []
+	async for event in session.stream():
+		events.append(event)
+		if event.type == MultiAgentEventType.ROUND_END:
+			session.stop()
 	assert events[-1].type == MultiAgentEventType.DONE
-	envelope = dispatcher.envelopes[0]
-	assert envelope.run_options["run_id"] == "batch:alpha"
-	assert envelope.run_options["stream"] is False
-	assert envelope.metadata["run_id"] == "batch:alpha"
-	assert envelope.metadata["tenant"] == "t1"
-	assert envelope.metadata["sidecar"] == "multi_agent"
-	assert envelope.metadata["multi_agent_actor"] == "alpha"
-	assert envelope.metadata["actor_exec"] == "alpha"
+	assert events[-1].content == "手动停止"
+	check.assert_awaited_once()
+	assert len(await runtime.service.list_tasks()) == 1
+	await runtime.close()
 
 
-@pytest.mark.asyncio
-async def test_multi_agent_session_rejects_conflicting_run_ids():
-	session = MultiAgentSession([_agent("alpha")], ReplyDispatcher(), stop_condition=StopAfterRound(1))
+async def test_debate_example_injects_model_for_semantic_stop(service, monkeypatch):
+	example = import_module("examples.07_simulation.run_debate")
+	runtime, factory = session_resources(service, {"pro": "argument", "con": "counterargument"})
+	utility = SimpleNamespace(ask=AsyncMock(return_value="YES"))
 
-	with pytest.raises(ValueError, match="run_options.run_id conflicts with metadata.run_id"):
-		[event async for event in session.stream(run_options={"run_id": "run-a"}, metadata={"run_id": "run-b"})]
+	def template(path):
+		name = "pro" if path.endswith("agent_pro.yaml") else "con"
+		return SimpleNamespace(instantiate=lambda **kwargs: SimpleNamespace(name=name))
 
-
-@pytest.mark.asyncio
-async def test_multi_agent_session_rejects_invalid_run_context_inputs():
-	session = MultiAgentSession([_agent("alpha")], ReplyDispatcher(), stop_condition=StopAfterRound(1))
-
-	with pytest.raises(TypeError, match="run_options"):
-		[event async for event in session.stream(run_options="bad")]
-	with pytest.raises(TypeError, match="agent_metadata"):
-		[event async for event in session.stream(agent_metadata=lambda agent, index: "bad")]
-
-
-@pytest.mark.asyncio
-async def test_multi_agent_session_preserves_zero_run_id():
-	dispatcher = ReplyDispatcher({"alpha": "ok"})
-	session = MultiAgentSession(
-		[_agent("alpha")],
-		dispatcher,
-		topic="topic",
-		stop_condition=StopAfterRound(1),
-	)
-
-	[event async for event in session.stream(run_options={"run_id": 0}, metadata={"run_id": 0})]
-
-	envelope = dispatcher.envelopes[0]
-	assert envelope.run_options["run_id"] == 0
-	assert envelope.metadata["run_id"] == "0"
-
-
-def test_multi_agent_event_sink_result_line_ignores_non_message_events():
-	sink = MultiAgentEventSink()
-
-	assert sink.result_line(sink.message("a", "content", 1)) == "[a] content"
-	assert sink.result_line(sink.error("a", "bad", 1)) == "[错误] bad"
-	assert sink.result_line(sink.done("done", 1)) == ""
+	engine = SimpleNamespace(tasks=runtime, load_agent_template=template, close=runtime.close)
+	monkeypatch.setattr(example, "discussion_host", AsyncMock(return_value=(engine, factory)))
+	monkeypatch.setattr(example, "_agent_models", lambda: SimpleNamespace(default=utility))
+	await example.main()
+	utility.ask.assert_awaited_once()
+	assert all(record.status == "accepted" for record in await runtime.service.list_tasks())

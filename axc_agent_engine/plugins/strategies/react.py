@@ -42,6 +42,9 @@ class ReActLoop:
 				await runtime.report_error(exc)
 				yield Event.error(str(exc))
 				return
+			if result.result_submitted:
+				yield Event.done("Result submitted for independent acceptance")
+				return
 			message = result.user_message or message
 			next_loop = self.handoff(result.message, message) if self.handoff else None
 			if next_loop is not None:
@@ -52,20 +55,27 @@ class ReActLoop:
 			if not result.has_tool_calls:
 				yield Event(type=EventType.STREAM_END, content=result.content)
 			await runtime.end_round(message, result.content, result.parsed_calls)
+			for event in runtime.drain_events():
+				yield event
 			if not result.has_tool_calls:
 				yield Event.done(result.content)
 				return
-			await runtime.checkpoint_round(
-				[call.get("name", "") for call in result.parsed_calls],
-				state={"phase": "react"} if self.handoff else None,
-			)
+			await self._checkpoint_tools(result)
 			if (reason := runtime.stop_reason()) is not None:
 				yield Event.done(reason)
 				return
 
+	async def _checkpoint_tools(self, result: ReActTurnResult) -> None:
+		await self.runtime.checkpoint_round(
+			[call.get("name", "") for call in result.parsed_calls],
+			state={"phase": "react"} if self.handoff else None,
+		)
+
 
 class ReActPlugin(ExecutionStrategyPlugin):
 	name = "react"
+	tool_declarations = ()
+	capability_declarations = ()
 	display_name = "ReAct"
 	config_schema = config_schema(name, display_name, "按轮次调用模型和工具。", [])
 

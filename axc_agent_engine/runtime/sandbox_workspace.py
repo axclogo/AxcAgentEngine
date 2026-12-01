@@ -25,7 +25,7 @@ class WorkspaceCommandExecutor:
 		if not workspace:
 			raise ValueError("workspace is required")
 		self.workspace = os.path.realpath(workspace)
-		self.inner = inner or LocalSubprocessExecutor()
+		self.inner = LocalSubprocessExecutor() if inner is None else inner
 		self.log_dir = log_dir
 
 	async def run(self, spec: CommandSpec) -> CommandResult:

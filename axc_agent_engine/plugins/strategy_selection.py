@@ -5,7 +5,7 @@ from axc_agent_engine.plugins.base import BasePlugin
 from axc_agent_engine.plugins.strategy import ExecutionStrategyPlugin
 
 
-def select_strategy(plugins: list[BasePlugin], name: str, mode: str) -> tuple[ExecutionStrategyPlugin, str]:
+def select_strategy(plugins: list[BasePlugin], name: str) -> tuple[ExecutionStrategyPlugin, str]:
 	active = {p.name: p for p in plugins if isinstance(p, ExecutionStrategyPlugin)}
 	if name:
 		if name not in active:
@@ -15,10 +15,6 @@ def select_strategy(plugins: list[BasePlugin], name: str, mode: str) -> tuple[Ex
 		raise PluginInitError("Multiple execution strategies enabled; set runtime.strategy")
 	if active:
 		return next(iter(active.values())), "single_enabled"
-	if mode == "react_only":
-		from axc_agent_engine.plugins.strategies.react import ReActPlugin
-
-		return ReActPlugin(), "runtime_routing"
-	from axc_agent_engine.plugins.strategies.por import PORPlugin
-
-	return PORPlugin(mode=mode), "runtime_routing"
+	raise PluginInitError(
+		"An execution strategy must be explicitly registered and enabled; none is enabled or it is disabled"
+	)

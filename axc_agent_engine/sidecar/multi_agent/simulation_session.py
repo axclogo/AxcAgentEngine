@@ -3,21 +3,17 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Any
 
 from axc_agent_engine.sidecar.multi_agent.scheduler.round_robin import RoundRobinScheduler
 from axc_agent_engine.sidecar.multi_agent.shared_context import SharedContext
 from axc_agent_engine.sidecar.simulation.adapters import AgentPolicyAdapter
 from axc_agent_engine.sidecar.simulation.interfaces import (
-	ActorSelector,
 	AgentPolicy,
-	Environment,
-	Evaluator,
-	ObservationBuilder,
-	StopCondition,
 )
 from axc_agent_engine.sidecar.simulation.models import Scenario, SimulationReport, SimulationStep, WorldState
-from axc_agent_engine.sidecar.simulation.runner import SimulationRunner
+from axc_agent_engine.sidecar.simulation.runner import SimulationRunner, SimulationScheduling, SimulationWorld
 
 
 class SchedulerActorSelector:
@@ -27,7 +23,7 @@ class SchedulerActorSelector:
 	def __init__(self, agents: list[Any], scheduler: Any | None = None, topic: str = "") -> None:
 		self._agents = list(agents)
 		self._agent_by_name = {agent.name: agent for agent in agents}
-		self._scheduler = scheduler or RoundRobinScheduler()
+		self._scheduler = RoundRobinScheduler() if scheduler is None else scheduler
 		self._shared = SharedContext(topic=topic)
 
 	def select(
@@ -47,6 +43,15 @@ class SchedulerActorSelector:
 		)
 
 
+@dataclass(frozen=True)
+class SimulationAgents:
+	"""Agent adapters, scheduler and conversation identity. Agent 适配器、调度器与会话标识。"""
+
+	policies: dict[str, AgentPolicy] | None = None
+	scheduler: Any | None = None
+	session_id: str = ""
+
+
 class SimulationSession:
 	"""Run a structured simulation using existing Agent objects.
 	使用现有 Agent 对象运行结构化仿真。
@@ -62,37 +67,39 @@ class SimulationSession:
 		self,
 		agents: list[Any],
 		scenario: Scenario,
-		policies: dict[str, AgentPolicy] | None = None,
-		scheduler: Any | None = None,
-		environment: Environment | None = None,
-		observation_builder: ObservationBuilder | None = None,
-		evaluator: Evaluator | None = None,
-		stop_condition: StopCondition | None = None,
-		actor_selector: ActorSelector | None = None,
-		session_id: str = "",
+		*,
+		world: SimulationWorld | None = None,
+		scheduling: SimulationScheduling | None = None,
+		agents_config: SimulationAgents | None = None,
 	) -> None:
+		agents_config = agents_config if agents_config is not None else SimulationAgents()
+		scheduling = scheduling if scheduling is not None else SimulationScheduling()
+		world = world if world is not None else SimulationWorld()
 		self._agents = list(agents)
 		self._scenario = scenario
 		self._scheduler_selector = (
 			None
-			if actor_selector
+			if scheduling.actor_selector is not None
 			else SchedulerActorSelector(
 				self._agents,
-				scheduler=scheduler,
+				scheduler=agents_config.scheduler,
 				topic=scenario.title,
 			)
 		)
-		self._actor_selector = actor_selector or self._scheduler_selector
-		self._policies = policies or {
-			agent.name: AgentPolicyAdapter(agent, session_id=session_id) for agent in self._agents
-		}
+		self._actor_selector = (
+			self._scheduler_selector if scheduling.actor_selector is None else scheduling.actor_selector
+		)
+		self._policies = agents_config.policies
+		if self._policies is None:
+			self._policies = {
+				agent.name: AgentPolicyAdapter(agent, session_id=agents_config.session_id) for agent in self._agents
+			}
 		self._runner = SimulationRunner(
 			policies=self._policies,
-			environment=environment,
-			observation_builder=observation_builder,
-			evaluator=evaluator,
-			stop_condition=stop_condition,
-			actor_selector=self._actor_selector,
+			world=world,
+			scheduling=SimulationScheduling(
+				stop_condition=scheduling.stop_condition, actor_selector=self._actor_selector
+			),
 		)
 
 	async def run(self, initial_state: WorldState | None = None) -> SimulationReport:

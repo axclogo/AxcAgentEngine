@@ -3,15 +3,16 @@
 import pytest
 
 from axc_agent_engine.agent import Agent
+from axc_agent_engine.core.context import ExecutionServices
 from axc_agent_engine.core.errors import ConfigError, PluginInitError, SchemaError
-from axc_agent_engine.core.run_request import RunRequest
-from axc_agent_engine.engine import AgentModels, Engine
+from axc_agent_engine.core.run_request import RunContext, RunRequest
+from axc_agent_engine.engine import AgentModels, EngineServices, EngineStorage
 from axc_agent_engine.llm.config import LLMConfig
 from axc_agent_engine.observability.audit import InMemoryAuditSink
 from axc_agent_engine.plugins import PluginContext
 from axc_agent_engine.plugins.base import BasePlugin
 from axc_agent_engine.plugins.builtin.compress.plugin import CompressPlugin
-from axc_agent_engine.plugins.config_schema import config_field, config_schema
+from axc_agent_engine.plugins.config_schema import PluginConfigField, config_schema
 from axc_agent_engine.plugins.registry import PluginRegistry
 from axc_agent_engine.runtime.checkpoint import InMemoryCheckpointStore
 from axc_agent_engine.runtime.input import InputProviderResult
@@ -19,6 +20,7 @@ from axc_agent_engine.runtime.resources import ResourceRegistry
 from axc_agent_engine.runtime.sandbox_local import LocalSubprocessExecutor
 from axc_agent_engine.storage.in_memory import InMemoryMessagePersistence
 from axc_agent_engine.workflow import WorkflowResumePlan, WorkflowStatus
+from tests.host import host_engine
 
 
 @pytest.fixture
@@ -59,7 +61,7 @@ class CapturePlugin(BasePlugin):
 		"Capture",
 		"Test plugin.",
 		[
-			config_field("value", "Value", "string", "Captured test value."),
+			PluginConfigField(key="value", label="Value", type="string", description="Captured test value."),
 		],
 	)
 	last_config = None
@@ -127,69 +129,69 @@ system_prompt_file: prompt.txt
 
 class TestEngine:
 	def test_init(self, llm_config):
-		engine = Engine()
+		engine = host_engine()
 		assert engine._agents == {}
 
 	def test_init_with_provider(self, mock_llm):
-		Engine()
+		host_engine()
 		agent_models = AgentModels(default=mock_llm)
 		assert agent_models.default is mock_llm
 
 	def test_instantiate_agent(self, mock_llm, agent_yaml, compress_registry):
-		engine = Engine(plugin_registry=compress_registry)
+		engine = host_engine(plugin_registry=compress_registry)
 		agent = engine.load_agent_template(agent_yaml).instantiate(models=AgentModels(default=mock_llm))
 		assert isinstance(agent, Agent)
 		assert agent.name == "test_agent"
 
 	def test_default_plugin_registry_is_empty(self, mock_llm, agent_yaml):
-		engine = Engine()
+		engine = host_engine()
 		with pytest.raises(PluginInitError, match="configured but not registered"):
 			engine.load_agent_template(agent_yaml).instantiate(models=AgentModels(default=mock_llm))
 
 	def test_mock_provider_tool_name_mapping_falls_back_to_default(self, mock_llm, agent_yaml, compress_registry):
-		engine = Engine(plugin_registry=compress_registry)
+		engine = host_engine(plugin_registry=compress_registry)
 		agent = engine.load_agent_template(agent_yaml).instantiate(models=AgentModels(default=mock_llm))
 		assert agent.registry.model_name("mcp.github.search") == "mcp_github_search"
 
 	def test_load_agent_template_nonexistent(self, mock_llm):
-		engine = Engine()
+		engine = host_engine()
 		with pytest.raises(ConfigError):
 			engine.load_agent_template("/nonexistent/path.yaml")
 
 	def test_load_agent_template_invalid_yaml(self, mock_llm, tmp_path):
 		path = tmp_path / "bad.yaml"
 		path.write_text("{{invalid yaml")
-		engine = Engine()
+		engine = host_engine()
 		with pytest.raises(SchemaError):
 			engine.load_agent_template(str(path))
 
 	def test_load_agent_template_schema_error(self, mock_llm, tmp_path):
 		path = tmp_path / "bad.yaml"
 		path.write_text("name: test\nunknown_field: x\n")
-		engine = Engine()
+		engine = host_engine()
 		with pytest.raises(SchemaError):
 			engine.load_agent_template(str(path))
 
 	def test_instantiate_with_prompt_file(self, mock_llm, agent_yaml_with_prompt_file):
-		engine = Engine()
+		engine = host_engine()
 		agent = engine.load_agent_template(agent_yaml_with_prompt_file).instantiate(
 			models=AgentModels(default=mock_llm)
 		)
 		assert agent._system_prompt == "You are a specialized agent"
 
 	def test_get_agent(self, mock_llm, agent_yaml, compress_registry):
-		engine = Engine(plugin_registry=compress_registry)
+		engine = host_engine(plugin_registry=compress_registry)
 		engine.load_agent_template(agent_yaml).instantiate(models=AgentModels(default=mock_llm))
 		agent = engine.get_agent("test_agent")
 		assert agent is not None
 		assert agent.name == "test_agent"
 
 	def test_get_agent_nonexistent(self, llm_config):
-		engine = Engine()
+		engine = host_engine()
 		assert engine.get_agent("nope") is None
 
 	def test_list_agents(self, mock_llm, agent_yaml, compress_registry):
-		engine = Engine(plugin_registry=compress_registry)
+		engine = host_engine(plugin_registry=compress_registry)
 		engine.load_agent_template(agent_yaml).instantiate(models=AgentModels(default=mock_llm))
 		agents = engine.list_agents()
 		assert len(agents) == 1
@@ -198,11 +200,13 @@ class TestEngine:
 		audit = InMemoryAuditSink()
 		checkpoints = InMemoryCheckpointStore()
 		command_executor = LocalSubprocessExecutor()
-		engine = Engine(
-			audit_sink=audit,
-			checkpoint_store=checkpoints,
-			command_executor=command_executor,
+		engine = host_engine(
 			plugin_registry=compress_registry,
+			services=EngineServices(
+				execution=ExecutionServices(
+					audit_sink=audit, checkpoint_store=checkpoints, command_executor=command_executor
+				)
+			),
 		)
 		agent = engine.load_agent_template(agent_yaml).instantiate(models=AgentModels(default=mock_llm))
 		ctx = agent._execution_context(RunRequest.create("", session_id="session-1"))
@@ -235,12 +239,12 @@ plugins:
 		)
 		registry = PluginRegistry()
 		registry.register(CapturePlugin)
-		engine = Engine(resources={"shared": "engine"}, plugin_registry=registry)
+		engine = host_engine(resources={"shared": "engine"}, plugin_registry=registry)
 		template = engine.load_agent_template(str(path))
 		mounts = ResourceRegistry({"shared": "mount", "knowledge.index": object()})
 
 		agent = template.instantiate(
-			models=AgentModels(default=mock_llm),
+			models=AgentModels(default=mock_llm, utility=mock_llm),
 			mounts=mounts,
 			metadata={"tenant_id": "t1", "agent_name": "metadata_agent"},
 			overrides={
@@ -255,15 +259,18 @@ plugins:
 		assert CapturePlugin.last_ctx.utility_model is mock_llm
 		assert CapturePlugin.last_ctx.resources.require("shared") == "mount"
 		assert CapturePlugin.last_ctx.resources.require("knowledge.index") is mounts.require("knowledge.index")
-		ctx = agent._execution_context(RunRequest.create("", session_id="session-1", metadata={"tenant_id": "request"}))
+		ctx = agent._execution_context(
+			RunRequest.create(
+				user_message="", session_id="session-1", context=RunContext(metadata={"tenant_id": "request"})
+			)
+		)
 		assert ctx.state.metadata["tenant_id"] == "request"
 		assert ctx.state.metadata["agent_name"] == "template_agent"
 
 	def test_run_request_merges_run_id_from_run_options(self):
 		request = RunRequest.create(
 			user_message="hi",
-			run_options={"run_id": "run-1"},
-			metadata={"external_trace_id": "trace-1001"},
+			context=RunContext(run_options={"run_id": "run-1"}, metadata={"external_trace_id": "trace-1001"}),
 		)
 		assert request.metadata["run_id"] == "run-1"
 		assert request.metadata["external_trace_id"] == "trace-1001"
@@ -275,33 +282,31 @@ plugins:
 	def test_run_request_rejects_conflicting_run_id_metadata(self):
 		with pytest.raises(ValueError, match="run_options.run_id conflicts with metadata.run_id"):
 			RunRequest.create(
-				user_message="hi",
-				run_options={"run_id": "run-1"},
-				metadata={"run_id": "other"},
+				user_message="hi", context=RunContext(run_options={"run_id": "run-1"}, metadata={"run_id": "other"})
 			)
 
 	def test_run_request_rejects_invalid_context_types(self):
 		with pytest.raises(TypeError, match="run_options must be a dict"):
-			RunRequest.create(user_message="hi", run_options="bad")
+			RunRequest.create(user_message="hi", context=RunContext(run_options="bad"))
 		with pytest.raises(TypeError, match="metadata must be a dict"):
-			RunRequest.create(user_message="hi", metadata=["bad"])
+			RunRequest.create(user_message="hi", context=RunContext(metadata=["bad"]))
 		with pytest.raises(TypeError, match="llm_options must be a dict"):
-			RunRequest.create(user_message="hi", llm_options="bad")
+			RunRequest.create(user_message="hi", context=RunContext(llm_options="bad"))
 
 	def test_run_request_preserves_zero_metadata_run_id_when_no_option_run_id(self):
-		request = RunRequest.create(user_message="hi", metadata={"run_id": 0})
+		request = RunRequest.create(user_message="hi", context=RunContext(metadata={"run_id": 0}))
 		assert request.metadata["run_id"] == "0"
 		assert request.options.run_id == ""
 
 	def test_run_request_preserves_zero_option_run_id(self):
-		request = RunRequest.create(user_message="hi", run_options={"run_id": 0})
+		request = RunRequest.create(user_message="hi", context=RunContext(run_options={"run_id": 0}))
 		assert request.options.run_id == "0"
 		assert request.metadata["run_id"] == "0"
 
 	def test_instantiate_rejects_invalid_metadata_type(self, mock_llm, tmp_path):
 		path = tmp_path / "agent.yaml"
 		path.write_text("name: metadata_agent\nsystem_prompt: base\n", encoding="utf-8")
-		template = Engine().load_agent_template(str(path))
+		template = host_engine().load_agent_template(str(path))
 		with pytest.raises(TypeError, match="metadata must be a dict"):
 			template.instantiate(models=AgentModels(default=mock_llm), metadata=[("tenant", "t")])
 
@@ -309,7 +314,7 @@ plugins:
 	async def test_resume_stream_rejects_conflicting_metadata_run_id(self, mock_llm, tmp_path):
 		path = tmp_path / "agent.yaml"
 		path.write_text("name: metadata_agent\nsystem_prompt: base\n", encoding="utf-8")
-		agent = Engine().load_agent_template(str(path)).instantiate(models=AgentModels(default=mock_llm))
+		agent = host_engine().load_agent_template(str(path)).instantiate(models=AgentModels(default=mock_llm))
 		with pytest.raises(ValueError, match="metadata.run_id conflicts with resume run_id"):
 			[event async for event in agent.resume_stream("run-1", metadata={"run_id": "other"})]
 
@@ -317,7 +322,7 @@ plugins:
 	async def test_resume_stream_rejects_conflicting_run_options_run_id(self, mock_llm, tmp_path):
 		path = tmp_path / "agent.yaml"
 		path.write_text("name: metadata_agent\nsystem_prompt: base\n", encoding="utf-8")
-		agent = Engine().load_agent_template(str(path)).instantiate(models=AgentModels(default=mock_llm))
+		agent = host_engine().load_agent_template(str(path)).instantiate(models=AgentModels(default=mock_llm))
 		with pytest.raises(ValueError, match="run_options.run_id conflicts with resume run_id"):
 			[event async for event in agent.resume_stream("run-1", run_options={"run_id": "other"})]
 
@@ -325,7 +330,7 @@ plugins:
 	async def test_resume_stream_rejects_invalid_context_types(self, mock_llm, tmp_path):
 		path = tmp_path / "agent.yaml"
 		path.write_text("name: metadata_agent\nsystem_prompt: base\n", encoding="utf-8")
-		agent = Engine().load_agent_template(str(path)).instantiate(models=AgentModels(default=mock_llm))
+		agent = host_engine().load_agent_template(str(path)).instantiate(models=AgentModels(default=mock_llm))
 		with pytest.raises(TypeError, match="metadata must be a dict"):
 			[event async for event in agent.resume_stream("run-1", metadata=[("run_id", "run-1")])]
 		with pytest.raises(TypeError, match="run_options must be a dict"):
@@ -335,7 +340,7 @@ plugins:
 	async def test_stream_with_messages_passes_metadata_to_run_request(self, mock_llm, tmp_path):
 		path = tmp_path / "agent.yaml"
 		path.write_text("name: metadata_agent\nsystem_prompt: base\n", encoding="utf-8")
-		agent = Engine().load_agent_template(str(path)).instantiate(models=AgentModels(default=mock_llm))
+		agent = host_engine().load_agent_template(str(path)).instantiate(models=AgentModels(default=mock_llm))
 		seen = {}
 
 		async def execute_stream(**kwargs):
@@ -356,43 +361,43 @@ plugins:
 		]
 		assert events == []
 		assert seen["session_id"] == "session-1"
-		assert seen["run_options"] == {"run_id": "run-1"}
-		assert seen["metadata"] == metadata
+		assert seen["context"].run_options == {"run_id": "run-1"}
+		assert seen["context"].metadata == metadata
 
 	@pytest.mark.asyncio
-	async def test_chat_with_messages_extracts_text_and_checks_agent_call_depth(self, mock_llm, tmp_path):
+	async def test_chat_with_messages_extracts_text_and_preserves_host_metadata(self, mock_llm, tmp_path):
 		path = tmp_path / "agent.yaml"
 		path.write_text("name: messages_agent\nsystem_prompt: base\n", encoding="utf-8")
-		agent = Engine().load_agent_template(str(path)).instantiate(models=AgentModels(default=mock_llm))
+		agent = host_engine().load_agent_template(str(path)).instantiate(models=AgentModels(default=mock_llm))
 		from unittest.mock import patch
 
 		with patch.object(agent, "_execute_stream", wraps=agent._execute_stream) as stream:
 			result = await agent.chat_with_messages(
 				[{"role": "user", "content": [{"type": "text", "text": "first"}, {"type": "text", "text": "second"}]}],
-				metadata={"agent_call_depth": 2},
+				metadata={"host_label": "demo"},
 			)
 		assert result == "hello"
 		assert stream.call_args.kwargs["user_message"] == "first\nsecond"
 		mock_llm.chat.assert_awaited_once()
 
-		for invalid in ("2", False, -1, None):
-			with pytest.raises(ValueError, match="agent_call_depth"):
-				await agent.chat("hi", metadata={"agent_call_depth": invalid})
-		mock_llm.chat.assert_awaited_once()
-		ctx = agent._execution_context(RunRequest.create(user_message="hi", llm_options={"temperature": 0}))
+		ctx = agent._execution_context(
+			RunRequest.create(user_message="hi", context=RunContext(llm_options={"temperature": 0}))
+		)
 		assert ctx.runtime.llm_options == {"temperature": 0}
 
 	def test_run_request_metadata_reaches_execution_context(self, mock_llm, tmp_path):
 		path = tmp_path / "agent.yaml"
 		path.write_text("name: metadata_agent\nsystem_prompt: base\n", encoding="utf-8")
-		agent = Engine().load_agent_template(str(path)).instantiate(models=AgentModels(default=mock_llm))
+		agent = host_engine().load_agent_template(str(path)).instantiate(models=AgentModels(default=mock_llm))
 		request = RunRequest.create(
 			user_message="hello",
 			session_id="session-1",
 			stream=True,
 			messages=[{"role": "user", "content": "hello"}],
-			run_options={"run_id": "run-1"},
-			metadata={"external_trace_id": "trace-1001", "conversation_id": 123, "agent_profile_id": 9},
+			context=RunContext(
+				run_options={"run_id": "run-1"},
+				metadata={"external_trace_id": "trace-1001", "conversation_id": 123, "agent_profile_id": 9},
+			),
 		)
 		ctx = agent._execution_context(request)
 		metadata = ctx.state.metadata
@@ -407,7 +412,7 @@ plugins:
 	async def test_done_event_contains_aggregated_usage(self, mock_llm, tmp_path):
 		path = tmp_path / "agent.yaml"
 		path.write_text("name: usage_agent\nsystem_prompt: base\n", encoding="utf-8")
-		agent = Engine().load_agent_template(str(path)).instantiate(models=AgentModels(default=mock_llm))
+		agent = host_engine().load_agent_template(str(path)).instantiate(models=AgentModels(default=mock_llm))
 		events = [event async for event in agent.stream("hello", run_options={"run_id": "usage-run", "stream": False})]
 		done = next(event for event in events if event.type.value == "done")
 		assert done.metadata["usage"]["input_tokens"] == 10
@@ -438,7 +443,7 @@ plugins:
 
 		path = tmp_path / "agent.yaml"
 		path.write_text("name: cancel_agent\nsystem_prompt: base\n", encoding="utf-8")
-		engine = Engine()
+		engine = host_engine()
 		agent = engine.load_agent_template(str(path)).instantiate(models=AgentModels(default=SlowLLM()))
 
 		async def collect():
@@ -457,14 +462,14 @@ plugins:
 		assert events[-1].content == "user requested"
 
 	def test_instantiate_rejects_invalid_overrides(self, mock_llm, agent_yaml):
-		engine = Engine()
+		engine = host_engine()
 		template = engine.load_agent_template(agent_yaml)
 		with pytest.raises(SchemaError):
 			template.instantiate(
 				models=AgentModels(default=mock_llm),
 				overrides={"runtime.max_rounds": 0},
 			)
-		with pytest.raises(SchemaError, match="mounts"):
+		with pytest.raises(SchemaError, match="Override path"):
 			template.instantiate(
 				models=AgentModels(default=mock_llm),
 				overrides={"plugins.graph.store": "graph.store"},
@@ -477,14 +482,14 @@ plugins:
 
 	@pytest.mark.asyncio
 	async def test_unload_agent(self, mock_llm, agent_yaml, compress_registry):
-		engine = Engine(plugin_registry=compress_registry)
+		engine = host_engine(plugin_registry=compress_registry)
 		engine.load_agent_template(agent_yaml).instantiate(models=AgentModels(default=mock_llm))
 		await engine.unload_agent("test_agent")
 		assert engine.get_agent("test_agent") is None
 
 	@pytest.mark.asyncio
 	async def test_close(self, mock_llm, llm_config):
-		engine = Engine()
+		engine = host_engine()
 		await engine.close()
 		# Should complete without error
 
@@ -495,7 +500,7 @@ plugins:
 		path = tmp_path / "agent.yaml"
 		path.write_text("name: input_agent\nsystem_prompt: base\n", encoding="utf-8")
 		agent = (
-			Engine(input_provider=MetadataInputProvider())
+			host_engine(services=EngineServices(input_provider=MetadataInputProvider()))
 			.load_agent_template(str(path))
 			.instantiate(
 				models=AgentModels(default=mock_llm),
@@ -535,7 +540,7 @@ plugins:
 		path = tmp_path / "agent.yaml"
 		path.write_text("name: base\nsystem_prompt: base\n", encoding="utf-8")
 		persistence = InMemoryMessagePersistence()
-		engine = Engine(message_persistence=persistence)
+		engine = host_engine(services=EngineServices(storage=EngineStorage(message_persistence=persistence)))
 		template = engine.load_agent_template(str(path))
 		alpha_model = type(mock_llm)()
 		beta_model = type(mock_llm)()
@@ -573,7 +578,7 @@ plugins:
 		path = tmp_path / "agent.yaml"
 		path.write_text("name: persistent\nsystem_prompt: base\n", encoding="utf-8")
 		persistence = InMemoryMessagePersistence()
-		first_engine = Engine(message_persistence=persistence)
+		first_engine = host_engine(services=EngineServices(storage=EngineStorage(message_persistence=persistence)))
 		first_agent = first_engine.load_agent_template(str(path)).instantiate(
 			models=AgentModels(default=type(mock_llm)()),
 		)
@@ -581,7 +586,7 @@ plugins:
 		await first_engine.close()
 
 		second_model = type(mock_llm)()
-		second_engine = Engine(message_persistence=persistence)
+		second_engine = host_engine(services=EngineServices(storage=EngineStorage(message_persistence=persistence)))
 		second_agent = second_engine.load_agent_template(str(path)).instantiate(
 			models=AgentModels(default=second_model),
 		)
@@ -598,7 +603,7 @@ plugins:
 		path = tmp_path / "agent.yaml"
 		path.write_text("name: base\nsystem_prompt: base\n", encoding="utf-8")
 		persistence = InMemoryMessagePersistence()
-		engine = Engine(message_persistence=persistence)
+		engine = host_engine(services=EngineServices(storage=EngineStorage(message_persistence=persistence)))
 		template = engine.load_agent_template(str(path))
 		alpha_model = type(mock_llm)()
 		beta_model = type(mock_llm)()
@@ -636,7 +641,7 @@ plugins:
 		path = tmp_path / "agent.yaml"
 		path.write_text("name: base\nsystem_prompt: base\n", encoding="utf-8")
 		persistence = InMemoryMessagePersistence()
-		engine = Engine(message_persistence=persistence)
+		engine = host_engine(services=EngineServices(storage=EngineStorage(message_persistence=persistence)))
 		template = engine.load_agent_template(str(path))
 		alpha = template.instantiate(models=AgentModels(default=type(mock_llm)()), overrides={"name": "alpha"})
 		beta = template.instantiate(models=AgentModels(default=type(mock_llm)()), overrides={"name": "beta"})
@@ -660,7 +665,7 @@ plugins:
 
 		path = tmp_path / "agent.yaml"
 		path.write_text("name: resume_agent\nsystem_prompt: base\n", encoding="utf-8")
-		agent = Engine().load_agent_template(str(path)).instantiate(models=AgentModels(default=mock_llm))
+		agent = host_engine().load_agent_template(str(path)).instantiate(models=AgentModels(default=mock_llm))
 		agent._workflow_runtime = MissingWorkflowRuntime()
 		events = [event async for event in agent.resume_stream("missing-run")]
 		assert events[0].content == "CheckpointStore is required for resume"
@@ -681,4 +686,5 @@ plugins:
 
 		monkeypatch.setattr("axc_agent_engine.plugins.loader.asyncio.wait_for", selective_wait_for)
 		agent._plugin_manager.plugins[:] = [CloseErrorPlugin(), CloseTimeoutPlugin()]
-		await agent.close()
+		with pytest.raises(ExceptionGroup, match="Agent cleanup"):
+			await agent.close()

@@ -6,7 +6,6 @@ core 层不能看到 OpenAI dict 结构。
 
 import asyncio
 import json
-import logging
 from collections.abc import AsyncIterator
 from typing import Any
 
@@ -16,14 +15,13 @@ from axc_agent_engine.core.errors import (
 	LLMTimeoutError,
 	ProviderAuthError,
 	ProviderBadRequestError,
+	ProviderContractError,
 	ProviderError,
 	RetryableProviderError,
 )
 from axc_agent_engine.core.schema import LLMMessage, LLMResponse, LLMStreamChunk, LLMUsage
 from axc_agent_engine.llm.config import LLMConfig
 from axc_agent_engine.tools.name_mapping import ToolNameMappingConfig
-
-logger = logging.getLogger(__name__)
 
 
 class OpenAIErrorMapper:
@@ -136,6 +134,8 @@ class OpenAIClient:
 			payload["parallel_tool_calls"] = kwargs["parallel_tool_calls"]
 		if kwargs.get("thinking") in ("always", "auto"):
 			payload["thinking"] = {"type": kwargs["thinking"], "budget_tokens": kwargs.get("thinking_budget", 10000)}
+		elif kwargs.get("thinking") == "never":
+			payload["thinking"] = {"type": "disabled"}
 		for key in ("top_p", "stop", "response_format", "presence_penalty", "frequency_penalty", "seed", "user"):
 			if key in kwargs:
 				payload[key] = kwargs[key]
@@ -171,7 +171,11 @@ class OpenAIClient:
 		payload["stream"] = True
 		try:
 			async with client.stream("POST", "/chat/completions", json=payload) as resp:
-				resp.raise_for_status()
+				try:
+					resp.raise_for_status()
+				except httpx.HTTPStatusError:
+					await resp.aread()
+					raise
 				async for line in resp.aiter_lines():
 					if not line.startswith("data: "):
 						continue
@@ -181,8 +185,8 @@ class OpenAIClient:
 					try:
 						raw = json.loads(data_str)
 						yield _OPENAI_RESPONSE_PARSER.parse_chunk(raw)
-					except json.JSONDecodeError:
-						logger.warning(f"Failed to parse SSE data: {data_str}")
+					except json.JSONDecodeError as exc:
+						raise ProviderContractError("Invalid JSON in provider SSE data") from exc
 		except httpx.TimeoutException as e:
 			raise LLMTimeoutError(f"LLM stream timed out: {e}") from e
 		except httpx.HTTPStatusError as e:

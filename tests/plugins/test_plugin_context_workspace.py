@@ -48,7 +48,7 @@ class TestPluginContextWorkspace:
 				name="agent-a",
 				description="desc",
 				workspace="/ws",
-				routing_mode="react_only",
+				strategy="react_only",
 			)
 		)
 		assert ctx.agent_name == "agent-a"
@@ -57,5 +57,5 @@ class TestPluginContextWorkspace:
 			"description": "desc",
 			"workspace": "/ws",
 			"session_id": "",
-			"routing_mode": "react_only",
+			"strategy": "react_only",
 		}

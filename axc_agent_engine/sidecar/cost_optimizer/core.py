@@ -58,6 +58,14 @@ class CostOptimizationReport:
 	metadata: dict[str, Any] = field(default_factory=dict)
 
 
+@dataclass(frozen=True)
+class CostBreakdown:
+	"""Spend grouped by agent and model. 按 Agent 与模型分组的开销。"""
+
+	by_agent: dict[str, float]
+	by_model: dict[str, float]
+
+
 class CostReportBuilder:
 	"""Aggregates cost samples into report fields and findings.
 	把成本样本聚合成报告字段和优化发现。"""
@@ -70,7 +78,6 @@ class CostReportBuilder:
 		total_tokens = 0
 		by_agent: dict[str, float] = defaultdict(float)
 		by_model: dict[str, float] = defaultdict(float)
-		tokens_by_agent: dict[str, int] = defaultdict(int)
 		duration_by_agent: dict[str, list[int]] = defaultdict(list)
 		failures_by_agent: dict[str, int] = defaultdict(int)
 		uncompressed_large: list[CostSample] = []
@@ -83,14 +90,17 @@ class CostReportBuilder:
 			model = sample.model or "<unknown>"
 			by_agent[agent] += cost
 			by_model[model] += cost
-			tokens_by_agent[agent] += tokens
 			duration_by_agent[agent].append(sample.duration_ms)
 			if not sample.success:
 				failures_by_agent[agent] += 1
 			if tokens >= 8000 and not sample.compressed:
 				uncompressed_large.append(sample)
 		findings = self.findings(
-			samples, by_agent, by_model, tokens_by_agent, duration_by_agent, failures_by_agent, uncompressed_large
+			samples=samples,
+			duration_by_agent=duration_by_agent,
+			failures_by_agent=failures_by_agent,
+			uncompressed_large=uncompressed_large,
+			spend=CostBreakdown(by_agent=by_agent, by_model=by_model),
 		)
 		return CostOptimizationReport(
 			total_cost=round(total_cost, 6),
@@ -104,36 +114,14 @@ class CostReportBuilder:
 	def findings(
 		self,
 		samples: list[CostSample],
-		by_agent: dict[str, float],
-		by_model: dict[str, float],
-		tokens_by_agent: dict[str, int],
 		duration_by_agent: dict[str, list[int]],
 		failures_by_agent: dict[str, int],
 		uncompressed_large: list[CostSample],
+		*,
+		spend: CostBreakdown,
 	) -> list[CostFinding]:
 		findings: list[CostFinding] = []
-		if by_agent:
-			agent, cost = max(by_agent.items(), key=lambda item: item[1])
-			findings.append(
-				CostFinding(
-					title=f"Highest spend Agent: {agent}",
-					impact=round(cost, 6),
-					recommendation="Review model choice, context size, and tool strategy for this Agent.",
-					evidence=[sample.sample_id for sample in samples if (sample.agent_name or "<unknown>") == agent][
-						:5
-					],
-				)
-			)
-		if by_model:
-			model, cost = max(by_model.items(), key=lambda item: item[1])
-			findings.append(
-				CostFinding(
-					title=f"Highest spend model: {model}",
-					impact=round(cost, 6),
-					recommendation="Consider routing simple or utility tasks to a cheaper provider.",
-					evidence=[sample.sample_id for sample in samples if (sample.model or "<unknown>") == model][:5],
-				)
-			)
+		findings.extend(self._spend_findings(samples, spend))
 		if uncompressed_large:
 			findings.append(
 				CostFinding(
@@ -170,6 +158,32 @@ class CostReportBuilder:
 					)
 				)
 		findings.sort(key=lambda item: item.impact, reverse=True)
+		return findings
+
+	def _spend_findings(self, samples: list[CostSample], spend: CostBreakdown) -> list[CostFinding]:
+		findings: list[CostFinding] = []
+		if spend.by_agent:
+			agent, cost = max(spend.by_agent.items(), key=lambda item: item[1])
+			findings.append(
+				CostFinding(
+					title=f"Highest spend Agent: {agent}",
+					impact=round(cost, 6),
+					recommendation="Review model choice, context size, and tool strategy for this Agent.",
+					evidence=[sample.sample_id for sample in samples if (sample.agent_name or "<unknown>") == agent][
+						:5
+					],
+				)
+			)
+		if spend.by_model:
+			model, cost = max(spend.by_model.items(), key=lambda item: item[1])
+			findings.append(
+				CostFinding(
+					title=f"Highest spend model: {model}",
+					impact=round(cost, 6),
+					recommendation="Consider routing simple or utility tasks to a cheaper provider.",
+					evidence=[sample.sample_id for sample in samples if (sample.model or "<unknown>") == model][:5],
+				)
+			)
 		return findings
 
 

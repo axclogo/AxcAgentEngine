@@ -9,7 +9,6 @@ from axc_agent_engine.core.constants import PLUGIN_CONTEXT_TAG
 from axc_agent_engine.core.context import ExecutionConfig, ExecutionContext
 from axc_agent_engine.core.errors import ProviderError, RetryableProviderError
 from axc_agent_engine.core.events import EventType
-from axc_agent_engine.core.executor import Executor
 from axc_agent_engine.core.llm_caller import LLMCaller
 from axc_agent_engine.core.message_store import MessageStore
 from axc_agent_engine.core.plugin_manager import PluginManager
@@ -17,6 +16,7 @@ from axc_agent_engine.core.schema import LLMMessage, LLMResponse, LLMUsage
 from axc_agent_engine.core.session import Session
 from axc_agent_engine.core.session_manager import SessionManager
 from axc_agent_engine.plugins import model_info_from_models
+from tests.host import host_executor
 
 
 class TestMessageStore:
@@ -385,7 +385,7 @@ class TestExecutor:
 		pm = PluginManager([])
 		caller = LLMCaller(primary=mock_llm, fallback=None, plugin_manager=pm)
 		ctx = ExecutionContext(config=ExecutionConfig(system_prompt="test", stream=False, max_rounds=5))
-		executor = Executor(llm_caller=caller, registry=tool_registry, plugin_manager=pm, ctx=ctx)
+		executor = host_executor(llm_caller=caller, registry=tool_registry, plugin_manager=pm, ctx=ctx)
 		result = await _run_executor(executor, "hello")
 		assert result == "hello"
 
@@ -407,7 +407,7 @@ class TestExecutor:
 		pm = PluginManager([])
 		caller = LLMCaller(primary=llm, fallback=None, plugin_manager=pm)
 		ctx = ExecutionContext(config=ExecutionConfig(system_prompt="test", stream=False, max_rounds=2))
-		executor = Executor(llm_caller=caller, registry=tool_registry, plugin_manager=pm, ctx=ctx)
+		executor = host_executor(llm_caller=caller, registry=tool_registry, plugin_manager=pm, ctx=ctx)
 		with pytest.raises(ProviderError):
 			await _run_executor(executor, "hello")
 
@@ -417,7 +417,7 @@ class TestExecutor:
 		caller = LLMCaller(primary=mock_llm, fallback=None, plugin_manager=pm)
 		ctx = ExecutionContext(config=ExecutionConfig(system_prompt="test", stream=False, max_rounds=5))
 		ctx.cancel()
-		executor = Executor(llm_caller=caller, registry=tool_registry, plugin_manager=pm, ctx=ctx)
+		executor = host_executor(llm_caller=caller, registry=tool_registry, plugin_manager=pm, ctx=ctx)
 		events = [event async for event in executor.run_stream("hello")]
 		assert events[-1].type == EventType.CANCELLED
 		assert events[-1].content == "cancelled"
@@ -443,7 +443,7 @@ class TestExecutor:
 		ctx = ExecutionContext(
 			config=ExecutionConfig(system_prompt="test", stream=False, max_rounds=100, total_timeout=0)
 		)
-		_executor = Executor(llm_caller=caller, registry=tool_registry, plugin_manager=pm, ctx=ctx)
+		_executor = host_executor(llm_caller=caller, registry=tool_registry, plugin_manager=pm, ctx=ctx)
 		# total_timeout=0 means immediate timeout check will pass on first round
 		# but we set it to trigger
 		ctx.config = ExecutionConfig(system_prompt="test", stream=False, max_rounds=100, total_timeout=1)

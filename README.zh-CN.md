@@ -25,7 +25,7 @@
 
 ---
 
-AxcAgentEngine 是无 UI 的 Agent 执行引擎。执行循环由策略插件提供。官方随包提供 **ReAct**（逐轮调用模型与工具）和 **POR**（制定计划、按依赖执行、观察结果并重规划）。宿主也可以注册自己的循环。引擎统一处理插话、取消和检查点。
+AxcAgentEngine 是无 UI 的 Agent 执行引擎。执行循环由策略插件提供。官方随包提供 **ReAct**（逐轮调用模型与工具）和 **POR**（制定计划、按依赖执行、观察结果并重规划）。宿主也可以注册自己的循环。引擎统一处理插话、取消、检查点及由宿主独立验收的持久契约 A2A 协作。
 
 ## 🚀 快速开始
 
@@ -83,8 +83,10 @@ await engine.close()
 - **OpenAI API 子集** —— Provider 协议 + OpenAI-compatible HTTP 客户端 / API 子集
 - **记忆与知识** —— 四层记忆（KV、去重、衰减、图 hook）+ 插件自管混合检索
 - **运行时绑定** —— 模型、挂载资源、请求 metadata、YAML overrides 分通道传入
-- **MCP** —— stdio、JSON-RPC HTTP、官方 SDK transport
-- **人工介入** —— 审批队列、`ask_human` 工具
+- **持久 A2A** —— 原文版本、受保护证据、标准产物引用、严格工具提交与有界纠错，最终由宿主独立验收
+- **文件差异与压缩** —— 工具及审批差异、滚动摘要、明确事件与宿主手动压缩接口
+- **MCP** —— stdio、SSE / Streamable HTTP、官方 SDK transport
+- **人工介入** —— `InteractionChannel` 请求配对、`ask_human` 与终结通知
 - **会话操作** —— 通过 `plugins.sessions` 读取、发消息、停止和新建宿主会话
 - **Sidecar 套件** —— 多 Agent、仿真、评测、成本统计、失败挖掘、轨迹蒸馏
 
@@ -101,11 +103,13 @@ await engine.close()
 | 并行工具 | 只读并发，写串行 |
 | 工具输出 | 强制 `ToolOutput` |
 | 工具名映射 | Provider 负责模型安全映射 |
-| 上下文压缩 | 内置 `compress` 插件 |
+| 上下文压缩 | 滚动摘要、受保护任务证据与宿主手动压缩 |
+| 持久 A2A | `TaskRuntime`、版本化契约、工具提交与独立验收 |
+| 文件改动 | `FileChange` 回执与哈希校验审批预览 |
 | 记忆 | 四层 + KV 持久化 + 去重 + 衰减 |
 | 知识库 | 插件自管检索，支持本地 sources 或挂载索引/资源 |
-| MCP | stdio / JSON-RPC HTTP / 官方 SDK |
-| 人工审批 | 审批队列 + `ask_human` |
+| MCP | stdio / SSE / Streamable HTTP / 官方 SDK |
+| 人工审批 | `InteractionChannel` + `ask_human` |
 | Sidecar | 多 Agent / 仿真 / 评测 / 成本 / 失败挖掘 / 蒸馏 |
 | API 服务 | OpenAI Chat Completions 明确子集 |
 
@@ -117,10 +121,12 @@ await engine.close()
 | --- | --- |
 | [架构](docs/ARCHITECTURE.md) | 引擎与插件边界 |
 | [API](docs/API.md) | HTTP API 子集说明 |
+| [任务运行时](docs/TASK_RUNTIME.md) | A2A 契约、信息保留、纠错与验收 |
+| [插件声明](docs/PLUGIN_DECLARATIONS.md) | 工具、文件改动记录及压缩宿主接口 |
 | [插件开发](docs/PLUGIN_DEVELOPMENT.md) | 写自己的插件 |
 | [会话操作](docs/SESSIONS.md) | 宿主会话工具 |
 | [安全模型](docs/SECURITY_MODEL.md) | 能力、风险、workspace |
-| [示例](examples/README.md) | 7 个端到端 demo |
+| [示例](examples/README.md) | 11 个接入示例（离线与真实模型） |
 | [贡献](CONTRIBUTING.md) · [安全](SECURITY.md) · [LICENSE](LICENSE) | Apache-2.0 |
 
 ## Agent YAML
@@ -165,7 +171,7 @@ plugins:
     summary:
       after_rounds: 8
     durable_tools:
-      names: ["agent_call", "knowledge_search"]
+      names: ["wait_task", "knowledge_search"]
       keep: 12
 
   risk_guard:
@@ -274,7 +280,7 @@ async for event in agent.stream_with_messages(
 
 ## 取消与 Usage
 
-每次运行都会通过 `run_options.run_id`、`metadata.run_id` 或引擎生成得到 `run_id`。宿主停止运行时应调用 Engine，让嵌套 `agent_call`、swarm、sidecar 内部 Agent run 和正在执行的工具共享同一个取消信号：
+每次单 Agent 运行都有独立的 `run_id`，可通过 Engine 停止。持久协作任务及其后代应使用 `engine.tasks.cancel(task_id, expected_version, reason)`，并核对副作用结算状态；运行取消不等于任务已完成或外部写入已回滚。
 
 ```python
 engine.cancel_run("run_abc", reason="user_cancelled")
@@ -316,7 +322,7 @@ messages = [{
 
 - `content` 继续作为结构化工具结果，给宿主、UI、artifact 和程序化处理使用。
 - `llm_view` 是可选的 LLM 文本视图。结构化 JSON 不利于模型理解时，工具应显式提供它。
-- `context_view()` 写入 `MessageStore`，供下一轮 LLM 使用。它优先使用 `durable_summary`，其次 `llm_view`，最后使用完整 `content`，并保留 artifact refs。`summary` 是元数据，不替代 LLM 视图。
+- `context_view()` 写入 `MessageStore`，供下一轮 LLM 使用。存在受保护 `context_records` 时直接使用结构化 JSON；其他输出优先使用 `durable_summary`，其次 `llm_view`，最后使用完整 `content`，并保留通用附件引用。`summary` 是元数据，不替代 LLM 视图。
 - `display_view()` 用于 `tool_result` 事件和宿主/UI 展示，暴露完整内容；UI 预览限制属于宿主 UI 层。
 - 新代码应显式调用 `context_view()` 或 `display_view()`。
 
@@ -324,11 +330,11 @@ messages = [{
 
 工具实现禁止默认截断、省略或只给计数式 `llm_view`。列表类工具必须包含条目标识，例如名称、路径或 id。内容类工具默认返回完整内容，除非调用方显式请求 ranges 或分页。超大结果应外部化到 `ArtifactStore` artifact，`llm_view` 必须给出 `artifact_id` 并提示模型使用 `artifact_read` 或 `artifact_page`，不能输出含糊的省略文本。
 
-官方高收益工具已经提供 LLM 友好的 `llm_view`，包括 `agent_list`、`agent_call`、`knowledge_search`、`graph_search`、`memory_search`、`swarm_dispatch`、`file_read`、`file_list`、`file_glob`、`file_tree`、`list_traces`、`get_trace`、`artifact_search`；它们仍保留结构化 `content` 给宿主使用。
+工具可以提供完整的 `llm_view`，同时为宿主保留结构化 `content`。A2A 任务观测和产物引用通过结构化协议及受保护的 `context_records` 传递；压缩历史后仍须完整保留，不能依赖模型摘要。给人看的 `summary` 不具有任务验收权威。
 
 ## ArtifactStore
 
-`ArtifactStore` 是大工具结果和工具产物的宿主存储边界。引擎定义协议，并提供 `InMemoryArtifactStore` 给本地开发和测试使用；生产宿主应通过 `Engine(artifact_store=...)` 注入自己的持久化实现。
+`ArtifactStore` 是大工具结果和工具产物的宿主存储边界。引擎定义协议，并提供 `InMemoryArtifactStore` 给本地开发和测试使用；生产宿主应通过 `Engine(services=EngineServices(execution=ExecutionServices(artifact_store=...)))` 注入自己的持久化实现。
 
 协议支持三类写入：
 
@@ -339,17 +345,58 @@ messages = [{
 
 artifact 可携带 `run_id`、`expires_at`、`durable` 元数据。非 durable artifact 应按 run/session 策略清理；durable artifact 由宿主保留策略决定。
 
-## 持久工具结果与子 Agent 事件
+上述通用 `ArtifactStore` 与契约任务的不可变 `TaskArtifactStore` 不同；任务产物使用完整来源引用，没有自动 TTL 或 GC。
 
-`compress` 插件会把 assistant `tool_calls` 和对应的 tool result 当作原子组保留。持久工具结果还会写入压缩边界，并在上下文打包后重新注入。默认 `agent_call` 和 `knowledge_search` 是持久工具；领域工具可以通过 `compress.durable_tools.names`、`compress.durable_tools.capabilities` 或 `ToolOutput.with_metadata({"durable": True, "durable_summary": "..."})` 标记。
+## 文件差异与上下文压缩
 
-`collaboration.agent_call` 会把子 Agent 活动转发到父运行事件流：
+文件写入、追加和编辑提供 `FileChange` 回执；审批请求携带不写盘的预览差异，执行时校验原文件哈希。
+compress 提供滚动摘要、`context_compacted` / `context_compaction_failed` 事件及宿主专用
+`get_compaction_state` / `compact_session`。字段和明确失败条件见 [插件声明](docs/PLUGIN_DECLARATIONS.md)。
 
-- `sub_agent_start`
-- `sub_agent_step`
-- `sub_agent_complete`
+## 持久任务与 A2A 优化机制
 
-稳定字段包括 `parent_tool_call_id`、`sub_run_id`、`agent_name`、`agent_id`、`step.type`、`tool_call_id`、`tool_name`、`content`、`artifacts`、`error`、`duration_ms`。前端应直接渲染这些事件，不要解析 `agent_call` tool result 来伪造子 Agent 执行明细。
+这里的 A2A 指引擎内部的 Agent 协作，不是外部 A2A 网络标准的实现。
+宿主显式注入 `TaskResources`：scope、任务存储、不可变产物存储及验收器注册表。
+`collaboration` 提供发现、委派、查询、等待、取消和产物发布，`swarm` 提供批量委派。
+内核仅在绑定任务的运行中加入 `submit_task_result` 和 `replace_failed_task`。
+普通 `agent.chat()` 不等于契约任务；`done` 事件不代表任务验收通过。
+
+当前实现从以下传递边界减少信息损失：
+
+| 边界 | 已实现的机制 |
+| --- | --- |
+| 父任务 → 子任务 | 原始 `requirements[].source_text` 和需求版本随契约传递，约束由内核继承，局部 objective 不能覆盖原文。重复继承 ID、扩大权限或预算的提案明确拒绝。 |
+| 依赖 → 下游 | `DependencyContext` 分开表达权威 `status`、独立 `verifications` 和候选声明，携带任务/尝试身份、需求版本、契约/结果哈希、产物引用及分支处置。此投影不包含 worker 凭证或内部工作区根路径。 |
+| 工具结果 → 压缩后请求 | 必要任务输入和 `ToolOutput.context_records` 独立于普通会话摘要保护。重复数据使用无损引用编码，必需记录不受普通持久结果条数淘汰或截断影响；插件处理后核对实际模型请求。必要 UTF-8 字节预算与模型估算输入预算分别检查，超限明确失败。 |
+| 发布产物 → 交付 | `ArtifactRef` 统一为八个字段，包括 `protocol_version`、scope、哈希、大小和生产者任务/尝试。委派输出 Schema 可直接用 `{"$ref":"#/$defs/ArtifactRef"}`，内核在计算契约哈希前固定标准定义。完整复制引用，不猜测或补全 ID。 |
+| 模型 → 结果 | 只接受 `submit_task_result` 工具提交，参数 Schema 嵌入契约的输出 Schema。非法提交返回具体工具错误，在 `policy.max_result_submissions`（默认 3 次）内修正；合法提交立即结束模型循环。不从最终文本抠 JSON，也不剥离代码围栏。 |
+| 失败分支 → 父任务 | `replace_failed_task` 显式记录已验收直接子任务对失败分支的替代，覆盖相同需求 ID 和版本。保留失败历史；未处置失败和未结算写入仍阻止验收，先通过有证据的 `reconcile_task` 或宿主接口核对。 |
+| 候选 → accepted | 宿主注册带英文说明和 rule Schema 的验收器。委派工具暴露实际可用 ID 和规则，非法选择在写入前拒绝；每项必需验收都绑定确切契约和候选独立执行。 |
+
+```mermaid
+flowchart LR
+    A[版本化原文与契约] --> B[Agent 与工具执行]
+    B --> C[submit_task_result]
+    C -->|额度内可纠正的校验错误| B
+    C -->|合法候选| D[宿主独立验收]
+    D -->|全部必需检查通过| E[accepted]
+    D -->|拒绝或副作用待核对| F[failed 或 blocked]
+```
+
+持久任务/尝试身份、幂等提交、租约和 fencing 阻止过期执行者覆盖当前结果。
+需求换版使旧结果失去当前交付资格，历史接受事实仍保留。
+通过持久状态和 `engine.tasks.events(task_id, after_sequence)` 判断进度，不从聊天总结推断成功。
+外部写入不确定时不自动重放。上级 Agent 先只读核实实际状态，再以真实调用证据及逐项效果判断提交
+`reconcile_task`，是否审批由宿主 HITL 策略决定。根任务自身存在未知写入时自动获得一次独立只读核对运行；
+无结论仍保持 blocked。原始效果和核对证据持久保留，核对不能替代独立验收。
+详见[核对与审批接入](docs/TASK_RUNTIME.md#模型核对未知写入)。
+
+面向模型的协议说明统一为英文；用户原文、约束、上游内容和产物保持原语言，不限制 Agent 的业务内容语言。
+这些机制保护传递证据并执行结构校验，不能证明模型理解任意自然语言冲突，也不能替宿主保证业务验收覆盖全部需求。
+
+宿主配置、Schema、纠错、恢复和工作区接口见 [任务运行时](docs/TASK_RUNTIME.md)，
+可发现接口见 [插件声明](docs/PLUGIN_DECLARATIONS.md)。
+离线运行 `python -m examples.10_task_runtime.run` 可检查宿主执行器链路；它不评估真实模型质量。
 
 ## API
 
@@ -359,7 +406,7 @@ HTTP API 是 OpenAI Chat Completions 明确子集。
 - `GET /v1/agents`
 - `GET /v1/capabilities`
 
-请求级 `tools` 和 `tool_choice` 刻意不支持。工具来自 Agent YAML 和插件，引擎统一执行 capability、风险元数据、插件 hooks、workspace policy 和审计事件。
+请求级 `tools` 和 `tool_choice` 刻意不支持。普通会话工具来自 Agent YAML 和已注册插件；任务运行额外注入内核协议工具。引擎统一执行 capability、风险元数据、插件 hooks、workspace policy 和审计事件。
 
 客户端不应假设完整 OpenAI API 等价，请先调用 `/v1/capabilities` 做能力探测。详见 [docs/API.md](docs/API.md)。
 
@@ -386,7 +433,7 @@ agent = engine.load_agent_template("./agents/my_agent.yaml").instantiate(models=
 | `builtin_tools` | 基础工具和 artifact 分页 |
 | `knowledge` | ingestion、语义分块、混合检索、citation、rerank |
 | `memory` | 记忆、治理工具、敏感信息策略、衰减、TTL |
-| `output_format` | 最终输出契约、校验、修复、审计 |
+| `output_format` | 普通会话输出格式、校验、修复与审计；不代替 A2A 验收 |
 | `post_process` | 按需在最终输出校验前追加轮次和 token 统计 |
 | `graph` | 实体/关系图谱搜索和 CRUD |
 | `skill` | 加载 skill，脚本通过 sandbox 执行 |
@@ -426,13 +473,13 @@ agent = engine.load_agent_template("./agents/my_agent.yaml").instantiate(models=
 | `sidecar.failure_miner` | 聚类失败并建议修复/eval 覆盖 |
 | `sidecar.cost_optimizer` | 成本估算和优化建议 |
 
-会创建内部 Agent run 的 sidecar 入口支持标准运行上下文：
+sidecar 入口使用显式宿主上下文或逐轮契约：
 
-- `EvalRunner.run_cases(..., run_options, metadata, case_run_options, case_metadata)`
-- `MultiAgentSession.run/stream(..., run_options, metadata, agent_run_options, agent_metadata)`
-- `SimulationRunner.run/stream(..., run_options, metadata, actor_run_options, actor_metadata)`
+- `EvalRunner.run_cases(..., context=EvalRunContext(run_options=..., metadata=..., case_run_options=..., case_metadata=...))`
+- `MultiAgentSession(agents, runtime, contract_factory, SessionConfig(...))`，由宿主工厂为每轮创建显式契约
+- `SimulationRunner.run/stream(..., context=SimulationRunContext(run_options=..., metadata=..., actor_run_options=..., actor_metadata=...))`
 
-factory metadata 会为每个 case、agent 或 actor 补充基础 metadata。`EvalCase.metadata` 仍然是评测/评分元数据，不是 request metadata。
+Eval/simulation 的 factory metadata 为各 case 或 actor 补充基础 metadata；MultiAgentSession 通过宿主工厂获得每轮契约。`EvalCase.metadata` 仍然是评测/评分元数据，不是 request metadata。
 
 ## 运行流程
 
@@ -452,10 +499,12 @@ flowchart TD
     J --> K["Plugin.get_tools()"]
     K --> L["注册 ToolDefinition"]
     L --> M["Agent 绑定已选策略"]
-    M --> N["启动已配置的 dispatcher consumer"]
+    M --> N["注册到任务运行时"]
 ```
 
-### 单次运行
+### 普通会话运行
+
+契约任务走上文 A2A 流程；任务模式 POR 使用 `ContractPORLoop`，最终文本回复不提交任务结果。
 
 ```mermaid
 flowchart TD
@@ -481,9 +530,6 @@ flowchart TD
     S --> T["ToolOutput -> MessageStore role=tool"]
     T --> U["tool_result event"]
     U --> H
-    S -->|agent_call / swarm| V["子 Agent dispatcher"]
-    V --> W["sub_agent_start / sub_agent_step / sub_agent_complete"]
-    W --> H
     I --> Q
     Q --> X["done/cancelled 事件携带 usage"]
     X --> Y["tracing span 携带 metadata 和 parent_span_id 落库"]
@@ -493,23 +539,26 @@ flowchart TD
 
 ```python
 from axc_agent_engine import BasePlugin, ToolDefinition, ToolOutput
-from axc_agent_engine.plugins.config_schema import config_field, config_schema
+from axc_agent_engine.plugins.config_schema import PluginConfigField, config_schema
+from axc_agent_engine.plugins import ToolDeclaration
 
 class MyPlugin(BasePlugin):
     name = "my_plugin"
     display_name = "My Plugin"
     priority = 30
     phase = "core"
+    tool_declarations = (ToolDeclaration("my_tool", "我的工具", description="Look up matching records for a query."),)
+    capability_declarations = ()
     config_schema = config_schema(
         "my_plugin",
         "我的插件",
         "配置示例。",
         [
-            config_field(
-                "api_url",
-                "接口地址",
-                "string",
-				"插件调用的后端接口地址。",
+            PluginConfigField(
+                key="api_url",
+                label="接口地址",
+                type="string",
+                description="插件调用的后端接口地址。",
 				label_en="API URL",
 				default="http://localhost:5000",
 			),
@@ -524,8 +573,12 @@ class MyPlugin(BasePlugin):
     def get_tools(self) -> list[ToolDefinition]:
         return [ToolDefinition(
             name="my_tool",
-            description="Does something useful",
-            parameters={"type": "object", "properties": {"query": {"type": "string"}}},
+            display_name="我的工具",
+            description=self.tool_declarations[0].description,
+            parameters={
+                "type": "object", "properties": {"query": {"type": "string"}},
+                "required": ["query"], "additionalProperties": False,
+            },
             execute=self._execute,
         )]
 
@@ -543,6 +596,7 @@ class MyPlugin(BasePlugin):
 ```
 
 插件必须继承 `BasePlugin`，必须声明 `config_schema`，工具必须返回 `ToolDefinition` 实例，`ToolRegistry` 不接受 dict。
+插件还须在类级声明工具与能力风险；完整接口和内置清单见 [3.4.0 插件声明](docs/PLUGIN_DECLARATIONS.md)。
 
 宿主可以通过 `registry.list_plugin_config_schemas()` 或 `registry.get_plugin_config_schema("my_plugin")` 读取已注册插件 schema。加载器在调用 `initialize(config, ctx)` 前按 schema 校验 YAML，并拒绝未知字段。
 
@@ -573,19 +627,19 @@ CLI 日志参数是全局参数，需要放在子命令前。
 axc inspect --agent examples/01_basic_chat/agent.yaml
 ```
 
-`strategy.reason` 中，`explicit` 表示模板点名选择，`single_enabled` 表示只启用了一个策略，`runtime_routing` 表示按旧模板的路由配置选择。输出包含插件初始化顺序、已注册工具及能力许可。运行时发现的工具在发现后才可见；自定义权限策略的静态许可显示为 `null`。宿主自行注册插件、挂载资源或注入权限策略时，可以直接调用已装配实例的 `agent.inspect()`。
+`strategy.reason` 中，`explicit` 表示模板点名选择，`single_enabled` 表示只启用了一个策略；未启用策略将直接报配置错误。输出包含插件初始化顺序、已注册工具及能力许可。运行时发现的工具在发现后才可见；自定义权限策略的静态许可显示为 `null`。宿主自行注册插件、挂载资源或注入权限策略时，可以直接调用已装配实例的 `agent.inspect()`。
 
 ## 设计决策
 
 - **执行循环由策略插件提供。** Executor 管理单次运行，官方 ReAct 和 POR 插件实现循环，宿主可注册自己的策略。见[执行策略接口](docs/PLUGIN_DEVELOPMENT.md#execution-strategies)。
-- **POR 状态转移交给 pydantic-graph。** `PORGraphRuntime` 负责 plan/step/observe/replan 循环；service 负责执行和 checkpoint。
+- **普通会话 POR 状态转移交给 pydantic-graph。** `PORGraphRuntime` 负责 plan/step/observe/replan 循环；service 负责执行和 checkpoint。
 - **Workflow resume 是运行时边界。** 默认使用 `MemoryWorkflowRuntime`；安装 workflow 可选依赖后可选择 `BurrWorkflowRuntime`。
 - **插件是运行时扩展边界。** 知识库、记忆、图谱、MCP、输出修复、Skill 都属于插件。
 - **推演是旁路。** 多 Agent session、simulation kernel、mode adapter 是宿主驱动 SDK 能力。
 - **评测是旁路。** EvalRunner、EvalStore、AnnotationStore、AnnotationMatcher 和 report 是宿主驱动测试框架。
 - **显式装载。** 宿主从官方目录选择要注册的类，模板用 `enabled: true` 启用插件。
 - **插件 schema 必须声明。** 没有 `config_schema` 的插件不能注册。
-- **工具来自插件。** Engine 核心不内置业务工具。
+- **业务工具来自插件。** 任务运行由内核额外注入结果提交和分支处置工具。 Engine 核心不内置业务工具。
 - **工具必须返回 `ToolOutput`。** 非 `ToolOutput` 返回会被拒绝。
 - **工具定义必须是 `ToolDefinition`。** 不接受 dict。
 - **部署相关协议不进入开源引擎。** 外部 API、部署数据库、鉴权流程、服务发现属于宿主插件。
@@ -611,7 +665,9 @@ make test-core-cov
 启动时由宿主指定唯一的 `run_id`。宿主可以在模型或工具仍在工作时，通过同一 Agent 和会话发消息。重试时沿用同一个消息 ID 和正文。
 
 ```python
-async for event in agent.stream("检查两份报告", session_id="review", metadata={"run_id": "review-42"}):
+from axc_agent_engine import EventType
+
+async for event in agent.stream("检查两份报告", session_id="review", run_options={"run_id": "review-42"}):
     if event.type == EventType.STEP_START and event.step_id == 1:
         receipt = await agent.send_message("review-42", "重点检查第二份",
                                            session_id="review", message_id="change-1")

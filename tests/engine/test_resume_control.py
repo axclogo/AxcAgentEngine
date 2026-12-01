@@ -24,7 +24,7 @@ async def test_concurrent_resume_cannot_repeat_write(tmp_path, session):
 				writes.append(ctx["tool_call_id"])
 				return ToolOutput.text("paid")
 
-			return [ToolDefinition(name="pay", execute=pay)]
+			return [ToolDefinition(name="pay", execute=pay, display_name="测试工具")]
 
 		def create_loop(self, runtime):
 			class Loop:
@@ -69,7 +69,9 @@ async def test_queued_resume_owns_id_and_rejects_replaced_snapshot(tmp_path):
 
 	store, model = Store(), PausedModel()
 	meta = {"agent_name": "host", "session_id": "same"}
-	await store.save(Checkpoint(run_id="waiting", sequence=1, state={"strategy": "react", "metadata": meta}))
+	await store.save(
+		Checkpoint(run_id="waiting", sequence=1, state={"state_version": 1, "strategy": "react", "metadata": meta})
+	)
 	async with host(tmp_path, {"react": {"enabled": True}}, model, store) as (_, agent):
 		blocker = asyncio.create_task(collect(agent.stream("block", session_id="same", metadata={"run_id": "block"})))
 		await asyncio.wait_for(model.started.wait(), 2)
@@ -78,7 +80,9 @@ async def test_queued_resume_owns_id_and_rejects_replaced_snapshot(tmp_path):
 			await asyncio.wait_for(looked_up.wait(), 2)
 			with pytest.raises(ValueError, match="already active"):
 				await asyncio.wait_for(agent.resume("waiting"), 1)
-			replacement = Checkpoint(run_id="waiting", sequence=2, state={"strategy": "react", "metadata": meta})
+			replacement = Checkpoint(
+				run_id="waiting", sequence=2, state={"state_version": 1, "strategy": "react", "metadata": meta}
+			)
 			await store.save(replacement)
 		finally:
 			model.release.set()
@@ -106,6 +110,7 @@ async def test_resume_input_follows_saved_pending_text_once(tmp_path, strategy):
 	store, model = InMemoryCheckpointStore(), PausedModel()
 	model.release.set()
 	snapshot = {
+		"state_version": 1,
 		"strategy": strategy,
 		"messages": [{"role": "user", "content": "initial"}],
 		"inbox": {"entries": [["m1", "previously accepted"]], "consumed": 0},
@@ -132,7 +137,9 @@ async def test_resume_input_revises_por_before_dispatch(tmp_path):
 	model.release.set()
 	store = InMemoryCheckpointStore()
 	plan = Plan(goal="old", steps=[PlanStep(step_id=1, description="obsolete")])
-	await store.save(Checkpoint(run_id="r", state={"strategy": "por", "strategy_state": plan_to_state(plan)}))
+	await store.save(
+		Checkpoint(run_id="r", state={"state_version": 1, "strategy": "por", "strategy_state": plan_to_state(plan)})
+	)
 	async with host(tmp_path, {"por": {"enabled": True}}, model, store) as (_, agent):
 		events = await collect(agent.resume_stream("r", message="剩下的只整理中文"))
 		assert [e.content for e in events if e.type == EventType.STEP_START] == ["整理中文文档"]
@@ -146,7 +153,8 @@ async def test_full_inbox_rejects_resume_supplement_without_changing_checkpoint(
 	store, model = InMemoryCheckpointStore(), PausedModel()
 	model.release.set()
 	saved = Checkpoint(
-		run_id="r", state={"strategy": "react", "inbox": {"entries": [[str(i), str(i)] for i in range(128)]}}
+		run_id="r",
+		state={"state_version": 1, "strategy": "react", "inbox": {"entries": [[str(i), str(i)] for i in range(128)]}},
 	)
 	await store.save(saved)
 	async with host(tmp_path, {"react": {"enabled": True}}, model, store) as (_, agent):
@@ -169,7 +177,9 @@ async def test_cancel_while_waiting_for_slot_releases_run_claim(tmp_path):
 			return await super().latest(run_id)
 
 	store, model = Store(), PausedModel()
-	await store.save(Checkpoint(run_id="queue", state={"strategy": "react", "metadata": {"session_id": "same"}}))
+	await store.save(
+		Checkpoint(run_id="queue", state={"state_version": 1, "strategy": "react", "metadata": {"session_id": "same"}})
+	)
 	async with host(tmp_path, {"react": {"enabled": True}}, model, store) as (_, agent):
 		blocker = asyncio.create_task(collect(agent.stream("block", session_id="same", metadata={"run_id": "block"})))
 		await asyncio.wait_for(model.started.wait(), 2)
@@ -216,7 +226,7 @@ async def test_resume_checks_each_tool_result_before_processing_input(tmp_path, 
 	]
 	if not missing:
 		messages.append({"role": "tool", "tool_call_id": "a", "content": "first"})
-	saved = Checkpoint(run_id="r", state={"strategy": "react", "messages": messages})
+	saved = Checkpoint(run_id="r", state={"state_version": 1, "strategy": "react", "messages": messages})
 	await store.save(saved)
 	async with host(tmp_path, {"react": {"enabled": True}}, model, store) as (_, agent):
 		if missing:
@@ -246,7 +256,9 @@ async def test_por_drains_input_received_while_revising_before_dispatch(tmp_path
 	monkeypatch.setattr(PlanningService, "generate_plan", revise)
 	store = InMemoryCheckpointStore()
 	plan = Plan("original", [PlanStep(1, "old step")])
-	await store.save(Checkpoint(run_id="r", state={"strategy": "por", "strategy_state": plan_to_state(plan)}))
+	await store.save(
+		Checkpoint(run_id="r", state={"state_version": 1, "strategy": "por", "strategy_state": plan_to_state(plan)})
+	)
 	model = runpy.run_path(str(EXAMPLES / "09_live_input/run.py"))["DemoModel"]()
 	model.release.set()
 	async with host(tmp_path, {"por": {"enabled": True}}, model, store) as (_, agent):
@@ -286,7 +298,7 @@ async def test_resume_failed_por_step_preserves_outcome(tmp_path, monkeypatch, p
 	model = runpy.run_path(str(EXAMPLES / "09_live_input/run.py"))["DemoModel"]()
 	model.release.set()
 	store = InMemoryCheckpointStore()
-	await store.save(Checkpoint(run_id="r", state={"strategy": "por", "strategy_state": state}))
+	await store.save(Checkpoint(run_id="r", state={"state_version": 1, "strategy": "por", "strategy_state": state}))
 	async with host(tmp_path, {"por": {"enabled": True}}, model, store) as (_, agent):
 		events = await collect(agent.resume_stream("r"))
 	assert replanned == ([] if phase == "replan" else [1])
@@ -296,8 +308,8 @@ async def test_resume_failed_por_step_preserves_outcome(tmp_path, monkeypatch, p
 	assert events[-1].type == EventType.DONE
 
 
-@pytest.mark.parametrize("legacy", [False, True])
-async def test_resume_finalized_por_uses_saved_summary(tmp_path, legacy):
+@pytest.mark.parametrize("missing_summary", [False, True])
+async def test_resume_finalized_por_uses_saved_summary(tmp_path, missing_summary):
 	from dataclasses import replace
 
 	model = runpy.run_path(str(EXAMPLES / "09_live_input/run.py"))["DemoModel"]()
@@ -308,12 +320,16 @@ async def test_resume_finalized_por_uses_saved_summary(tmp_path, legacy):
 	checkpoint = next(cp for cp in await store.list("original") if cp.state.get("phase") == "finalize")
 	state = checkpoint.state
 	assert state["strategy_state"]["metadata"]["summary"] == original.content
-	if legacy:
+	if missing_summary:
 		state["strategy_state"]["metadata"].pop("summary")
 	await store.save(replace(checkpoint, run_id="replay", state=state))
 	async with host(tmp_path, {"por": {"enabled": True}}, object(), store) as (_, agent):
 		events = await collect(agent.resume_stream("replay"))
-	assert events[-1].type == EventType.DONE and events[-1].content == original.content
+	if missing_summary:
+		assert events[-1].type == EventType.ERROR
+		assert "missing its saved summary" in events[-1].content
+	else:
+		assert events[-1].type == EventType.DONE and events[-1].content == original.content
 	assert not any(e.type == EventType.STEP_START for e in events)
 
 
@@ -349,7 +365,7 @@ async def test_invalid_por_resume_phase_stops_before_dispatch(tmp_path, phase):
 	plan = Plan("project", [PlanStep(1, "untouched")])
 	state = plan_to_state(plan, current_step_id=2, phase=phase)
 	store = InMemoryCheckpointStore()
-	await store.save(Checkpoint(run_id="r", state={"strategy": "por", "strategy_state": state}))
+	await store.save(Checkpoint(run_id="r", state={"state_version": 1, "strategy": "por", "strategy_state": state}))
 	async with host(tmp_path, {"por": {"enabled": True}}, object(), store) as (_, agent):
 		events = await collect(agent.resume_stream("r"))
 	assert events[-1].type == EventType.ERROR
@@ -364,10 +380,10 @@ async def test_exhausted_replan_budget_keeps_failed_step_terminal(tmp_path):
 	plan = Plan("goal", [PlanStep(1, "external write", status=StepStatus.FAILED)], replan_count=MAX_REPLAN_COUNT)
 	state = plan_to_state(plan, 1, "step_failed")
 	store = InMemoryCheckpointStore()
-	await store.save(Checkpoint(run_id="r", state={"strategy": "por", "strategy_state": state}))
+	await store.save(Checkpoint(run_id="r", state={"state_version": 1, "strategy": "por", "strategy_state": state}))
 	async with host(tmp_path, {"por": {"enabled": True}}, object(), store) as (_, agent):
 		events = await collect(agent.resume_stream("r"))
-	assert events[-1].type == EventType.ERROR and "未完成" in events[-1].content
+	assert events[-1].type == EventType.ERROR and "replanning limit" in events[-1].content
 	assert all(event.type != EventType.STEP_START for event in events)
 
 
@@ -385,7 +401,7 @@ async def test_exhausted_replan_budget_keeps_failed_step_terminal(tmp_path):
 )
 async def test_invalid_checkpoint_stops_before_model_or_new_write(tmp_path, fields, message):
 	store = InMemoryCheckpointStore()
-	await store.save(Checkpoint(run_id="r", state={"strategy": "react", **fields}))
+	await store.save(Checkpoint(run_id="r", state={"state_version": 1, "strategy": "react", **fields}))
 	async with host(tmp_path, {"react": {"enabled": True}}, object(), store) as (_, agent):
 		with pytest.raises((TypeError, ValueError), match=message):
 			await collect(agent.resume_stream("r"))
@@ -404,7 +420,12 @@ async def test_por_resume_at_round_limit_only_summarizes_completed_work(tmp_path
 	await store.save(
 		Checkpoint(
 			run_id="r",
-			state={"strategy": "por", "strategy_state": state, "cursor": {"current_round": RuntimeConfig().max_rounds}},
+			state={
+				"state_version": 1,
+				"strategy": "por",
+				"strategy_state": state,
+				"cursor": {"current_round": RuntimeConfig().max_rounds},
+			},
 		)
 	)
 	model = runpy.run_path(str(EXAMPLES / "09_live_input/run.py"))["DemoModel"]()

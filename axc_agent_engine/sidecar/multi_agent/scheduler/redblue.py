@@ -36,6 +36,8 @@ class RedBlueScheduler:
 			mid = len(agents) // 2
 			self._red = agents[:mid]
 			self._blue = agents[mid:]
+		if not self._red or not self._blue or judge_interval < 1:
+			raise ValueError("Red-blue scheduling requires both red and blue teams and a positive judge interval")
 		self._judge_interval = judge_interval
 
 	def steps_per_round(self, agents: list) -> int:
@@ -52,7 +54,5 @@ class RedBlueScheduler:
 			team = self._red
 		else:
 			team = self._blue
-		if not team:
-			return agents[:1] if agents else []
 		idx = (step // 2) % len(team)
 		return [team[idx]]

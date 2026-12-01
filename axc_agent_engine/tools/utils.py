@@ -16,28 +16,20 @@ def parse_tool_calls(tool_calls: list) -> list[dict[str, Any]]:
 	parsed = []
 	for tc in tool_calls:
 		fn = tc.get("function", {})
-		parsed.append(
-			{
-				"id": tc.get("id", ""),
-				"name": fn.get("name", ""),
-				"arguments": parse_arguments(fn.get("arguments", "{}")),
-			}
-		)
+		call = {"id": tc.get("id", ""), "name": fn.get("name", ""), "arguments": {}}
+		try:
+			call["arguments"] = parse_arguments(fn.get("arguments", "{}"))
+		except (ValueError, TypeError) as exc:
+			call["argument_error"] = str(exc)
+		parsed.append(call)
 	return parsed
 
 
 def parse_arguments(raw: str) -> dict[str, Any]:
-	"""Parse tool arguments from JSON.
-	从 JSON 字符串解析工具调用参数。
-
-	        参数：
-	                raw：参数 JSON 字符串。
-
-	        返回：
-	                解析后的 dict；解析失败时返回 {"_raw": raw}。"""
+	"""Require a JSON object; reject malformed text without repair. 必须是 JSON 对象；拒绝而不修补非法文本。"""
 	if not raw:
 		return {}
-	try:
-		return json.loads(raw)
-	except json.JSONDecodeError:
-		return {"_raw": raw}
+	value = json.loads(raw)
+	if not isinstance(value, dict):
+		raise TypeError("Tool arguments must be a JSON object")
+	return value

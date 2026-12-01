@@ -4,13 +4,16 @@ from dataclasses import replace
 import pytest
 import yaml
 
-from axc_agent_engine import AgentModels, Engine, Event, EventType, InMemoryCheckpointStore, PluginRegistry
+from axc_agent_engine import AgentModels, Event, EventType, InMemoryCheckpointStore, PluginRegistry
+from axc_agent_engine.core.context import ExecutionServices
 from axc_agent_engine.core.errors import PluginInitError
 from axc_agent_engine.core.run_request import RunRequest
+from axc_agent_engine.engine import EngineServices
 from axc_agent_engine.plugins.builtin import PORPlugin, ReActPlugin
 from axc_agent_engine.plugins.config_schema import config_schema
 from axc_agent_engine.plugins.strategy import ExecutionStrategyPlugin
 from axc_agent_engine.runtime.checkpoint import CheckpointStatus
+from tests.host import host_engine
 from tests.planning.test_routing_integration import PLAN_CONTENT, RoutingProvider
 
 
@@ -38,7 +41,10 @@ class CountPlugin(ExecutionStrategyPlugin):
 def template(tmp_path, plugins, strategy="", store=None, *, audit=None):
 	registry = PluginRegistry()
 	registry.register_many([ReActPlugin, PORPlugin, CountPlugin])
-	engine = Engine(plugin_registry=registry, checkpoint_store=store, audit_sink=audit)
+	engine = host_engine(
+		plugin_registry=registry,
+		services=EngineServices(execution=ExecutionServices(checkpoint_store=store, audit_sink=audit)),
+	)
 	path = tmp_path / "agent.yaml"
 	path.write_text(yaml.safe_dump({"name": "test", "plugins": plugins, "runtime": {"strategy": strategy}}))
 	return engine, engine.load_agent_template(str(path))
@@ -162,7 +168,7 @@ async def test_strategy_checkpoint_cannot_replace_engine_fields(tmp_path, mock_l
 			self.runtime = runtime
 
 		async def run(self, message, state):
-			await self.runtime._checkpoint("step", CheckpointStatus.RUNNING, fields)
+			await self.runtime.checkpoint("step", CheckpointStatus.RUNNING, fields)
 			yield Event.done("unexpected")
 
 	monkeypatch.setattr(CountPlugin, "create_loop", lambda plugin, runtime: Writer(runtime))
@@ -229,7 +235,9 @@ async def test_strategy_runtime_applies_tool_policy_and_preserves_terminal_metad
 	monkeypatch.setattr(
 		CountPlugin,
 		"get_tools",
-		lambda plugin: [ToolDefinition(name="restricted", capability="file_read", execute=restricted)],
+		lambda plugin: [
+			ToolDefinition(name="restricted", capability="file_read", execute=restricted, display_name="测试工具")
+		],
 	)
 	engine, spec = template(tmp_path, {"count": {"enabled": True}}, store=store, audit=audit)
 	try:
@@ -309,9 +317,9 @@ async def test_external_runtime_enforces_run_budgets(tmp_path, mock_llm, monkeyp
 
 		async def run(self, message, state):
 			if scenario == "cancel":
-				self.runtime._ctx.cancel("cancelled by host")
+				self.runtime.context.cancel("cancelled by host")
 			elif scenario == "time_budget":
-				self.runtime._start_time -= self.runtime._ctx.config.total_timeout + 1
+				self.runtime.started_at -= self.runtime.context.config.total_timeout + 1
 			self.runtime.begin_round()
 			self.runtime.begin_round()
 			yield Event.done("unexpected")
@@ -420,10 +428,12 @@ async def test_inspection_of_deferred_tool_never_executes_custom_policy(tmp_path
 
 	registry = PluginRegistry()
 	registry.register(CountPlugin)
-	engine = Engine(plugin_registry=registry, policy_evaluator=Policy())
+	engine = host_engine(
+		plugin_registry=registry, services=EngineServices(execution=ExecutionServices(policy_evaluator=Policy()))
+	)
 	path = tmp_path / "agent.yaml"
 	path.write_text("name: inspector\nplugins: {count: {enabled: true}}")
-	tool = ToolDefinition(name="fetch", capability="network", deferred=True)
+	tool = ToolDefinition(name="fetch", capability="network", deferred=True, display_name="测试工具")
 	monkeypatch.setattr(CountPlugin, "get_tools", lambda _: [tool])
 	try:
 		agent = engine.load_agent_template(str(path)).instantiate(models=AgentModels(default=mock_llm))
@@ -496,7 +506,9 @@ async def test_custom_loop_respects_host_tool_limits(tmp_path, mock_llm, monkeyp
 
 	monkeypatch.setattr(CountPlugin, "create_loop", lambda _, runtime: Loop(runtime))
 	monkeypatch.setattr(
-		CountPlugin, "get_tools", lambda _: [ToolDefinition(name="read", is_read_only=True, execute=read)]
+		CountPlugin,
+		"get_tools",
+		lambda _: [ToolDefinition(name="read", is_read_only=True, execute=read, display_name="测试工具")],
 	)
 	engine, spec = template(tmp_path, {"count": {"enabled": True}})
 	try:

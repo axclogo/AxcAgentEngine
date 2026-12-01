@@ -1,12 +1,12 @@
 # Architecture
 
-## Data Flow
+## Ordinary Agent Data Flow
 
 ```
-Engine.__init__(message_bus, audit_sink, checkpoint_store, plugin_registry, ...)
-  → create AgentMessageDispatcher(message_bus) if bus provided
+Engine.__init__(services=EngineServices(...), resources, concurrency, plugin_registry, task_resources)
+  → create TaskRuntime only when TaskResources are explicitly supplied
   → receive explicit PluginRegistry (empty by default)
-  → create ExecutionServices(artifact_store, message_bus, dispatcher,
+  → create ExecutionServices(artifact_store, message_bus, task_runtime,
       audit_sink, checkpoint_store, command_executor, policy_evaluator)
 
 Engine.load_agent_template(yaml)
@@ -16,11 +16,11 @@ Engine.load_agent_template(yaml)
 AgentTemplate.instantiate(models=AgentModels(...), mounts=..., metadata=..., overrides=...)
   → materialize AgentConfig with overrides
   → bind Agent-level model objects
-  → create PluginContext (agent-level LLM, stores, dispatcher)
+  → create PluginContext (agent-level LLM, stores, task_runtime)
   → validate plugin schemas and dependency graph → initialize dependencies first
   → create Agent with an internally scoped SessionManager
   → select the strategy, register plugin tools, then freeze the tool registry
-  → dispatcher.run_agent_consumer(agent)  ← auto-start consumer
+  → register Agent for typed task execution (no bus consumer)
   → return Agent
 
 Agent.chat/stream(message, session_id, llm_options)
@@ -38,7 +38,7 @@ Agent.chat/stream(message, session_id, llm_options)
           ├─ check_should_stop (plugins)
           ├─ LLMCaller.call (stream or sync)
           │   ├─ pre_llm_call hooks
-          │   ├─ primary LLM (retry + fallback)
+          │   ├─ primary LLM (configured retry; fallback only when explicitly configured)
           │   ├─ StreamAggregator (real-time on_delta → queue)
           │   └─ post_llm_call hooks
           ├─ POR auto mode only: TransactionRouter.route(message)
@@ -56,6 +56,34 @@ Agent.chat/stream(message, session_id, llm_options)
       → on_execution_end
   → save session (auto-persist)
 ```
+
+## Typed Assembly and Function Boundaries
+
+`EngineServices` groups host persistence (`EngineStorage`), execution ports (`ExecutionPorts`),
+input acquisition and the workflow factory. These are Python runtime objects, never YAML configuration.
+`AgentDefinition` holds identity and behavior; `AgentModels` binds providers;
+`AgentResources` binds sessions, tools and execution ports, with `AgentScheduling` owning admission/workflow ports.
+The engine depends only on these contracts and plugin abstractions, not concrete builtin implementations.
+
+`RunContext` carries model options, run options and attribution into request normalization.
+`RunRequest.create` still validates and snapshots dictionaries and messages per run.
+`ArtifactLifetime` makes run ownership, durability and expiration consistent across text, bytes and file references.
+Typed option objects replace wide signatures; no catch-all keyword adapters preserve the old interfaces.
+
+`ExecutionServices` extends host ports with engine-owned run control, task runtime and event delivery.
+Supplying these internal fields through `EngineServices` fails immediately. Tool orchestration deadlines
+are declared by each tool through `orchestration_timeout`; the kernel never selects a protocol by tool name.
+Unexpected tool exceptions propagate independently of effect tracking. Recoverable business rejections
+use `ToolOutput.error`; only actual engine deadline expiry becomes an execution timeout result.
+
+ReAct separates model streaming, tool execution and authoritative result submission.
+HTTP presentation owns the underlying stream and closes it when its consumer disconnects.
+Simulation separates actor selection, step execution and report termination; unexpected programming defects propagate.
+Tool definition factories construct fresh schemas and preserve their instance-bound handlers.
+
+`tests/boundaries/test_function_structure.py` checks every source function, including nested functions:
+no more than 50 physical lines from `def` through its last statement, and no more than five named parameters
+(excluding `self` and `cls`, including keyword-only parameters). Existing concrete-plugin import guards remain enforced.
 
 ## Builtin Plugin Boundary
 
@@ -78,13 +106,13 @@ resources such as `knowledge.embedding`, `knowledge.vector_store`,
 decides how to combine BM25, vector search, fusion, filtering, tracing, and
 reranking; the host owns any external client lifecycle.
 
-## POR (Plan-Observe-Replan)
+## Ordinary Conversation POR (Plan-Observe-Replan)
 
 The official POR plugin supports `plugins.por.mode` values `por_first` (default) and `auto`.
-New hosts register a strategy plugin and enable it in YAML. Only templates without a named or enabled strategy use the routing policy `runtime.routing.mode` to select one of those same official implementations:
-- `runtime.routing.mode: auto` — detect structured plan JSON in LLM response content
-- `runtime.routing.mode: por_first` — generate a plan before the first ReAct round
-- `runtime.routing.mode: react_only` — never enter POR, pure ReAct
+Hosts must register and enable an execution strategy. A sole enabled strategy is selected;
+multiple enabled strategies require `runtime.strategy`. Missing or disabled strategies fail.
+The engine has no default concrete loop, builtin resource-name table, or `runtime.routing` schema.
+`plugins.por.mode` is owned by POR; pure ReAct uses `plugins.react.enabled: true`.
 
 `create_plan` is an internal function in `planner.py` that constructs a Plan
 dataclass from parsed JSON. It is NOT a tool in ToolRegistry.
@@ -93,38 +121,68 @@ In auto mode the router hands a detected plan to PORRunner. In por_first mode th
 
 - POR dispatches at most `plugins.por.max_parallel_steps` ready steps per batch (default 4). Each step receives its declared prerequisite results.
 - Serial and isolated step loops charge the same run round counter. The step deadline covers model and tool waits. The executor applies the total timeout while waiting for strategy events and closes the producer on expiry.
-- Observer evaluates step results (LLM or heuristic fallback)
+- Observer requires a strict typed model decision; invalid JSON, coercion and contradictory success claims fail.
+- Successful steps requesting replanning stay done. Failed historical steps become superseded only after a valid replacement plan is committed.
+- Provider and hook failures terminate execution; they do not trigger heuristic fallback or fabricated plans.
 - Replanner: topological step dependencies, max 3 replans
 
 ## Multi-Agent Collaboration
 
-All cross-agent communication goes through MessageBus + AgentMessageDispatcher:
+Engineering collaboration uses a single durable task kernel:
 
 ```
-Engine creates dispatcher → instantiate starts consumer per agent
-
-Caller (collaboration/swarm/session)
-  → dispatcher.request(envelope)
-  → publish to agent:{recipient} channel
-  → consumer receives envelope
-  → consumer calls agent.chat() (agent's own LLM/plugins)
-  → consumer publishes reply to _reply:{correlation_id}
-  → caller receives reply via correlation_id matching
+Host requirement revision → immutable TaskContract → transactional submission
+  → claim with lease / fence → build required context manifest
+  → task-bound Agent run with protected context and per-run kernel tools
+  → submit_task_result → staged immutable TaskResult + artifact references
+  → independent host verifiers → accepted / failed / blocked
 ```
 
-Key constraints:
-- No direct agent.chat() outside dispatcher consumer
-- collaboration/swarm plugins use plugin_ctx.dispatcher (shared instance)
-- MultiAgentSession receives dispatcher in constructor
-- Engine manages consumer lifecycle (start on load, stop on unload/close)
+- collaboration and swarm use `PluginContext.task_runtime`; no dispatcher or reply strings.
+- `serve()` scans persisted ready rows. Submission does not depend on worker subscription timing.
+- Task-mode POR uses `ContractPORLoop`: `por_first` plans strict delegated contracts; `auto` stays in ReAct without guessing a task graph from text. Local dialogue POR steps carry no delivery acceptance authority.
+- Model candidates only enter through `submit_task_result`; bounded validation errors return to the same attempt. Terminal text is not parsed as a candidate. Trusted host `TaskExecutor` implementations return typed `TaskResult`.
+- Verifier registrations declare descriptions and rule schemas; delegation exposes the available IDs and validates rules before writes.
+- Accepted replacements for failed/cancelled direct children require immutable `BranchReplacement` evidence. Blocked/unknown-effect branches require evidence-backed model reconciliation or explicit host resolution.
+- `MultiAgentSession` takes TaskRuntime and a host contract factory for each turn.
+- `OrchestrationService` requires a separate integration contract covering every plan member.
+- Waiting parents release execution slots; session exclusion remains held.
+- Cancellation, expired leases and unresolved tool writes prevent further writes and acceptance.
+- Task events are persisted with sequence cursors; raw model events are not a task ledger.
+- SQLite transactions commit task state and events atomically. No network outbox is needed for the local polling worker.
+- Git worktrees export immutable patches; sandbox command executors remain explicitly host-owned.
+
+See [Task runtime](TASK_RUNTIME.md) for contracts, resources, recovery and the breaking API changes.
+
+### Required task context
+
+`ContextBuilder` records a `ContextManifest` for the exact encoded prompt and source versions.
+Dependencies are projected into `DependencyContext`, separating authoritative status and verifier evidence
+from candidate claims without exposing worker credentials or internal workspace roots. Publication and task
+observations carry protected `ToolOutput.context_records`. Exact value/reference encoding removes repetition;
+ordinary history summaries cannot replace these records. After plugin hooks, `LLMCaller` checks their presence
+and the configured estimated input budget including tool schemas. Required UTF-8 byte limits are also enforced.
+`prompt_hash` audits input bytes and does not participate in the contract digest.
+
+Task execution uses a per-run tool registry overlay for result/disposition tools; the shared Agent registry
+is not mutated. The overlay still sees late plugin registrations, such as MCP tools. Custom execution strategies
+used for tasks must execute the kernel submission tool and stop on its accepted proposal; a plain text reply loop
+alone cannot deliver a task result.
+
+### File changes and compaction operations
+
+File write/append/edit tools return `FileChange` metadata; HITL dry-run previews check the original hash again
+before execution. Compress maintains rolling summary boundaries and emits success/failure events. Hosts query
+or trigger compaction through `Engine.get_compaction_state` / `compact_session`; these are not model tools.
+See [plugin declarations](PLUGIN_DECLARATIONS.md) for receipt fields, budgets, event channels and concurrency errors.
 
 ## Plugin Hook Lifecycle
 
 ```
-initialize(config, plugin_ctx)     # Engine-level, once per Agent load
+initialize(config, plugin_ctx)     # Agent-level plugin instance initialization
 ├─ on_execution_start(exec_ctx)    # Per-request, reset run state here
 │   ├─ inject_context() → str      # Sync: inject into system prompt
-│   ├─ transform_messages()        # Sync: modify message list
+│   ├─ transform_messages()        # Async: modify message list on the run event loop
 │   ├─ pre_llm_call()              # Sync: modify messages/tools before LLM
 │   ├─ [LLM call]
 │   ├─ post_llm_call()             # Async: observe LLM response
@@ -135,7 +193,7 @@ initialize(config, plugin_ctx)     # Engine-level, once per Agent load
 │   └─ should_stop()               # Sync: signal early termination
 ├─ on_execution_complete()         # Async: modify final result before DONE
 ├─ on_execution_end()              # Async: cleanup, always called
-└─ close()                         # Engine shutdown, parallel with timeout
+└─ close()                         # Release resources owned by this plugin instance
 ```
 
 ## Tool Execution Pipeline
@@ -171,7 +229,7 @@ lifecycle of remote jobs and any processes that detach from its control.
 
 ## Storage Protocols
 
-Zero external dependencies. Protocol interfaces with in-memory defaults:
+Protocol interfaces with in-memory reference implementations; these do not require an external storage server:
 - KVStore: key-value with TTL
 - MessagePersistence: message storage keyed by opaque scope ID and session ID
 - SpanStore: tracing span persistence
@@ -180,6 +238,10 @@ Zero external dependencies. Protocol interfaces with in-memory defaults:
 - ArtifactStore: large tool output storage with paged retrieval
 - AuditSink: structured tool audit events
 - CheckpointStore: durable execution checkpoints
+
+Task resources are separate and explicitly injected: `TaskStore` (memory or SQLite),
+`TaskArtifactStore` (memory or immutable files), `VerifierRegistry`, and optional `WorkspaceProvider`.
+They have no implicit production resource fallback. Generic `ArtifactStore` paging/TTL is not task-artifact GC.
 
 `MessagePersistence` receives an opaque, deterministic `scope_id` from the
 engine for `save`, `load`, `delete`, and `clear`. Persistence implementations
@@ -204,7 +266,7 @@ A checkpoint without an owner record may only be forked or resumed by a caller t
 
 ### Run-local control
 
-Each executor owns one FIFO inbox, message history and checkpoint writer. Input admission, consumption, plan revision and tool-write intent share the writer lock. A running POR graph publishes plan and step progress to its consumer. Closing the stream joins the graph and its outstanding step tasks. A dispatched agent has a separate run and checkpoint ID, with cancellation linked to its active parent. This permits independent recovery and keeps child receipts out of the parent inbox.
+Each executor owns one FIFO inbox, message history and checkpoint writer. Input admission, consumption, plan revision and tool-write intent share the writer lock. A running POR graph publishes plan and step progress to its consumer. Closing the stream joins the graph and its outstanding step tasks. Task attempts have separate run and checkpoint IDs. Task checkpoints carry a trusted `task_attempt` field and cannot be resumed or forked through ordinary Agent APIs; interrupted attempts require TaskRuntime reconciliation before a new attempt.
 
 The agent shares compression configuration across runs. It keeps buffers, observations and file caches in the execution context. A named run restores and saves its session boundary through the selected store. Anonymous runs start clean.
 
@@ -229,3 +291,41 @@ Old or expired cuts, an incompatible strategy or plugin set, and unresolved writ
 宿主负责调用授权、多进程单写、检查点保留期限，以及将切点与 Git 工作区、制品或外部系统版本关联。
 引擎从切点继续时不会重放历史工具调用。切点之后的工作可能由两个分支分别执行，文件和外部副作用由宿主隔离。
 分叉和分支恢复时传入原始租户与用户身份；同时提供记忆插件配置的其他作用域字段。
+
+### Evidence-bound model reconciliation
+
+Tool dispatch persists full write intent and actual read-call observations. Read evidence lives in its own
+transactional journal so reads do not change task optimistic-lock versions. The collaboration adapter validates
+`reconcile_task` before HITL and revalidates atomically when committing the immutable receipt and state transition.
+Root reconciliation is separately fenced and claimed once per blocked epoch; its registry contains only read-only
+tools and its self-only reconciliation entry point. It cannot resume a normal attempt or submit a business result.
+Host run resources enter through `TaskResources.run_options`; policy and approval remain host-controlled.
+See [task runtime](TASK_RUNTIME.md#模型核对未知写入) for contracts and recovery behavior.
+
+
+## Lifecycle, accounting and storage boundaries
+
+Each Agent owns demand-driven run producers and host-operation tasks. Shutdown first rejects new work,
+then cancels and joins owned work before plugin cleanup. The consumer is not the lifecycle owner.
+Concurrent close callers share cleanup; cancelling a close waiter does not abandon cleanup.
+Duplicate loaded Agent names are rejected. Unload before explicit replacement.
+Cleanup attempts all plugins in reverse initialization order, raises grouped failures, and retains failed
+resources for retry. Initialization errors and rollback errors are reported together.
+
+StrategyRuntime exposes public `model_caller`, `tools`, `hooks`, `context`, `messages`, `stream`,
+`checkpoint` and `started_at` fields. Official and third-party loops use the same interface.
+Plugin names and resource requirements are validated by plugin declarations and schemas, not the engine.
+`exclusive_host_operations` declares operations requiring an idle, exclusively held session.
+
+Auxiliary model calls use typed `chat()` responses through `llm.calls.auxiliary_text`, retain the injected
+provider identity, account for usage in the current run/isolated child and notify `post_llm_call` with
+`kind="auxiliary"` and `purpose`. They have separate prompts and do not reapply primary conversation
+transforms or tool submission rules. Invalid tool-call replies fail after usage is recorded.
+Recursive model calls from auxiliary telemetry hooks fail. Terminal usage includes execution-end hooks.
+The final context guard counts both messages and tool schemas after pre-call hooks; compression reserves
+schema tokens before selecting optional history. Token counts are estimates, not provider tokenizers.
+
+TaskStore separates read transactions from writes. SQLite readers use BEGIN/query_only and WAL;
+writes retain BEGIN IMMEDIATE. Indexed status queries and exclusive cursors bound scheduler pages.
+`tasks.ArtifactRef` is the eight-field immutable task evidence wire format. `ToolArtifactRef` (root export
+and tools.tool_output) is the separate generic tool-output/storage reference. They are not interchangeable.

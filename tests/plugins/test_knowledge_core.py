@@ -40,6 +40,7 @@ from axc_agent_engine.plugins.builtin.knowledge.support.retrieval import (
 	rrf_merge,
 	tokenize,
 )
+from tests.models import scripted_text_model
 
 
 def test_semantic_chunker_preserves_heading_context():
@@ -104,6 +105,7 @@ def test_hash_embedding_is_stable():
 	assert _hash_embedding("semantic vector", 16) == _hash_embedding("semantic vector", 16)
 
 
+@scripted_text_model
 class FakeLLM:
 	def __init__(self, response: str) -> None:
 		self.response = response

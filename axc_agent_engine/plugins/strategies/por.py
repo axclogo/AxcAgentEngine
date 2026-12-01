@@ -10,10 +10,11 @@ from axc_agent_engine.core.events import Event
 from axc_agent_engine.planning.planning_service import PlanningService
 from axc_agent_engine.planning.router import TransactionRouter
 from axc_agent_engine.planning.runtime import DEFAULT_PARALLEL_STEPS, PlanRuntime
-from axc_agent_engine.plugins.config_schema import config_field, config_schema
+from axc_agent_engine.plugins.config_schema import PluginConfigField, config_schema
 from axc_agent_engine.plugins.context import PluginContext
 from axc_agent_engine.plugins.strategies.react import ReActLoop
 from axc_agent_engine.plugins.strategy import ExecutionStrategyPlugin, StrategyRuntime
+from axc_agent_engine.runtime.execution_slots import execution_scope
 from axc_agent_engine.runtime.tasks import managed_stream
 
 if TYPE_CHECKING:
@@ -34,12 +35,12 @@ class PORLoop:
 		runtime = self.runtime
 		return PORRunner(
 			PlanRuntime(
-				llm_caller=runtime._llm,
-				message_store=runtime._messages,
-				registry=runtime._registry,
-				plugin_manager=runtime._plugins,
-				ctx=runtime._ctx,
-				checkpoint=runtime._checkpoint,
+				llm_caller=runtime.model_caller,
+				message_store=runtime.messages,
+				registry=runtime.tools,
+				plugin_manager=runtime.hooks,
+				ctx=runtime.context,
+				checkpoint=runtime.checkpoint,
 				max_parallel_steps=self.max_parallel_steps,
 			)
 		)
@@ -48,17 +49,31 @@ class PORLoop:
 		return self._new_por_runner().run(plan, user_message)
 
 	async def run(self, message: str, state: dict | None) -> AsyncGenerator[Event, None]:
+		from axc_agent_engine.tasks.binding import current_binding
+
 		events: AsyncIterator[Event]
-		if state == {"phase": "react"}:
+		binding = current_binding()
+		if binding is not None and binding.reconciliation_run_id:
+			events = ReActLoop(self.runtime).run(message, state)
+		elif execution_scope() is not None and self.router.mode == "por_first":
+			from axc_agent_engine.planning.task_por import ContractPORLoop
+
+			tasks = self.runtime.context.services.task_runtime
+			if tasks is None:
+				raise ValueError("Task-mode POR requires explicitly injected TaskResources")
+			events = ContractPORLoop(self.runtime, tasks).run(message, state)
+		elif execution_scope() is not None:
+			events = ReActLoop(self.runtime).run(message, state)
+		elif state == {"phase": "react"}:
 			events = self.react.run(message, None)
 		elif state is not None:
-			run_id = self.runtime._ctx.state.metadata["run_id"]
+			run_id = self.runtime.context.state.metadata["run_id"]
 			events = self._new_por_runner().run_from_checkpoint_state(state, message, run_id=run_id)
 		elif self.router.mode == "por_first":
 			try:
-				plan = await PlanningService.generate_plan(self.runtime._llm, self.runtime._ctx, message)
+				plan = await PlanningService.generate_plan(self.runtime.model_caller, self.runtime.context, message)
 			except (LLMError, RuntimeError) as e:
-				await self.runtime._plugins.on_error(self.runtime._ctx, e)
+				await self.runtime.hooks.on_error(self.runtime.context, e)
 				yield Event.error(str(e))
 				return
 			events = self._enter_por_mode(plan, message)
@@ -76,26 +91,28 @@ class PORLoop:
 class PORPlugin(ExecutionStrategyPlugin):
 	defer_resume_input = True
 	name = "por"
+	tool_declarations = ()
+	capability_declarations = ()
 	display_name = "POR"
 	config_schema = config_schema(
 		name,
 		display_name,
 		"先规划，再按步骤执行、观察与重规划。",
 		[
-			config_field(
-				"mode",
-				"路由模式",
-				"string",
-				"先规划或在模型输出计划时切换。",
+			PluginConfigField(
+				key="mode",
+				label="路由模式",
+				type="string",
+				description="先规划或在模型输出计划时切换。",
 				label_en="Routing mode",
 				default="por_first",
 				enum=["por_first", "auto"],
 			),
-			config_field(
-				"max_parallel_steps",
-				"最大并行步骤数",
-				"integer",
-				"一次最多启动多少个就绪步骤，设为 1 时串行执行。",
+			PluginConfigField(
+				key="max_parallel_steps",
+				label="最大并行步骤数",
+				type="integer",
+				description="一次最多启动多少个就绪步骤，设为 1 时串行执行。",
 				label_en="Maximum parallel steps",
 				default=DEFAULT_PARALLEL_STEPS,
 			),

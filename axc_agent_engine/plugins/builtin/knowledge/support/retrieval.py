@@ -9,6 +9,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field, replace
 from typing import Any, Protocol, runtime_checkable
 
+from axc_agent_engine.llm.calls import auxiliary_text
 from axc_agent_engine.plugins.builtin.bm25 import BM25Corpus, tokenize
 from axc_agent_engine.plugins.builtin.common import string_array
 
@@ -238,7 +239,7 @@ class LLMReranker:
 		if not self.utility_model or not results:
 			return []
 		prompt = _rerank_prompt(query, results, self.max_chars_per_doc)
-		content = await self.utility_model.ask(prompt)
+		content = await auxiliary_text(self.utility_model, prompt, purpose="support.retrieval")
 		scores = _parse_llm_scores(content, len(results))
 		if not scores:
 			return []
@@ -300,7 +301,7 @@ class LLMQueryRewriter:
 			f"最多查询数：{max_queries}\n"
 			f"原始问题：{query}"
 		)
-		content = await self.utility_model.ask(prompt)
+		content = await auxiliary_text(self.utility_model, prompt, purpose="support.retrieval")
 		items = _parse_query_array(content)
 		return _dedupe_queries([query, *items], max_queries)
 
@@ -556,6 +557,8 @@ def normalize_filter(filters: KnowledgeFilter | dict[str, Any] | None, namespace
 		raise TypeError("knowledge filters.metadata must be an object")
 	metadata = metadata.copy()
 	tags = filters.get("allowed_acl_tags", filters.get("acl_tags", []))
+	if not isinstance(tags, list) or any(not isinstance(tag, str) for tag in tags):
+		raise TypeError("knowledge filters.allowed_acl_tags must be an array of strings")
 	for key, item in filters.items():
 		if key not in {"namespace", "source", "source_prefix", "acl_tags", "allowed_acl_tags", "metadata"}:
 			metadata[key] = item
@@ -648,6 +651,8 @@ def _parse_rerank_scores(data: Any, size: int) -> list[tuple[int, float]]:
 			continue
 		idx = item.get("index", item.get("document_index", item.get("id", rank)))
 		score = item.get("score", item.get("relevance_score", item.get("relevance", 0.0)))
+		if idx is None or score is None:
+			continue
 		try:
 			scores.append((int(idx), float(score)))
 		except (TypeError, ValueError):

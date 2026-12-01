@@ -5,17 +5,15 @@ import asyncio
 import glob
 import hashlib
 import os
-import tempfile
+from dataclasses import dataclass
 from pathlib import Path
-from threading import Lock
 from typing import Any
 
-from axc_agent_engine.tools.tool_output import ArtifactRef, ToolOutput
+from axc_agent_engine.tools.tool_output import ToolArtifactRef, ToolOutput
 
-from .artifact_store import ArtifactStoreReader
+from .file_mutation import mutate_file
 from .path_policy import BuiltinPathPolicy, PathValidationError
 
-_MUTATION_LOCK = Lock()
 FILE_READ_MAX_SIZE = 10 * 1024 * 1024
 FILE_RESULT_EXTERNALIZE_BYTES = FILE_READ_MAX_SIZE
 LIST_RESULT_EXTERNALIZE_COUNT = 1000
@@ -40,10 +38,8 @@ class BuiltinFileTools:
 	def __init__(
 		self,
 		path_policy: BuiltinPathPolicy | None = None,
-		artifact_reader: ArtifactStoreReader | None = None,
 	) -> None:
-		self._path_policy = path_policy or BuiltinPathPolicy()
-		self._artifact_reader = artifact_reader or ArtifactStoreReader()
+		self._path_policy = BuiltinPathPolicy() if path_policy is None else path_policy
 
 	async def read(self, args: dict[str, Any], context: dict[str, Any]) -> ToolOutput:
 		path = args.get("path", "")
@@ -168,7 +164,13 @@ class BuiltinFileTools:
 		if not os.path.isdir(resolved):
 			return ToolOutput.error(f"Not a directory: {path}")
 		try:
-			lines, entries = _build_tree(resolved, path, max_depth, ignore, self._path_policy, context)
+			lines, entries = _build_tree(
+				root=resolved,
+				path=path,
+				path_policy=self._path_policy,
+				context=context,
+				options=TreeOptions(max_depth=max_depth, ignore=ignore),
+			)
 		except (OSError, ValueError) as e:
 			return ToolOutput.error(str(e))
 		tree_text = "\n".join(lines)
@@ -201,63 +203,13 @@ class BuiltinFileTools:
 			return ToolOutput.error(str(e))
 
 	async def write(self, args: dict[str, Any], context: dict[str, Any]) -> ToolOutput:
-		path = args.get("path", "")
-		content = args.get("content", "")
-		if not path:
-			return ToolOutput.error("path cannot be empty")
-		try:
-			resolved = self._path_policy.resolve_workspace_path(path, context)
-		except PathValidationError as e:
-			return ToolOutput.error(str(e))
-		try:
-			await asyncio.to_thread(_write_text, resolved, content, "w", args.get("expected_sha256"))
-			data = {"success": True, "path": path, "bytes": len(content.encode())}
-			return ToolOutput.json_output(data, summary=f"已向 {path} 写入 {len(content.encode())} 字节")
-		except (OSError, ValueError) as e:
-			return ToolOutput.error(str(e))
+		return await mutate_file("write", args, context)
 
 	async def append(self, args: dict[str, Any], context: dict[str, Any]) -> ToolOutput:
-		path = args.get("path", "")
-		content = args.get("content", "")
-		create = bool(args.get("create", True))
-		if not path:
-			return ToolOutput.error("path cannot be empty")
-		try:
-			resolved = self._path_policy.resolve_workspace_path(path, context)
-		except PathValidationError as e:
-			return ToolOutput.error(str(e))
-		if not create and not os.path.exists(resolved):
-			return ToolOutput.error(f"File not found: {path}")
-		try:
-			await asyncio.to_thread(_write_text, resolved, content, "a", args.get("expected_sha256"))
-			data = {"success": True, "path": path, "bytes_appended": len(content.encode())}
-			return ToolOutput.json_output(data, summary=f"已向 {path} 追加 {len(content.encode())} 字节")
-		except (OSError, ValueError) as e:
-			return ToolOutput.error(str(e))
+		return await mutate_file("append", args, context)
 
 	async def edit(self, args: dict[str, Any], context: dict[str, Any]) -> ToolOutput:
-		path = args.get("path", "")
-		old_string = args.get("old_string", "")
-		new_string = args.get("new_string", "")
-		replace_all = args.get("replace_all", False)
-		if not path:
-			return ToolOutput.error("path cannot be empty")
-		if not old_string:
-			return ToolOutput.error("old_string cannot be empty")
-		try:
-			resolved = self._path_policy.resolve_workspace_path(path, context)
-		except PathValidationError as e:
-			return ToolOutput.error(str(e))
-		try:
-			count = await asyncio.to_thread(
-				_edit_text, resolved, old_string, new_string, replace_all, args.get("expected_sha256")
-			)
-		except FileNotFoundError:
-			return ToolOutput.error(f"File not found: {path}")
-		except (OSError, ValueError) as e:
-			return ToolOutput.error(str(e))
-		data = {"success": True, "replacements": count if replace_all else 1, "path": path}
-		return ToolOutput.json_output(data, summary=f"已编辑 {path}：{count if replace_all else 1} 处替换")
+		return await mutate_file("modify", args, context)
 
 	def _collect_entries(self, resolved: str, recursive: bool, context: dict[str, Any]):
 		entries: list[dict[str, Any]] = []
@@ -279,8 +231,8 @@ class BuiltinFileTools:
 		size: int,
 		context: dict[str, Any],
 	) -> ToolOutput:
-		artifact_store = self._artifact_reader.store(context)
-		if not artifact_store:
+		artifact_store = context.get("artifact_store")
+		if artifact_store is None:
 			return ToolOutput.error(
 				f"File is {size} bytes; artifact_store is required to externalize files larger than {FILE_READ_MAX_SIZE} bytes"
 			)
@@ -311,8 +263,8 @@ class BuiltinFileTools:
 	) -> ToolOutput:
 		if int(content.get("count", 0)) <= LIST_RESULT_EXTERNALIZE_COUNT:
 			return ToolOutput(content=content, content_type="json", summary=summary, llm_view=llm_view)
-		artifact_store = self._artifact_reader.store(context)
-		if not artifact_store:
+		artifact_store = context.get("artifact_store")
+		if artifact_store is None:
 			return ToolOutput(content=content, content_type="json", summary=summary, llm_view=llm_view)
 		ref = await artifact_store.put_text(
 			llm_view, {"tool": tool_name, "path": content.get("path", content.get("pattern", ""))}, kind="text"
@@ -362,7 +314,7 @@ def _file_glob_llm_view(pattern: str, entries: list[dict[str, Any]]) -> str:
 	return "\n".join(lines)
 
 
-def _externalized_llm_view(tool_name: str, target: str, size: int, artifact: ArtifactRef) -> str:
+def _externalized_llm_view(tool_name: str, target: str, size: int, artifact: ToolArtifactRef) -> str:
 	return (
 		f"{tool_name} {target} 的完整结果已外部化。\n"
 		f"artifact_id: {artifact.id}\n"
@@ -427,24 +379,27 @@ def _entry_line(entry: dict[str, Any], include_type: bool = False) -> str:
 	return f"{marker} {label}{size_text}"
 
 
+@dataclass(frozen=True)
+class TreeOptions:
+	"""Directory traversal depth and exclusion rules. 目录遍历深度与排除规则。"""
+
+	max_depth: int
+	ignore: set[str]
+
+
 def _build_tree(
-	root: str,
-	path: str,
-	max_depth: int,
-	ignore: set[str],
-	path_policy: BuiltinPathPolicy,
-	context: dict[str, Any],
+	root: str, path: str, path_policy: BuiltinPathPolicy, context: dict[str, Any], *, options: TreeOptions
 ) -> tuple[list[str], list[dict[str, Any]]]:
 	root_label = "." if path == "." else path.rstrip("/") or "."
 	lines = [root_label]
 	entries: list[dict[str, Any]] = []
 
 	def walk(directory: str, prefix: str, depth: int) -> None:
-		if depth > max_depth:
+		if depth > options.max_depth:
 			return
 		children = []
 		for name in sorted(os.listdir(directory)):
-			if name in ignore:
+			if name in options.ignore:
 				continue
 			full = os.path.join(directory, name)
 			children.append((name, full, os.path.isdir(full)))
@@ -454,50 +409,8 @@ def _build_tree(
 			suffix = "/" if is_dir else ""
 			lines.append(f"{prefix}{connector}{name}{suffix}")
 			entries.append(path_policy.file_entry(full, context))
-			if is_dir and depth < max_depth:
+			if is_dir and depth < options.max_depth:
 				walk(full, prefix + ("    " if last else "│   "), depth + 1)
 
 	walk(root, "", 1)
 	return lines, entries
-
-
-def _check_digest(expected: str, actual: str) -> None:
-	if expected != actual:
-		raise ValueError("File changed since read. Read it again before writing.")
-
-
-def _write_text(path: str, content: str, mode: str, expected: str | None) -> None:
-	with _MUTATION_LOCK:
-		if expected is not None:
-			with open(path, "rb") as source:
-				_check_digest(expected, hashlib.file_digest(source, "sha256").hexdigest())
-		os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
-		with open(path, mode, encoding="utf-8", newline="") as stream:
-			stream.write(content)
-
-
-def _edit_text(path: str, old: str, new: str, replace_all: bool, expected: str | None) -> int:
-	with _MUTATION_LOCK:
-		raw = Path(path).read_bytes()
-		if expected is not None:
-			_check_digest(expected, hashlib.sha256(raw).hexdigest())
-		content = raw.decode("utf-8")
-		count = content.count(old)
-		if not count:
-			raise ValueError(f"No matching text found (file_length={len(content)})")
-		if count > 1 and not replace_all:
-			raise ValueError(f"找到 {count} 处匹配，请设置 replace_all=true 或提供更精确的文本")
-		_replace_text(path, content.replace(old, new))
-		return count
-
-
-def _replace_text(path: str, content: str) -> None:
-	"""Replace a file atomically. 在同一目录中原子替换文件。"""
-	with tempfile.NamedTemporaryFile(dir=Path(path).parent, delete=False) as pending:
-		staged = Path(pending.name)
-	try:
-		staged.write_bytes(content.encode("utf-8"))
-		staged.chmod(Path(path).stat().st_mode)
-		os.replace(staged, path)
-	finally:
-		staged.unlink(missing_ok=True)

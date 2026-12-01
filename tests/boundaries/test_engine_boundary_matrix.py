@@ -37,6 +37,10 @@ async def test_passthrough_input_matrix(index):
 def test_normalizer_public_message_matrix(index):
 	role = ["user", "assistant", "system", "invalid"][index % 4]
 	message = {"role": role, "content": f"content {index}"}
+	if role == "invalid":
+		with pytest.raises(ValueError, match="invalid role"):
+			normalize_messages([message])
+		return
 	result = normalize_messages([message])
 	assert len(result) == 1
 	assert result[0]["role"] in {"user", "assistant", "system"}
