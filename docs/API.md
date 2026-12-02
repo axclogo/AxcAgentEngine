@@ -11,6 +11,26 @@ that want to call an Agent over HTTP.
 
 The host selects each Agent’s execution strategy when it loads the template. Both HTTP streaming and non-streaming requests use that Agent’s configured loop. See the [execution strategy contract](PLUGIN_DEVELOPMENT.md#9-自定义执行策略).
 
+## Python run entry points and session lifetime
+
+The Python facade exposes `Agent.run` / `stream_run` and `resume_run` / `stream_resume_run`.
+`run(input, *, session_id=None, options=None)` returns final text; `stream_run` with the same arguments
+returns an async event iterator. Consuming the iterator executes the run; creating it only validates the request.
+
+`session_id=None` means an independent run: it neither reads nor saves a named session and does not generate
+a session ID. Each invocation starts without previous conversation history; messages explicitly supplied in
+`input` still belong to that invocation. Reuse a nonempty `session_id` to load and append to a named session;
+a missing named session is created when the run reaches session initialization. An empty string is invalid.
+Anonymous runs can still write run checkpoints, audit records and tool effects; absence of a named session
+is not absence of persistence. Resume uses the session identity recorded in the selected checkpoint.
+
+中文：`session_id=None` 是每次独立执行，不自动创建可复用会话。要连续对话须明确传入同一个非空会话 ID；
+检查点和工具副作用仍按运行配置产生。HTTP 未提供 `session_id` 或传 `null` 时采用相同语义。
+
+Invalid input raises `InvalidArgumentError`; execution, cancellation, storage and provider failures follow
+the [per-method SDK contracts](SDK.md) and [checked API inventory](API_COVERAGE.md).
+Streams distinguish terminal `done`, `error` and `cancelled` events; finishing iteration alone is not success.
+
 ## Routes
 
 | Route | Status | Notes |
@@ -47,6 +67,11 @@ Supported `POST /v1/chat/completions` parameters:
 - `stream_options`
 
 Unsupported parameters return `400` with `code=unsupported_parameter`.
+
+`n` may be omitted or set to `null` or integer `1`; `null` has the same effect as omission.
+Larger positive counts are unsupported. Zero, negative,
+fractional, boolean or string counts fail request validation with `422` before loading an Agent.
+`stream_options.include_usage` requires a JSON boolean; strings and numbers are not converted.
 
 Unsupported today:
 
@@ -122,7 +147,7 @@ Clients should inspect this route before assuming full OpenAI API parity.
 `runtime.max_rounds` defaults to **500** and accepts integers from 1 to
 100000. The sessions plugin defaults are `max_depth=3`, `max_active=16`, and
 `max_wakeups=100`; their accepted ranges are 1–20, 1–256, and 0–100000.
-Out-of-range values fail Agent loading with `ConfigValueError`.
+Out-of-range values fail Agent loading with `ConfigError`.
 
 ## SDK-only session lifecycle
 
@@ -131,18 +156,19 @@ The HTTP subset does not expose session fork or rewind. Python hosts use:
 ```python
 branch = await agent.fork_run(run_id, checkpoint_id, metadata=identity)
 await agent.rewind_session(session_id, before_run_id=run_id)
-if await agent.can_rewind(session_id, run_id):
+if await agent.can_rewind(session_id, before_run_id=run_id):
     ...
 ```
 
 `fork_run` seeds the new session history from the selected cut. A failed fork
 re-raises the original error with a `ForkFailure` attached; call
-`fork_failure_of(error)` and then `await agent.discard_fork(failure)` after the
+`fork_failure_of(error)` and then `await agent.discard_fork(failure.branch_run_id, branch_session_id=failure.branch_session_id)` after the
 stores recover. Cleanup is idempotent and only removes the branch run/session.
 `rewind_session` holds the session reset gate, calls `on_session_rewind` before
 rewriting history, and does not delete checkpoints. Host metadata such as
 `session_provenance` is not carried by the engine checkpoint; supply it on every
-later `stream`, `resume_stream`, and `fork_run` call. A checkpoint without an
+later `run`, `stream_run`, `resume_run`, or `stream_resume_run` call through
+`RunOptions(metadata=identity)`, and on `fork_run` through `metadata=identity`. A checkpoint without an
 owner record can only be used by a caller without `tenant_id`/`user_id`; no
 owner migration is provided. See [SESSIONS.md](SESSIONS.md) and
 [ARCHITECTURE.md](ARCHITECTURE.md).

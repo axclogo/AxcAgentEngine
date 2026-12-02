@@ -5,13 +5,13 @@ from __future__ import annotations
 
 import pytest
 
-from axc_agent_engine.bundles.builtin import AVAILABLE_BUILTIN_PLUGINS
+from axc_agent_engine.bundles.builtin import BUILTIN_PLUGINS
 from axc_agent_engine.extensions.base import BasePlugin
 from axc_agent_engine.extensions.config_schema import PluginConfigField, config_schema, validate_plugin_config
 from axc_agent_engine.extensions.errors import PluginInitError
 from axc_agent_engine.extensions.models import AgentModels
-from axc_agent_engine.plugins.agent_runtime.registry import PluginRegistry
-from axc_agent_engine.plugins.compress.plugin import CompressPlugin
+from axc_agent_engine.plugins.general.context.compress.plugin import CompressPlugin
+from axc_agent_engine.plugins.runtime.agent_runtime.registry import PluginRegistry
 from tests.host import host_engine
 from tests.manifests import behavior_manifest
 
@@ -27,13 +27,13 @@ class SchemaOnlyPlugin(BasePlugin):
 
 def test_all_available_builtin_plugins_declare_config_schema():
 	registry = PluginRegistry()
-	registry.register_many(AVAILABLE_BUILTIN_PLUGINS.values())
-	assert set(registry.list_plugin_config_schemas()) == set(AVAILABLE_BUILTIN_PLUGINS)
+	registry.register_plugins(BUILTIN_PLUGINS.values())
+	assert set(registry.list_plugin_config_schemas()) == set(BUILTIN_PLUGINS)
 
 
 def test_schema_query_contains_common_fields():
 	registry = PluginRegistry()
-	registry.register(CompressPlugin)
+	registry.register_plugin(CompressPlugin)
 	schema = registry.get_plugin_config_schema("compress")
 	fields = {field.key: field for field in schema.fields}
 	assert fields["enabled"].label == "启用"
@@ -43,7 +43,7 @@ def test_schema_query_contains_common_fields():
 
 def test_compress_schema_has_nested_summary_and_windows():
 	registry = PluginRegistry()
-	registry.register(CompressPlugin)
+	registry.register_plugin(CompressPlugin)
 	schema = registry.get_plugin_config_schema("compress")
 	fields = {field.key: field for field in schema.fields}
 	summary = {field.key: field for field in fields["summary"].children}
@@ -57,7 +57,7 @@ def test_compress_schema_has_nested_summary_and_windows():
 
 def test_mcp_schema_has_servers_array_object_fields():
 	registry = PluginRegistry()
-	registry.register(AVAILABLE_BUILTIN_PLUGINS["mcp"])
+	registry.register_plugin(BUILTIN_PLUGINS["mcp"])
 	schema = registry.get_plugin_config_schema("mcp")
 	fields = {field.key: field for field in schema.fields}
 	servers = fields["servers"]
@@ -69,9 +69,9 @@ def test_mcp_schema_has_servers_array_object_fields():
 	assert server_fields["url"].default is None
 
 
-def test_agent_template_instantiate_rejects_extra_unknown_plugin_key(mock_llm, tmp_path):
+async def test_agent_template_instantiate_rejects_extra_unknown_plugin_key(mock_llm, tmp_path):
 	registry = PluginRegistry()
-	registry.register(SchemaOnlyPlugin)
+	registry.register_plugin(SchemaOnlyPlugin)
 	path = tmp_path / "agent.yaml"
 	path.write_text(
 		"""
@@ -85,7 +85,7 @@ plugins:
 	)
 	engine = host_engine(plugin_registry=registry)
 	with pytest.raises(PluginInitError, match="Unknown config field"):
-		engine.load_agent_template(str(path)).instantiate(models=AgentModels(default=mock_llm))
+		await engine.load_agent_template(str(path)).instantiate(models=AgentModels(default=mock_llm))
 
 
 def test_validate_plugin_config_rejects_boundary_errors():

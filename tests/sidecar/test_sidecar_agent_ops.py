@@ -2,19 +2,28 @@
 
 from __future__ import annotations
 
-from axc_agent_engine.sidecar import (
-	AgentProfile,
-	AgentSelector,
+from axc_agent_engine.sidecar.agent_selector import AgentProfile, AgentSelection, AgentSelector, SelectionRequest
+from axc_agent_engine.sidecar.cost_optimizer import (
+	CostBreakdown,
 	CostEstimator,
+	CostFinding,
+	CostOptimizationReport,
 	CostReportBuilder,
 	CostSample,
+	ModelPrice,
+)
+from axc_agent_engine.sidecar.distiller import (
+	DistillationReport,
 	DistillationReportBuilder,
+	DistilledRule,
 	ExecutionTrace,
+	TraceStep,
+)
+from axc_agent_engine.sidecar.failure_miner import (
+	FailureCluster,
+	FailureMiningReport,
 	FailureRecord,
 	FailureReportBuilder,
-	ModelPrice,
-	SelectionRequest,
-	TraceStep,
 )
 
 
@@ -32,7 +41,7 @@ def test_agent_selector_prefers_capable_high_quality_agent():
 		]
 	)
 
-	best = selector.best(
+	best: AgentSelection | None = selector.best(
 		SelectionRequest(
 			task="security audit for plugin sandbox",
 			required_capabilities={"security"},
@@ -83,7 +92,8 @@ def test_agent_distiller_extracts_tool_rules_and_failure_antipatterns():
 		),
 	]
 
-	report = DistillationReportBuilder().build(traces)
+	report: DistillationReport = DistillationReportBuilder().build(traces)
+	assert all(isinstance(rule, DistilledRule) for rule in report.rules)
 
 	assert "file_read" in report.tool_preferences
 	assert any("file_read" in rule.text for rule in report.rules)
@@ -97,7 +107,8 @@ def test_failure_miner_clusters_and_suggests_actions():
 		FailureRecord(record_id="f3", agent_name="a", message="invalid json output"),
 	]
 
-	report = FailureReportBuilder().build(records, min_count=1)
+	report: FailureMiningReport = FailureReportBuilder().build(records, min_count=1)
+	assert all(isinstance(cluster, FailureCluster) for cluster in report.clusters)
 
 	assert report.category_counts["timeout"] == 2
 	assert report.clusters[0].count == 2
@@ -148,7 +159,9 @@ def test_cost_optimizer_estimates_and_flags_large_uncompressed_context():
 		),
 	]
 
-	report = builder.build(samples)
+	report: CostOptimizationReport = builder.build(samples)
+	assert all(isinstance(finding, CostFinding) for finding in report.findings)
+	assert builder.findings(samples, {}, {}, [], spend=CostBreakdown(report.by_agent, report.by_model))
 
 	assert report.total_cost > 0
 	assert report.by_agent["agent"] == report.total_cost

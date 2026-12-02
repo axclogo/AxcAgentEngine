@@ -5,8 +5,7 @@
 ## 公开接口
 
 ```python
-from axc_agent_engine.extensions import CapabilityDeclaration, DeclarationRisk, PluginDeclaration, ToolDeclaration
-from axc_agent_engine.plugins.agent_runtime.registry import PluginRegistry
+from axc_agent_engine.host import CapabilityDeclaration, PluginDeclaration, PluginRegistry, ToolDeclaration
 ```
 
 接口签名（说明用，不是函数调用）：
@@ -15,7 +14,7 @@ from axc_agent_engine.plugins.agent_runtime.registry import PluginRegistry
 DeclarationRisk = Literal["safe", "moderate", "dangerous"]
 ToolDeclaration(name: str, display_name: str, capability: str = "",
                 risk_level: DeclarationRisk = "safe", produces_file_changes: bool = False,
-                *, description: str)
+                *, description: str, loadable: bool = False, condition: str = "")
 CapabilityDeclaration(name: str, risk_level: DeclarationRisk)
 PluginDeclaration(
     name: str, display_name: str,
@@ -39,7 +38,7 @@ PluginRegistry.register_factory(
 
 依赖查询包含完整前置闭包、去重且不包含自身；复用加载器的缺失依赖与环检测，并按拓扑、
 phase、priority 排序。同阶段同优先级按广度优先依赖发现顺序（`depends_on` 顺序）。
-只校验当前插件的依赖闭包，未注册插件、缺失依赖或环抛 `PluginInitError`。
+只校验当前插件的依赖闭包。查询目标未注册时抛 `NotFoundError`；已注册目标的依赖缺失或成环时抛 `PluginInitError`。
 
 `ToolDefinition.display_name: str = ""`，注册时必须为非空字符串（纯空白也拒绝），否则抛
 `ValueError`；普通注册和 late registration 一致。`@tool` 接受关键字参数
@@ -64,6 +63,10 @@ phase、priority 排序。同阶段同优先级按广度优先依赖发现顺序
 ## 声明含义
 
 以下清单包含全部潜在固定工具，配置或可选资源可以隐藏其中一部分。
+`loadable=True` 表示插件的 load/defer 接受该工具名；`condition` 描述自动出现条件（空串表示无额外条件）。
+宿主用 `[item.name for item in declaration.tools if item.loadable]` 生成可配置清单，不能把潜在工具表直接复制到 load。
+builtin_tools 的 17 个实际工具为 loadable=True，tool_search 为 False 且仅 defer 非空时自动出现。
+其他插件的固定工具由插件自动注册，loadable=False；sessions 的 create/send/stop、collaboration 的 agent_list 和 human_in_the_loop 的 ask_human 在 condition 中列明开关。
 所有内置插件当前 `depends_on=()`；除 MCP 外均为 `dynamic_tools=False`。
 
 能力风险仅为声明信息，授权与界面提示由宿主决定。工具风险与能力风险是两个不同字段，
@@ -176,12 +179,12 @@ phase、priority 排序。同阶段同优先级按广度优先依赖发现顺序
 
 ### 人工交互通道
 
-公开入口：`from axc_agent_engine.extensions.interaction import InteractionChannel, InteractionRequestClosedError`。
-宿主为每次 Agent 运行创建一个通道，通过 `run_options={"interaction_channel": channel}` 注入。
+公开入口：`from axc_agent_engine.host import InteractionChannel, InteractionRequestClosedError, RunOptions`。
+宿主为每次 Agent 运行创建一个通道，通过 `options=RunOptions(interaction_channel=channel)` 注入。
 通道只属于一次运行；恢复 checkpoint 时也须创建新通道。同一运行的并行执行步骤共用该通道，
 独立任务、尝试和根核对运行使用不同通道。通道不写入 checkpoint，也不从旧运行恢复未答请求。
 
-宿主用 `async for message in channel` 消费唯一的出站流。消息为 dict：
+宿主用 `async for message in channel` 消费唯一的出站流。消息为 `InteractionMessage` TypedDict 联合：
 
 | type | 字段 |
 | --- | --- |
@@ -196,15 +199,17 @@ phase、priority 排序。同阶段同优先级按广度优先依赖发现顺序
 宿主在**运行所在的事件循环**同步调用（不使用 await）：
 
 ```python
-channel.reply(request_id, {"approved": True})
-channel.reply(request_id, {"approved": False, "reason": "需要补充证据"})
-channel.reply(request_id, {"answer": "选择第二项"})
+from axc_agent_engine.host import ApprovalReply, QuestionReply
+
+channel.reply_to_request(request_id, reply=ApprovalReply(approved=True))
+channel.reply_to_request(request_id, reply=ApprovalReply(approved=False, reason="需要补充证据"))
+channel.reply_to_request(request_id, reply=QuestionReply(answer="选择第二项"))
 ```
 
 审批只接受严格布尔 `approved` 和可选字符串 `reason`；提问只接受字符串 `answer`。
-错类型、错误字段或额外字段抛出 Pydantic `ValidationError`，不会消费尚未结束的请求。
+错类型、错误字段或额外字段抛出 `InvalidArgumentError`，不会消费尚未结束的请求。
 不存在、已回复、已超时或已关闭的 ID 抛出 `InteractionRequestClosedError`；宿主可展示“提示已过期”。
-有效 `reply()` 返回即表示回复已接收，不再为同一请求发送 `request_closed`。
+有效 `reply_to_request()` 返回即表示回复已接收，不再为同一请求发送 `request_closed`。
 同一 ID 最多接受一次回复；迟到回复不会排队、丢弃、重新放回或影响后续请求。
 
 引擎开始消费运行流时绑定通道，并在运行结束、异常或取消时关闭它。
@@ -213,7 +218,7 @@ channel.reply(request_id, {"answer": "选择第二项"})
 正常结束及运行错误用 `run_finished`，取消或提前关闭运行流用 `run_cancelled`。
 已终结请求不会再次发关闭消息。`channel.closed` 表示生产端已关闭，宿主仍须读完已排队的终结消息。
 
-出站消费者只负责展示/转发消息，不要阻塞等待用户回答；UI 的独立应答入口调用 `reply()`。
+出站消费者只负责展示/转发消息，不要阻塞等待用户回答；UI 的独立应答入口调用 `reply_to_request()`。
 消费到 `run_closed` 并结束迭代后，宿主可释放通道和提示路由，无须查询任务状态或猜测超时。
 跨线程宿主须将回复调度到引擎事件循环，不能直接在其他线程调用通道。
 尚未开始迭代的 Agent 流不构成一次运行；需要提前停止已启动的流时，宿主须显式关闭流。
@@ -233,6 +238,9 @@ channel.reply(request_id, {"answer": "选择第二项"})
 | 工具名 | 中文显示名 | 工具 capability | 工具 risk_level |
 | --- | --- | --- | --- |
 | `knowledge_search` | 搜索知识库 | `knowledge_read` | safe |
+| `knowledge_read` | 阅读知识原文 | `knowledge_read` | safe |
+
+`knowledge_read` 工具仅在挂载的 `knowledge.index` 提供异步 `read_document` 时注册；使用同名既有能力授权。
 
 ## mcp（MCP 工具）
 
@@ -403,34 +411,33 @@ compress 的 `PluginDeclaration.host_operations` 为
 
 ```python
 from dataclasses import asdict
-from axc_agent_engine.extensions.compaction import CompactionState
-from axc_agent_engine.bundles.default import create_agent_host
+from axc_agent_engine.host import CompactionState
 
-state = await engine.get_compaction_state(agent_name, session_id)
-state = await engine.compact_session(agent_name, session_id)
+state = await agent.get_compaction_state(session_id)
+state = await agent.compact_session(session_id)
 # CompactionState(summary: str, rounds_covered: int, round_count: int, updated_at: float)
 # asdict(state) 可用于 WebUI 响应；时间字段为 UTC Unix 秒。
 ```
 
-查询返回持久化边界的公开投影；从未成功压缩返回 `None`。
+查询返回持久化边界的公开投影；严格查询不存在时抛 `NotFoundError`；试探用 `find_compaction_state` 返回 `None`。
 `round_count` 是已完成的模型/工具轮次计数，`rounds_covered` 是最近成功摘要覆盖的轮次，
 不是 buffer 字符串条数。每满 `summary.after_rounds` 个新增轮次，使用“已有摘要 + 新轮次内容”生成新摘要。
 原始需求、权威依赖证据和必要工具回执继续走独立保护通道，不由摘要替代。
 
 手动压缩立即合并尚未覆盖的轮次、保存边界，返回最新 `CompactionState`。
 会话运行或排队中立即报 `会话运行中，不能压缩`；手动压缩期间新运行受同一会话互斥保护。
-未加载 compress、摘要关闭、没有可压缩轮次、边界持久化关闭、空 session_id、Agent 不存在均明确报错。
+未加载 compress 抛 `MissingServiceError`；摘要关闭、没有可压缩轮次或边界持久化关闭抛 `StateConflictError`；空 session_id 抛 `InvalidArgumentError`。严格查询没有成功边界时抛 `NotFoundError`。
 不同会话可以继续运行。摘要失败保留旧成功边界并抛出原异常，不返回旧摘要冒充成功。
 
 ### 事件订阅
 
-自动压缩事件进入现有 `agent.stream()` 运行流，在下一模型轮次之前交付。
-此外，自动与手动事件都进入引擎公开的 `engine.events: asyncio.Queue[Event]`；
+自动压缩事件进入现有 `agent.stream_run()` 运行流，在下一模型轮次之前交付。
+此外，自动与手动事件都进入引擎公开的 `host.events: asyncio.Queue[Event]`；
 宿主持续消费该队列即可接收无活动运行流时的手动压缩事件。队列是单消费通道，宿主负责向多个 UI 订阅者分发。
 同一自动事件同时可见于运行流和队列，宿主应选择一个通道展示，避免重复。
 
 ```python
-event = await engine.events.get()
+event = await host.events.get()
 # event.type 为 EventType.CONTEXT_COMPACTED 或 EventType.CONTEXT_COMPACTION_FAILED
 # 数据位于 event.metadata，与其他引擎运行事件格式一致。
 ```

@@ -4,7 +4,7 @@ import pytest
 
 from axc_agent_engine.extensions import PluginContext
 from axc_agent_engine.extensions.resources import ResourceRegistry
-from axc_agent_engine.plugins.graph.plugin import GraphPlugin
+from axc_agent_engine.plugins.general.context.graph.plugin import GraphPlugin
 
 
 class Store:
@@ -112,9 +112,9 @@ async def test_graph_plugin_delegates_tools_helpers_and_reload_updates_state(mon
 		def tools(self):
 			return ["tool"]
 
-	monkeypatch.setattr("axc_agent_engine.plugins.graph.plugin.GraphService", Service)
-	monkeypatch.setattr("axc_agent_engine.plugins.graph.plugin.GraphToolHandlers", Handlers)
-	monkeypatch.setattr("axc_agent_engine.plugins.graph.plugin.GraphToolFactory", Factory)
+	monkeypatch.setattr("axc_agent_engine.plugins.general.context.graph.plugin.GraphService", Service)
+	monkeypatch.setattr("axc_agent_engine.plugins.general.context.graph.plugin.GraphToolHandlers", Handlers)
+	monkeypatch.setattr("axc_agent_engine.plugins.general.context.graph.plugin.GraphToolFactory", Factory)
 	plugin = GraphPlugin()
 	plugin.initialize({}, PluginContext(resources=ResourceRegistry({"graph.store": Store()})))
 

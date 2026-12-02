@@ -6,14 +6,14 @@ from unittest.mock import AsyncMock
 import pytest
 
 from axc_agent_engine.extensions import PluginContext
-from axc_agent_engine.extensions.execution import ExecutionContext, ExecutionServices
+from axc_agent_engine.extensions.execution import ExecutionContext
 from axc_agent_engine.extensions.host import HostServices
 from axc_agent_engine.extensions.schema import ToolDefinition
 from axc_agent_engine.extensions.tool_output import ToolOutput
-from axc_agent_engine.plugins.graph.plugin import GraphPlugin
-from axc_agent_engine.plugins.graph.support import InMemoryGraphStore
-from axc_agent_engine.plugins.tool_runtime.tools.registry import ToolRegistry
-from axc_agent_engine.sidecar.multi_agent.simulation_session import SimulationAgents, SimulationSession
+from axc_agent_engine.plugins.general.context.graph.host import InMemoryGraphStore
+from axc_agent_engine.plugins.general.context.graph.plugin import GraphPlugin
+from axc_agent_engine.plugins.runtime.tool_runtime.tools.registry import ToolRegistry
+from axc_agent_engine.sidecar.multi_agent import SimulationAgents, SimulationSession
 from axc_agent_engine.sidecar.simulation import AgentProfile, Scenario, SimulationRunner, SimulationScheduling
 from tests.tool_host import host_tool_calls as execute_tool_calls
 
@@ -40,8 +40,8 @@ async def test_rejected_relation_does_not_create_endpoints(kind, source):
 
 @pytest.mark.parametrize("field", ["run_control", "capabilities", "event_queue"])
 def test_internal_services_cannot_be_injected(field):
-	with pytest.raises(ValueError, match="runtime-owned"):
-		HostServices(execution=ExecutionServices(**{field: object()}))
+	with pytest.raises(TypeError, match="unexpected keyword"):
+		HostServices(**{field: object()})
 
 
 async def test_custom_wait_task_has_no_task_protocol_dependency():
@@ -106,10 +106,11 @@ def test_false_selector_and_empty_policies_are_preserved():
 
 
 async def test_skill_artifact_failure_propagates():
-	from axc_agent_engine.plugins.skill.plugin import ResolvedSkillScript, SkillPlugin, SkillScriptPresenter
+	from axc_agent_engine.host import SkillPlugin
+	from axc_agent_engine.plugins.general.integration.skill.plugin import ResolvedSkillScript, SkillScriptPresenter
 
 	error = OSError("artifact disk failed")
-	store = SimpleNamespace(put_text=AsyncMock(side_effect=error))
+	store = SimpleNamespace(write_text=AsyncMock(side_effect=error))
 	skill = SkillPlugin()
 	skill._resolve_script_request = AsyncMock(
 		return_value=ResolvedSkillScript({}, "/unused", "/unused/script.py", "python")

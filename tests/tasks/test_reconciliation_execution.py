@@ -12,20 +12,28 @@ from axc_agent_engine.extensions.base import BasePlugin
 from axc_agent_engine.extensions.config_schema import config_schema
 from axc_agent_engine.extensions.declarations import ToolDeclaration
 from axc_agent_engine.extensions.execution import ExecutionContext
-from axc_agent_engine.extensions.interaction import InteractionChannel
 from axc_agent_engine.extensions.models import AgentModels
+from axc_agent_engine.extensions.run_request import RunOptions
 from axc_agent_engine.extensions.schema import ToolDefinition
 from axc_agent_engine.extensions.tool_output import ToolOutput
-from axc_agent_engine.plugins.agent_runtime.registry import PluginRegistry
-from axc_agent_engine.plugins.task_runtime.contracts import TASKS
-from axc_agent_engine.plugins.task_runtime.domain.binding import bind_task
-from axc_agent_engine.plugins.task_runtime.domain.context_encoding import decode_context
-from axc_agent_engine.plugins.task_runtime.domain.reconciliation_run import RECONCILIATION_PROMPT_PREFIX
-from axc_agent_engine.plugins.task_runtime.domain.reconciliation_tool import reconciliation_tool
-from axc_agent_engine.plugins.task_runtime.domain.tool_context import PERSISTENT_TOOL_RESULTS_PREFIX
-from axc_agent_engine.plugins.task_runtime.models import ExecutionPolicy
-from axc_agent_engine.plugins.task_runtime.plugin import task_runtime_plugin
-from axc_agent_engine.plugins.tool_runtime.tools.registry import ToolRegistry
+from axc_agent_engine.host import (
+	EffectObservation,
+	InteractionChannel,
+	ReconciliationEvidence,
+	ReconciliationRecord,
+	ReconciliationRun,
+	ToolObservation,
+)
+from axc_agent_engine.plugins.runtime.agent_runtime.registry import PluginRegistry
+from axc_agent_engine.plugins.runtime.task_runtime.contracts import TASKS
+from axc_agent_engine.plugins.runtime.task_runtime.domain.binding import bind_task
+from axc_agent_engine.plugins.runtime.task_runtime.domain.context_encoding import decode_context
+from axc_agent_engine.plugins.runtime.task_runtime.domain.reconciliation_run import RECONCILIATION_PROMPT_PREFIX
+from axc_agent_engine.plugins.runtime.task_runtime.domain.reconciliation_tool import reconciliation_tool
+from axc_agent_engine.plugins.runtime.task_runtime.domain.tool_context import PERSISTENT_TOOL_RESULTS_PREFIX
+from axc_agent_engine.plugins.runtime.task_runtime.models import ExecutionPolicy
+from axc_agent_engine.plugins.runtime.task_runtime.plugin import task_runtime_plugin
+from axc_agent_engine.plugins.runtime.tool_runtime.tools.registry import ToolRegistry
 from tests.engine.test_engine_task_lifecycle import SequenceLLMProvider, _response
 from tests.host import host_engine
 from tests.interaction_fixtures import interaction_channel, no_interaction
@@ -146,7 +154,7 @@ async def root_engine(service, tmp_path, monkeypatch, applied, conclude):
 
 	monkeypatch.setattr(ExternalProbe, "get_tools", tools)
 	registry = PluginRegistry()
-	registry.register_many([ExternalProbe, CollaborationPlugin])
+	registry.register_plugins([ExternalProbe, CollaborationPlugin])
 	engine = host_engine(runtime_plugins=(task_runtime_plugin(resources(service.store)),), plugin_registry=registry)
 	model = ReconcileModel(applied, conclude)
 	path = tmp_path / "worker.yaml"
@@ -154,8 +162,8 @@ async def root_engine(service, tmp_path, monkeypatch, applied, conclude):
 		"name: worker\nruntime:\n  max_rounds: 6\n  allowed_capabilities: [task_reconcile, agent_call]\n"
 		"plugins:\n  external_probe: {enabled: true}\n  collaboration: {enabled: true}\n"
 	)
-	engine.load_agent_template(path).instantiate(models=AgentModels(default=model))
-	await engine.capabilities.require(TASKS).submit(contract(policy=ExecutionPolicy(max_attempts=2)), "root")
+	await engine.load_agent_template(path).instantiate(models=AgentModels(default=model))
+	await engine.capabilities.require(TASKS).submit_task(contract(policy=ExecutionPolicy(max_attempts=2)), "root")
 	return engine, model, state
 
 
@@ -163,18 +171,23 @@ async def root_engine(service, tmp_path, monkeypatch, applied, conclude):
 async def test_root_reconciliation_uses_actual_request_and_distinct_run(service, tmp_path, monkeypatch, applied):
 	engine, model, state = await root_engine(service, tmp_path, monkeypatch, applied, True)
 	try:
-		record = await asyncio.wait_for(engine.capabilities.require(TASKS).execute("task"), 5)
+		record = await asyncio.wait_for(engine.capabilities.require(TASKS).execute_task("task"), 5)
 		assert record.status == ("failed" if applied else "ready")
 		assert state == (["delivery"] if applied else [])
 		assert len(record.attempts) == 1 and len(record.reconciliation_runs) == 1
-		run = record.reconciliation_runs[0]
+		run: ReconciliationRun = record.reconciliation_runs[0]
 		assert run.status == "completed" and run.run_id != record.attempts[0].run_id
-		assert record.attempts[0].reconciliation.reconciled_by_attempt_id == run.run_id
+		reconciliation: ReconciliationRecord = record.attempts[0].reconciliation
+		assert reconciliation.reconciled_by_attempt_id == run.run_id
+		evidence: ReconciliationEvidence = reconciliation.evidence[0]
+		observation: EffectObservation = reconciliation.effects[0]
+		assert evidence.finding and observation.observed == ("applied" if applied else "not_applied")
 		assert len(model.root_calls) == 2 and model.normal_round == 2
 		assert record.attempts[0].effects[0].arguments == {"value": "delivery"}
 		assert record.attempts[0].effects[0].partial_result["is_error"] is True
 		assert any(
-			e.reconciliation_run_id == run.run_id for e in await engine.capabilities.require(TASKS).events("task")
+			e.reconciliation_run_id == run.run_id
+			for e in await engine.capabilities.require(TASKS).get_task_events("task")
 		)
 	finally:
 		await engine.close()
@@ -183,12 +196,12 @@ async def test_root_reconciliation_uses_actual_request_and_distinct_run(service,
 async def test_root_without_conclusion_remains_blocked_and_never_relaunches(service, tmp_path, monkeypatch):
 	engine, model, _ = await root_engine(service, tmp_path, monkeypatch, True, False)
 	try:
-		record = await engine.capabilities.require(TASKS).execute("task")
+		record = await engine.capabilities.require(TASKS).execute_task("task")
 		assert record.status == "blocked" and record.reason == "核对运行未给出结论"
 		assert record.reconciliation_runs[0].status == "no_conclusion"
 		assert record.attempts[0].reconciliation_required
-		await engine.capabilities.require(TASKS).execute("task")
-		await engine.capabilities.require(TASKS).recover()
+		await engine.capabilities.require(TASKS).execute_task("task")
+		await engine.capabilities.require(TASKS).recover_tasks()
 		assert len(model.root_calls) == 1
 	finally:
 		await engine.close()
@@ -207,6 +220,10 @@ async def test_approval_denial_then_retry_preserves_evidence_and_request_identit
 	binding, lease = await setup_tree(service)
 	effect = await block_child(service, lease)
 	await observe(binding)
+	observations: tuple[ToolObservation, ...] = await service.store.read(
+		service.scope_id, lambda tx: tx.read_observations(binding.lease.task_id, binding.lease.attempt_id)
+	)
+	assert observations[0].success and observations[0].result == {"exists": False}
 	request = (await proposal(service, effect)).model_dump(mode="json")
 	ctx = ExecutionContext()
 	ctx.config = replace(ctx.config, allowed_capabilities=frozenset({"task_reconcile"}))
@@ -222,7 +239,9 @@ async def test_approval_denial_then_retry_preserves_evidence_and_request_identit
 		assert view["task_id"] == "child" and view["unknown_writes"][0]["arguments"] == effect.arguments
 		assert view["observations"][0]["tool_name"] == "read_external"
 		assert view["observations"][0]["arguments"] == {"key": "delivery"}
-		ctx.runtime.interaction_channel.reply(payload["request_id"], {"approved": approved, "reason": "需要更多依据"})
+		ctx.runtime.interaction_channel.reply_to_request(
+			payload["request_id"], reply={"approved": approved, "reason": "需要更多依据"}
+		)
 		result = await pending
 		if not approved:
 			assert not result.success and "需要更多依据" in result.error
@@ -268,7 +287,7 @@ async def test_task_version_change_during_approval_is_not_recalculated(service):
 	request = await asyncio.wait_for(anext(ctx.runtime.interaction_channel), 1)
 	record = await service.get("child")
 	await service.cancel("child", record.state_version, "stop")
-	ctx.runtime.interaction_channel.reply(request["request_id"], {"approved": True})
+	ctx.runtime.interaction_channel.reply_to_request(request["request_id"], reply={"approved": True})
 	result = await pending
 	assert not result.success and "version changed" in result.error
 	assert (await service.get("child")).attempts[-1].reconciliation is None
@@ -285,10 +304,10 @@ async def test_root_run_receives_host_approval_options(service, tmp_path, monkey
 		identities.append(identity)
 		channel = InteractionChannel()
 		queue.put_nowait(channel)
-		return {"interaction_channel": channel}
+		return RunOptions(interaction_channel=channel)
 
 	registry = PluginRegistry()
-	registry.register_many([ExternalProbe, CollaborationPlugin, HumanInTheLoopPlugin])
+	registry.register_plugins([ExternalProbe, CollaborationPlugin, HumanInTheLoopPlugin])
 	engine = host_engine(
 		runtime_plugins=(task_runtime_plugin(replace(resources(service.store), run_options=options)),),
 		plugin_registry=registry,
@@ -297,15 +316,15 @@ async def test_root_run_receives_host_approval_options(service, tmp_path, monkey
 	path.write_text(
 		path.read_text() + "  human_in_the_loop: {enabled: true, risk_threshold: moderate, ask_human: false}\n"
 	)
-	engine.load_agent_template(path).instantiate(models=AgentModels(default=model))
+	await engine.load_agent_template(path).instantiate(models=AgentModels(default=model))
 	try:
-		pending = asyncio.create_task(engine.capabilities.require(TASKS).execute("task"))
+		pending = asyncio.create_task(engine.capabilities.require(TASKS).execute_task("task"))
 		normal = await asyncio.wait_for(queue.get(), 2)
 		assert await anext(normal) == {"type": "run_closed"}
 		channel = await asyncio.wait_for(queue.get(), 2)
 		request = await anext(channel)
 		assert request["tool_name"] == "reconcile_task" and request["reconciliation"]["task_id"] == "task"
-		channel.reply(request["request_id"], {"approved": True})
+		channel.reply_to_request(request["request_id"], reply={"approved": True})
 		record = await asyncio.wait_for(pending, 3)
 		assert await anext(channel) == {"type": "run_closed"}
 		assert all(item.root_task_id == "task" for item in identities)

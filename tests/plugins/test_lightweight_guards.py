@@ -4,16 +4,20 @@ from axc_agent_engine.adapters.storage.artifact_store import InMemoryArtifactSto
 from axc_agent_engine.extensions.execution import ExecutionContext
 from axc_agent_engine.extensions.schema import RiskLevel
 from axc_agent_engine.extensions.tool_output import ToolOutput
+from axc_agent_engine.host import PostProcessPlugin, ReflexionPlugin, RiskGuardPlugin
 from axc_agent_engine.plugin_support.common import artifact_store_from_context, externalize_text
-from axc_agent_engine.plugins.post_process.plugin import PostProcessPlugin
-from axc_agent_engine.plugins.reflexion.plugin import ReflexionPlugin
-from axc_agent_engine.plugins.repetition_guard.plugin import (
+from axc_agent_engine.plugins.general.governance.repetition_guard.plugin import (
 	RepetitionGuardPlugin,
 	_count_consecutive_tail,
 	_hash_args,
 )
-from axc_agent_engine.plugins.risk_guard.plugin import RiskGuardPlugin, classify_risk
-from axc_agent_engine.plugins.safety.plugin import SafetyPlugin, _detect_injection, _mask_pii, sanitize_input
+from axc_agent_engine.plugins.general.governance.risk_guard.plugin import classify_risk
+from axc_agent_engine.plugins.general.governance.safety.plugin import (
+	SafetyPlugin,
+	_detect_injection,
+	_mask_pii,
+	sanitize_input,
+)
 from tests.models import scripted_text_model
 
 pytestmark = pytest.mark.usefixtures("auxiliary_services")
@@ -48,7 +52,7 @@ async def test_common_artifact_store_and_externalize_text_helpers():
 
 	assert payload["externalized"] is True
 	assert payload["artifact_id"] == ref.id
-	assert (await store.read(ref.id, 0, 6)).content == "abcdef"
+	assert (await store.read_artifact(ref.id, 0, 6)).content == "abcdef"
 	assert small == "abc"
 	assert no_ref is None
 
@@ -194,7 +198,7 @@ async def test_safety_disabled_paths_and_truncation():
 
 
 async def test_repetition_and_reflections_are_run_local():
-	from axc_agent_engine.plugins.agent_runtime.plugin_manager import PluginManager
+	from axc_agent_engine.plugins.runtime.agent_runtime.plugin_manager import PluginManager
 
 	a, b = ExecutionContext(), ExecutionContext()
 	guard = RepetitionGuardPlugin()

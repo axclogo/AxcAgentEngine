@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "id": "game_services",
+  "name": "Game Data Services",
+  "description": "Game Data Services services; host-owned resources and explicit activation.",
+  "version": "1.0.0",
+  "entrypoints": {
+    "runtime": {
+      "id": "game_services.runtime",
+      "dependencies": [],
+      "provides": [
+        "game.data.v1"
+      ],
+      "requires": []
+    }
+  }
+}

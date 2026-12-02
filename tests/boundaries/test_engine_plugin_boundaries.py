@@ -36,7 +36,7 @@ import axc_agent_engine.extensions.runtime_services
 loaded = [
     name for name in sys.modules
     if name.startswith('axc_agent_engine.plugins.')
-    or name.startswith('axc_agent_engine.plugins.por.planning')
+    or name.startswith('axc_agent_engine.plugins.general.reasoning.por.planning')
     or name.startswith('axc_agent_engine.sidecar')
 ]
 if loaded:

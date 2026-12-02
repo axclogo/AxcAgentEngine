@@ -3,15 +3,14 @@
 from types import SimpleNamespace
 
 import pytest
-from pydantic import ValidationError
 
 from axc_agent_engine.extensions.context import PluginContext
-from axc_agent_engine.plugins.collaboration.plugin import CollaborationPlugin
-from axc_agent_engine.plugins.task_runtime.domain.execution import AgentTaskExecutor
-from axc_agent_engine.plugins.task_runtime.domain.execution_scope import task_execution_scope
-from axc_agent_engine.plugins.task_runtime.domain.runtime import TaskRuntime
-from axc_agent_engine.plugins.task_runtime.errors import TaskError
-from axc_agent_engine.plugins.task_runtime.models import Constraint, TaskStatus
+from axc_agent_engine.plugins.general.coordination.collaboration.plugin import CollaborationPlugin
+from axc_agent_engine.plugins.runtime.task_runtime.domain.execution import AgentTaskExecutor
+from axc_agent_engine.plugins.runtime.task_runtime.domain.execution_scope import task_execution_scope
+from axc_agent_engine.plugins.runtime.task_runtime.domain.runtime import TaskRuntime
+from axc_agent_engine.plugins.runtime.task_runtime.errors import TaskError
+from axc_agent_engine.plugins.runtime.task_runtime.models import Constraint, TaskStatus
 from tests.task_fixtures import contract, submitted_event, task_scope
 from tests.tasks.test_runtime import resources, response
 
@@ -33,11 +32,11 @@ async def plugin_runtime(service, config=None, root=None):
 	async def stream(*args, **kwargs):
 		yield await submitted_event(response())
 
-	agent = SimpleNamespace(name="worker", description="测试智能体", stream=stream)
+	agent = SimpleNamespace(name="worker", description="测试智能体", stream_run=stream)
 	runtime = TaskRuntime(resources(service.store), AgentTaskExecutor(lambda name: agent if name == "worker" else None))
 	plugin = CollaborationPlugin()
 	plugin.initialize(config or {}, PluginContext(capabilities=task_scope(runtime), agent_lister=lambda: [agent]))
-	await runtime.submit(root or contract(), "root")
+	await runtime.submit_task(root or contract(), "root")
 	await runtime.service.claim("task", "host", 1)
 	return plugin, runtime
 
@@ -51,7 +50,7 @@ async def test_delegation_inherits_source_revisions_and_is_idempotent(service):
 		result = await plugin._wait({"task_id": "child"}, {})
 		assert result.content["status"] == "accepted"
 		assert result.content["attempts"][-1]["result"]["output"] == {"count": 1}
-	child = await runtime.get("child")
+	child = await runtime.get_task("child")
 	assert child.contract.parent_task_id == "task"
 	assert child.contract.requirements == contract().requirements
 	assert len(await runtime.service.list_tasks()) == 2
@@ -62,9 +61,9 @@ async def test_tool_cannot_forge_parent_or_escape_current_tree(service):
 	plugin, runtime = await plugin_runtime(service)
 	with pytest.raises(TaskError, match="executing task"):
 		await plugin._delegate(proposal(), {})
-	await runtime.submit(contract("unrelated"), "unrelated")
+	await runtime.submit_task(contract("unrelated"), "unrelated")
 	with task_execution_scope("task"):
-		with pytest.raises(ValidationError):
+		with pytest.raises(TaskError):
 			await plugin._delegate({**proposal(), "parent_task_id": "unrelated"}, {})
 		with pytest.raises(TaskError, match="outside"):
 			await plugin._inspect({"task_id": "unrelated"}, {})
@@ -100,7 +99,7 @@ async def test_required_constraints_are_inherited_without_model_copying(service)
 	plugin, runtime = await plugin_runtime(service, root=root)
 	with task_execution_scope("task"):
 		await plugin._delegate(proposal(), {})
-	assert (await runtime.get("child")).contract.constraints == (constraint,)
+	assert (await runtime.get_task("child")).contract.constraints == (constraint,)
 	await runtime.close()
 
 

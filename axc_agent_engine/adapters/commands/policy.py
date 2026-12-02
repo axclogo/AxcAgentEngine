@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+from typing import cast
+
 from axc_agent_engine.adapters.commands.local import LocalSubprocessExecutor
 from axc_agent_engine.extensions.commands import CommandExecutor, CommandPolicy, CommandResult, CommandSpec
 from axc_agent_engine.extensions.schema import RiskLevel
-from axc_agent_engine.plugins.risk_guard.risk import RISK_LEVELS, RiskAssessment, check_shell_command
+from axc_agent_engine.plugins.general.governance.risk_guard.risk import RISK_LEVELS, RiskAssessment, check_shell_command
 
 
 class DefaultCommandPolicy:
@@ -16,7 +18,7 @@ class DefaultCommandPolicy:
 		self.allow_shell = allow_shell
 
 	def assess(self, spec: CommandSpec) -> RiskAssessment:
-		command = spec.command if spec.use_shell else " ".join(spec.argv)
+		command = cast(str, spec.command) if spec.use_shell else " ".join(spec.argv)
 		if spec.use_shell and not self.allow_shell:
 			return RiskAssessment(RiskLevel.BLOCKED, "shell execution disabled", allowed=False)
 		assessment = check_shell_command(command)

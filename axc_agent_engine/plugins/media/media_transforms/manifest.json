@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "id": "media_transforms",
+  "name": "Media Transforms",
+  "description": "Explicit optional media processing service and Agent tools.",
+  "version": "1.0.0",
+  "entrypoints": {
+    "behavior": {
+      "id": "media_transforms",
+      "dependencies": [],
+      "provides": [],
+      "requires": [
+        "media.transforms.v1"
+      ]
+    }
+  }
+}

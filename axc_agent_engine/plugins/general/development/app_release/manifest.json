@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "id": "app_release",
+  "name": "Application Releases",
+  "description": "Application Releases services; host-owned resources and explicit activation.",
+  "version": "1.0.0",
+  "entrypoints": {
+    "runtime": {
+      "id": "app_release.runtime",
+      "dependencies": [],
+      "provides": [
+        "app.releases.v1"
+      ],
+      "requires": []
+    }
+  }
+}

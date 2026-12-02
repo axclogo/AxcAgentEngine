@@ -4,10 +4,10 @@ from typing import TYPE_CHECKING, Literal, Self
 
 from pydantic import model_validator
 
-from axc_agent_engine.plugins.task_runtime.models import Identifier, NonemptyText, ProtocolRecord
+from axc_agent_engine.plugins.runtime.task_runtime.models import Identifier, NonemptyText, ProtocolRecord
 
 if TYPE_CHECKING:
-	from axc_agent_engine.plugins.agent_runtime.agent import Agent
+	from axc_agent_engine.plugins.runtime.agent_runtime.agent import Agent
 	from axc_agent_engine.sidecar.multi_agent.shared_context import SharedContext
 
 

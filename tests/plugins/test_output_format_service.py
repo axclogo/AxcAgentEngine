@@ -1,25 +1,21 @@
-import sys
-
 import pytest
 
 pytestmark = pytest.mark.usefixtures("auxiliary_services")
 
 from axc_agent_engine.adapters.storage.audit import InMemoryAuditSink
 from axc_agent_engine.extensions.execution import ExecutionContext, ExecutionServices
-from axc_agent_engine.plugins.agent_runtime.plugin_manager import PluginManager
-from axc_agent_engine.plugins.output_format.plugin import OutputContractError, OutputFormatPlugin
-from axc_agent_engine.plugins.output_format.support import OutputFormatService
-from axc_agent_engine.plugins.output_format.support.service import (
+from axc_agent_engine.host import OutputFormatPlugin, SchemaError
+from axc_agent_engine.plugins.general.output.output_format.host import OutputContractError
+from axc_agent_engine.plugins.general.output.output_format.support import OutputFormatService
+from axc_agent_engine.plugins.general.output.output_format.support.service import (
 	OutputRepairer,
 	OutputValidator,
 	RepairPromptBuilder,
 	ValidationResult,
-	_fallback_json_schema_errors,
-	_json_type,
-	_matches_json_type,
 	extract_json,
 	strip_code_fence,
 )
+from axc_agent_engine.plugins.runtime.agent_runtime.plugin_manager import PluginManager
 from tests.models import scripted_text_model
 
 
@@ -208,51 +204,6 @@ def test_output_format_extract_json_prefers_braces_then_arrays():
 	assert strip_code_fence("```\nplain") == "plain"
 
 
-def test_fallback_json_schema_reports_nested_edge_errors():
-	schema = {
-		"type": "object",
-		"required": ["items"],
-		"additionalProperties": False,
-		"properties": {
-			"items": {
-				"type": "array",
-				"minItems": 2,
-				"maxItems": 2,
-				"items": {"type": ["integer", "null"], "enum": [1, None]},
-			},
-		},
-	}
-
-	errors = _fallback_json_schema_errors({"items": [2, "bad", 3], "extra": True}, schema)
-
-	assert any("additional property" in error for error in errors)
-	assert any("expected at most 2" in error for error in errors)
-	assert any("not in enum" in error for error in errors)
-	assert any("expected ['integer', 'null']" in error for error in errors)
-	assert _matches_json_type(False, "boolean") is True
-	assert _matches_json_type(True, "integer") is False
-	assert _matches_json_type(1.2, "number") is True
-	assert _matches_json_type(object(), "unknown") is True
-	assert _json_type(None) == "null"
-	assert _json_type(True) == "boolean"
-	assert _json_type({}) == "object"
-	assert _json_type([]) == "array"
-	assert _json_type("x") == "string"
-	assert _json_type(1) == "integer"
-	assert _json_type(1.0) == "number"
-
-
-def test_json_schema_fallback_path_when_jsonschema_is_missing(monkeypatch):
-	monkeypatch.setitem(sys.modules, "jsonschema", None)
-	service = OutputFormatService("json_schema", {"schema": {"type": "object", "required": ["answer"]}})
-
-	result = service.validate('{"other": true}')
-
-	assert not result.valid
-	assert result.degraded is True
-	assert any("missing required field" in error for error in result.errors)
-
-
 @pytest.mark.asyncio
 async def test_output_repairer_uses_local_repair_without_prompt_or_model():
 	assert (
@@ -277,7 +228,7 @@ async def test_output_repairer_timeout_zero_and_empty_model_result_use_local():
 
 
 @pytest.mark.asyncio
-async def test_output_format_service_repair_failure_records_error():
+async def test_output_format_service_preserves_supplier_repair_failure():
 	@scripted_text_model
 	class FailingUtility:
 		async def ask(self, prompt):
@@ -289,12 +240,8 @@ async def test_output_format_service_repair_failure_records_error():
 		FailingUtility(),
 	)
 
-	result = await service.repair_with_result("bad", max_attempts=2)
-
-	assert not result.validation.valid
-	assert result.attempts == 1
-	assert "repair attempt 1 failed" in result.errors[0]
-	assert result.to_dict()["errors"] == result.errors
+	with pytest.raises(RuntimeError, match="repair down"):
+		await service.repair_with_result("bad", max_attempts=2)
 
 
 @pytest.mark.asyncio
@@ -406,7 +353,7 @@ async def test_output_format_plugin_context_and_noop(plugin_ctx):
 	assert "## A" in plugin.inject_context(ExecutionContext())
 	plugin.initialize({"type": "text", "constraints": "READY"}, plugin_ctx)
 	assert "READY" in plugin.inject_context(ExecutionContext())
-	assert plugin._validate_output("READY")
+	assert await plugin.on_execution_complete(ExecutionContext(), "READY", {}) == "READY"
 
 
 @pytest.mark.asyncio
@@ -427,11 +374,8 @@ async def test_output_format_plugin_json_context_validate_schema_and_non_strict_
 	assert "JSON Schema" in plugin.inject_context(ctx)
 	assert result == '{"other": true}'
 	assert ctx.state.metadata["output_format"]["valid"] is False
-	assert plugin._validate_json('{"answer":"ok"}') is True
-	assert plugin._validate_schema({"answer": "ok"}) is True
-	assert plugin._validate_schema({"other": "x"}) is False
-	plugin._schema = "bad"
-	assert plugin._validate_schema({}) is True
+	validation = await plugin.get_tools()[0].execute({"content": '{"answer":"ok"}'}, {})
+	assert validation.content["valid"] is True
 
 
 @pytest.mark.asyncio
@@ -466,3 +410,8 @@ async def test_output_format_plugin_auto_repair_failure_strict_and_non_strict(pl
 	assert await non_strict.on_execution_complete(ExecutionContext(), "bad", {}) == "still bad"
 	with pytest.raises(OutputContractError):
 		await strict.on_execution_complete(ExecutionContext(), "bad", {})
+
+
+def test_unknown_schema_dialect_is_not_silently_replaced_with_latest():
+	with pytest.raises(SchemaError, match="schema dialect"):
+		OutputFormatService("json_schema", {"schema": {"$schema": "https://schema.invalid/draft-unknown"}})

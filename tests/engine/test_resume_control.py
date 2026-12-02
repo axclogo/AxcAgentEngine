@@ -7,15 +7,20 @@ import pytest
 
 from axc_agent_engine.adapters.storage.checkpoints import InMemoryCheckpointStore
 from axc_agent_engine.extensions.checkpoint import Checkpoint
+from axc_agent_engine.extensions.errors import (
+	StateConflictError,
+)
 from axc_agent_engine.extensions.events import Event, EventType
+from axc_agent_engine.extensions.run_request import RunOptions
 from axc_agent_engine.extensions.schema import ToolDefinition
 from axc_agent_engine.extensions.tool_output import ToolOutput
-from axc_agent_engine.plugins.por.planning.checkpointing import plan_to_state
-from axc_agent_engine.plugins.por.planning.planner import Plan, PlanStep
+from axc_agent_engine.plugins.general.reasoning.por.planning.checkpointing import plan_to_state
+from axc_agent_engine.plugins.general.reasoning.por.planning.planner import Plan, PlanStep
+from tests.docs.models import ScriptedModel
 from tests.engine.test_live_input import EXAMPLES, CountPlugin, PausedModel, collect, host
 
 
-@pytest.mark.parametrize("session", ["", "account"])
+@pytest.mark.parametrize("session", [None, "account"])
 async def test_concurrent_resume_cannot_repeat_write(tmp_path, session):
 	entered, release = asyncio.Event(), asyncio.Event()
 	writes = []
@@ -42,20 +47,22 @@ async def test_concurrent_resume_cannot_repeat_write(tmp_path, session):
 			return Loop()
 
 	store = InMemoryCheckpointStore()
-	async with host(tmp_path, {"count": {"enabled": True}}, object(), store, PaymentPlugin) as (_, agent):
-		task = asyncio.create_task(collect(agent.stream("pay", session_id=session, metadata={"run_id": "r"})))
+	async with host(tmp_path, {"count": {"enabled": True}}, ScriptedModel([]), store, PaymentPlugin) as (_, agent):
+		task = asyncio.create_task(collect(agent.stream_run("pay", session_id=session, options=RunOptions(run_id="r"))))
 		try:
 			await asyncio.wait_for(entered.wait(), 2)
-			with pytest.raises(ValueError, match="already active"):
-				await asyncio.wait_for(agent.resume("r"), 1)
-			with pytest.raises(ValueError, match="already active"):
-				await asyncio.wait_for(collect(agent.stream("repeat", session_id=session, metadata={"run_id": "r"})), 1)
+			with pytest.raises(StateConflictError, match="already active"):
+				await asyncio.wait_for(agent.resume_run("r"), 1)
+			with pytest.raises(StateConflictError, match="already active"):
+				await asyncio.wait_for(
+					collect(agent.stream_run("repeat", session_id=session, options=RunOptions(run_id="r"))), 1
+				)
 		finally:
 			release.set()
 			await task
-		assert await agent.resume("r") == "ok"
+		assert await agent.resume_run("r") == "ok"
 		assert writes == ["payment"]
-		checkpoints = await store.list("r")
+		checkpoints = await store.list_checkpoints("r")
 		assert [cp.sequence for cp in checkpoints] == list(range(1, len(checkpoints) + 1))
 
 
@@ -63,35 +70,43 @@ async def test_queued_resume_owns_id_and_rejects_replaced_snapshot(tmp_path):
 	looked_up = asyncio.Event()
 
 	class Store(InMemoryCheckpointStore):
-		async def latest(self, run_id):
-			saved = await super().latest(run_id)
+		async def find_latest_checkpoint(self, run_id):
+			saved = await super().find_latest_checkpoint(run_id)
 			if run_id == "waiting":
 				looked_up.set()
 			return saved
 
 	store, model = Store(), PausedModel()
 	meta = {"agent_name": "host", "session_id": "same"}
-	await store.save(
-		Checkpoint(run_id="waiting", sequence=1, state={"state_version": 1, "strategy": "react", "metadata": meta})
+	await store.save_checkpoint(
+		Checkpoint(
+			run_id="waiting",
+			sequence=1,
+			state={"system_prompt": "", "state_version": 1, "strategy": "react", "metadata": meta},
+		)
 	)
 	async with host(tmp_path, {"react": {"enabled": True}}, model, store) as (_, agent):
-		blocker = asyncio.create_task(collect(agent.stream("block", session_id="same", metadata={"run_id": "block"})))
+		blocker = asyncio.create_task(
+			collect(agent.stream_run("block", session_id="same", options=RunOptions(run_id="block")))
+		)
 		await asyncio.wait_for(model.started.wait(), 2)
-		first = asyncio.create_task(agent.resume("waiting"))
+		first = asyncio.create_task(agent.resume_run("waiting"))
 		try:
 			await asyncio.wait_for(looked_up.wait(), 2)
-			with pytest.raises(ValueError, match="already active"):
-				await asyncio.wait_for(agent.resume("waiting"), 1)
+			with pytest.raises(StateConflictError, match="already active"):
+				await asyncio.wait_for(agent.resume_run("waiting"), 1)
 			replacement = Checkpoint(
-				run_id="waiting", sequence=2, state={"state_version": 1, "strategy": "react", "metadata": meta}
+				run_id="waiting",
+				sequence=2,
+				state={"system_prompt": "", "state_version": 1, "strategy": "react", "metadata": meta},
 			)
-			await store.save(replacement)
+			await store.save_checkpoint(replacement)
 		finally:
 			model.release.set()
 			await blocker
-		with pytest.raises(ValueError, match="Checkpoint changed"):
+		with pytest.raises(StateConflictError, match="Checkpoint changed"):
 			await first
-		assert (await store.latest("waiting")).id == replacement.id
+		assert (await store.find_latest_checkpoint("waiting")).id == replacement.id
 		assert len(model.requests) == 1
 
 
@@ -112,6 +127,7 @@ async def test_resume_input_follows_saved_pending_text_once(tmp_path, strategy):
 	store, model = InMemoryCheckpointStore(), PausedModel()
 	model.release.set()
 	snapshot = {
+		"system_prompt": "",
 		"state_version": 1,
 		"strategy": strategy,
 		"messages": [{"role": "user", "content": "initial"}],
@@ -119,9 +135,9 @@ async def test_resume_input_follows_saved_pending_text_once(tmp_path, strategy):
 	}
 	if strategy == "count":
 		snapshot["strategy_state"] = {"position": 1}
-	await store.save(Checkpoint(run_id="r", state=snapshot))
+	await store.save_checkpoint(Checkpoint(run_id="r", state=snapshot))
 	async with host(tmp_path, {strategy: {"enabled": True}}, model, store, DirectReader) as (_, agent):
-		events = await collect(agent.resume_stream("r", message="change"))
+		events = await collect(agent.stream_resume_run("r", input="change"))
 		assert len(events[-1].metadata["processed_message_ids"]) == 2
 		assert events[-1].metadata["processed_message_ids"][0] == "m1"
 		if strategy == "count":
@@ -139,15 +155,18 @@ async def test_resume_input_revises_por_before_dispatch(tmp_path):
 	model.release.set()
 	store = InMemoryCheckpointStore()
 	plan = Plan(goal="old", steps=[PlanStep(step_id=1, description="obsolete")])
-	await store.save(
-		Checkpoint(run_id="r", state={"state_version": 1, "strategy": "por", "strategy_state": plan_to_state(plan)})
+	await store.save_checkpoint(
+		Checkpoint(
+			run_id="r",
+			state={"system_prompt": "", "state_version": 1, "strategy": "por", "strategy_state": plan_to_state(plan)},
+		)
 	)
 	async with host(tmp_path, {"por": {"enabled": True}}, model, store) as (_, agent):
-		events = await collect(agent.resume_stream("r", message="剩下的只整理中文"))
+		events = await collect(agent.stream_resume_run("r", input="剩下的只整理中文"))
 		assert [e.content for e in events if e.type == EventType.STEP_START] == ["整理中文文档"]
 		assert sum(bool(e.metadata.get("revised")) for e in events) == 1
 		assert len(events[-1].metadata["processed_message_ids"]) == 1
-		history = (await store.latest("r")).state["messages"]
+		history = (await store.find_latest_checkpoint("r")).state["messages"]
 		assert sum(m.get("content") == "剩下的只整理中文" for m in history) == 1
 
 
@@ -156,16 +175,21 @@ async def test_full_inbox_rejects_resume_supplement_without_changing_checkpoint(
 	model.release.set()
 	saved = Checkpoint(
 		run_id="r",
-		state={"state_version": 1, "strategy": "react", "inbox": {"entries": [[str(i), str(i)] for i in range(128)]}},
+		state={
+			"system_prompt": "",
+			"state_version": 1,
+			"strategy": "react",
+			"inbox": {"entries": [[str(i), str(i)] for i in range(128)]},
+		},
 	)
-	await store.save(saved)
+	await store.save_checkpoint(saved)
 	async with host(tmp_path, {"react": {"enabled": True}}, model, store) as (_, agent):
-		for text, error in [("  ", "contain text"), ("new", "inbox is full")]:
+		for text, error in [("  ", "nonempty"), ("new", "inbox is full")]:
 			with pytest.raises(ValueError, match=error):
-				await agent.resume("r", message=text)
-		assert (await store.latest("r")).id == saved.id
+				await agent.resume_run("r", input=text)
+		assert (await store.find_latest_checkpoint("r")).id == saved.id
 		assert not model.requests
-		events = await collect(agent.resume_stream("r"))
+		events = await collect(agent.stream_resume_run("r"))
 		assert events[-1].metadata["processed_message_ids"] == [str(i) for i in range(128)]
 
 
@@ -173,19 +197,24 @@ async def test_cancel_while_waiting_for_slot_releases_run_claim(tmp_path):
 	queued = asyncio.Event()
 
 	class Store(InMemoryCheckpointStore):
-		async def latest(self, run_id):
+		async def find_latest_checkpoint(self, run_id):
 			if run_id == "queue":
 				queued.set()
-			return await super().latest(run_id)
+			return await super().find_latest_checkpoint(run_id)
 
 	store, model = Store(), PausedModel()
-	await store.save(
-		Checkpoint(run_id="queue", state={"state_version": 1, "strategy": "react", "metadata": {"session_id": "same"}})
+	await store.save_checkpoint(
+		Checkpoint(
+			run_id="queue",
+			state={"system_prompt": "", "state_version": 1, "strategy": "react", "metadata": {"session_id": "same"}},
+		)
 	)
 	async with host(tmp_path, {"react": {"enabled": True}}, model, store) as (_, agent):
-		blocker = asyncio.create_task(collect(agent.stream("block", session_id="same", metadata={"run_id": "block"})))
+		blocker = asyncio.create_task(
+			collect(agent.stream_run("block", session_id="same", options=RunOptions(run_id="block")))
+		)
 		await asyncio.wait_for(model.started.wait(), 2)
-		waiting = asyncio.create_task(agent.resume("queue"))
+		waiting = asyncio.create_task(agent.resume_run("queue"))
 		try:
 			await asyncio.wait_for(queued.wait(), 2)
 			waiting.cancel()
@@ -194,25 +223,25 @@ async def test_cancel_while_waiting_for_slot_releases_run_claim(tmp_path):
 		finally:
 			model.release.set()
 			await blocker
-		assert await agent.resume("queue", message="safe retry") == "safe retry"
+		assert await agent.resume_run("queue", input="safe retry") == "safe retry"
 
 
 async def test_repeated_completed_resume_preserves_result_and_newer_session(tmp_path):
 	store, model = InMemoryCheckpointStore(), PausedModel()
 	model.release.set()
 	async with host(tmp_path, {"react": {"enabled": True}}, model, store) as (_, agent):
-		original = (await collect(agent.stream("first", session_id="s", metadata={"run_id": "old"})))[-1]
-		await collect(agent.stream("second", session_id="s"))
-		before = await store.list("old")
+		original = (await collect(agent.stream_run("first", session_id="s", options=RunOptions(run_id="old"))))[-1]
+		await collect(agent.stream_run("second", session_id="s"))
+		before = await store.list_checkpoints("old")
 		for _ in range(2):
-			events = await collect(agent.resume_stream("old"))
+			events = await collect(agent.stream_resume_run("old"))
 			assert len(events) == 1
 			assert events[0].type == EventType.DONE
 			assert (events[0].content, events[0].metadata) == (original.content, original.metadata)
 		assert len(model.requests) == 2
-		assert await store.list("old") == before
+		assert await store.list_checkpoints("old") == before
 		assert (await agent.get_session("s")).messages[-1]["content"] == "second"
-		assert await agent.resume("old", message="third") == "third"
+		assert await agent.resume_run("old", input="third") == "third"
 		assert len(model.requests) == 3
 
 
@@ -228,21 +257,23 @@ async def test_resume_checks_each_tool_result_before_processing_input(tmp_path, 
 	]
 	if not missing:
 		messages.append({"role": "tool", "tool_call_id": "a", "content": "first"})
-	saved = Checkpoint(run_id="r", state={"state_version": 1, "strategy": "react", "messages": messages})
-	await store.save(saved)
+	saved = Checkpoint(
+		run_id="r", state={"system_prompt": "", "state_version": 1, "strategy": "react", "messages": messages}
+	)
+	await store.save_checkpoint(saved)
 	async with host(tmp_path, {"react": {"enabled": True}}, model, store) as (_, agent):
 		if missing:
 			with pytest.raises(ValueError, match=r"Missing tool results.*\['a'\]"):
-				await agent.resume("r", message="follow up")
-			assert await store.list("r") == [saved]
+				await agent.resume_run("r", input="follow up")
+			assert await store.list_checkpoints("r") == [saved]
 			assert model.requests == []
 		else:
-			assert await agent.resume("r", message="follow up") == "follow up"
+			assert await agent.resume_run("r", input="follow up") == "follow up"
 			assert [m["tool_call_id"] for m in model.requests[0] if m["role"] == "tool"] == ["b", "a"]
 
 
 async def test_por_drains_input_received_while_revising_before_dispatch(tmp_path, monkeypatch):
-	from axc_agent_engine.plugins.por.planning.planning_service import PlanningService
+	from axc_agent_engine.plugins.general.reasoning.por.planning.planning_service import PlanningService
 
 	entered, release = asyncio.Event(), asyncio.Event()
 	revisions = []
@@ -258,17 +289,20 @@ async def test_por_drains_input_received_while_revising_before_dispatch(tmp_path
 	monkeypatch.setattr(PlanningService, "generate_plan", revise)
 	store = InMemoryCheckpointStore()
 	plan = Plan("original", [PlanStep(1, "old step")])
-	await store.save(
-		Checkpoint(run_id="r", state={"state_version": 1, "strategy": "por", "strategy_state": plan_to_state(plan)})
+	await store.save_checkpoint(
+		Checkpoint(
+			run_id="r",
+			state={"system_prompt": "", "state_version": 1, "strategy": "por", "strategy_state": plan_to_state(plan)},
+		)
 	)
 	model = runpy.run_path(str(EXAMPLES / "09_live_input/run.py"))["DemoModel"]()
 	model.release.set()
 	async with host(tmp_path, {"por": {"enabled": True}}, model, store) as (_, agent):
 		async with asyncio.timeout(3):
-			task = asyncio.create_task(collect(agent.resume_stream("r", message="make edits")))
+			task = asyncio.create_task(collect(agent.stream_resume_run("r", input="make edits")))
 			try:
 				await entered.wait()
-				assert await agent.send_message("r", "do not write", message_id="steer", session_id="") == "accepted"
+				assert await agent.send_message("r", "do not write", message_id="steer", session_id=None) == "accepted"
 			finally:
 				release.set()
 				events = await task
@@ -296,13 +330,17 @@ async def test_resume_failed_por_step_preserves_outcome(tmp_path, monkeypatch, p
 		plan.steps[1].description = "replacement"
 		return plan
 
-	monkeypatch.setattr("axc_agent_engine.plugins.por.planning.por_runner.replan", revise)
+	monkeypatch.setattr("axc_agent_engine.plugins.general.reasoning.por.planning.por_runner.replan", revise)
 	model = runpy.run_path(str(EXAMPLES / "09_live_input/run.py"))["DemoModel"]()
 	model.release.set()
 	store = InMemoryCheckpointStore()
-	await store.save(Checkpoint(run_id="r", state={"state_version": 1, "strategy": "por", "strategy_state": state}))
+	await store.save_checkpoint(
+		Checkpoint(
+			run_id="r", state={"system_prompt": "", "state_version": 1, "strategy": "por", "strategy_state": state}
+		)
+	)
 	async with host(tmp_path, {"por": {"enabled": True}}, model, store) as (_, agent):
-		events = await collect(agent.resume_stream("r"))
+		events = await collect(agent.stream_resume_run("r"))
 	assert replanned == ([] if phase == "replan" else [1])
 	assert [e.content for e in events if e.type == EventType.STEP_START] == [
 		"build" if phase == "replan" else "replacement"
@@ -318,15 +356,15 @@ async def test_resume_finalized_por_uses_saved_summary(tmp_path, missing_summary
 	model.release.set()
 	store = InMemoryCheckpointStore()
 	async with host(tmp_path, {"por": {"enabled": True}}, model, store) as (_, agent):
-		original = (await collect(agent.stream("project", metadata={"run_id": "original"})))[-1]
-	checkpoint = next(cp for cp in await store.list("original") if cp.state.get("phase") == "finalize")
+		original = (await collect(agent.stream_run("project", options=RunOptions(run_id="original"))))[-1]
+	checkpoint = next(cp for cp in await store.list_checkpoints("original") if cp.state.get("phase") == "finalize")
 	state = checkpoint.state
 	assert state["strategy_state"]["metadata"]["summary"] == original.content
 	if missing_summary:
 		state["strategy_state"]["metadata"].pop("summary")
-	await store.save(replace(checkpoint, run_id="replay", state=state))
-	async with host(tmp_path, {"por": {"enabled": True}}, object(), store) as (_, agent):
-		events = await collect(agent.resume_stream("replay"))
+	await store.save_checkpoint(replace(checkpoint, run_id="replay", state=state))
+	async with host(tmp_path, {"por": {"enabled": True}}, ScriptedModel([]), store) as (_, agent):
+		events = await collect(agent.stream_resume_run("replay"))
 	if missing_summary:
 		assert events[-1].type == EventType.ERROR
 		assert "missing its saved summary" in events[-1].content
@@ -339,20 +377,20 @@ async def test_message_accepted_at_step_start_checkpoint_preempts_dispatch(tmp_p
 	entered, release = asyncio.Event(), asyncio.Event()
 
 	class Store(InMemoryCheckpointStore):
-		async def save(self, checkpoint):
+		async def save_checkpoint(self, checkpoint):
 			if checkpoint.state.get("phase") == "step_start" and not entered.is_set():
 				entered.set()
 				await release.wait()
-			await super().save(checkpoint)
+			await super().save_checkpoint(checkpoint)
 
 	model = runpy.run_path(str(EXAMPLES / "09_live_input/run.py"))["DemoModel"]()
 	model.release.set()
 	async with host(tmp_path, {"por": {"enabled": True}}, model, Store()) as (_, agent):
 		async with asyncio.timeout(3):
-			task = asyncio.create_task(collect(agent.stream("initial", metadata={"run_id": "r"})))
+			task = asyncio.create_task(collect(agent.stream_run("initial", options=RunOptions(run_id="r"))))
 			try:
 				await entered.wait()
-				send = asyncio.create_task(agent.send_message("r", "只整理中文", message_id="new", session_id=""))
+				send = asyncio.create_task(agent.send_message("r", "只整理中文", message_id="new", session_id=None))
 				await asyncio.sleep(0)
 			finally:
 				release.set()
@@ -367,9 +405,13 @@ async def test_invalid_por_resume_phase_stops_before_dispatch(tmp_path, phase):
 	plan = Plan("project", [PlanStep(1, "untouched")])
 	state = plan_to_state(plan, current_step_id=2, phase=phase)
 	store = InMemoryCheckpointStore()
-	await store.save(Checkpoint(run_id="r", state={"state_version": 1, "strategy": "por", "strategy_state": state}))
-	async with host(tmp_path, {"por": {"enabled": True}}, object(), store) as (_, agent):
-		events = await collect(agent.resume_stream("r"))
+	await store.save_checkpoint(
+		Checkpoint(
+			run_id="r", state={"system_prompt": "", "state_version": 1, "strategy": "por", "strategy_state": state}
+		)
+	)
+	async with host(tmp_path, {"por": {"enabled": True}}, ScriptedModel([]), store) as (_, agent):
+		events = await collect(agent.stream_resume_run("r"))
 	assert events[-1].type == EventType.ERROR
 	assert ("failed step ID" if phase == "step_failed" else "saved summary") in events[-1].content
 	assert not any(e.type == EventType.STEP_START for e in events)
@@ -382,9 +424,13 @@ async def test_exhausted_replan_budget_keeps_failed_step_terminal(tmp_path):
 	plan = Plan("goal", [PlanStep(1, "external write", status=StepStatus.FAILED)], replan_count=MAX_REPLAN_COUNT)
 	state = plan_to_state(plan, 1, "step_failed")
 	store = InMemoryCheckpointStore()
-	await store.save(Checkpoint(run_id="r", state={"state_version": 1, "strategy": "por", "strategy_state": state}))
-	async with host(tmp_path, {"por": {"enabled": True}}, object(), store) as (_, agent):
-		events = await collect(agent.resume_stream("r"))
+	await store.save_checkpoint(
+		Checkpoint(
+			run_id="r", state={"system_prompt": "", "state_version": 1, "strategy": "por", "strategy_state": state}
+		)
+	)
+	async with host(tmp_path, {"por": {"enabled": True}}, ScriptedModel([]), store) as (_, agent):
+		events = await collect(agent.stream_resume_run("r"))
 	assert events[-1].type == EventType.ERROR and "replanning limit" in events[-1].content
 	assert all(event.type != EventType.STEP_START for event in events)
 
@@ -403,11 +449,13 @@ async def test_exhausted_replan_budget_keeps_failed_step_terminal(tmp_path):
 )
 async def test_invalid_checkpoint_stops_before_model_or_new_write(tmp_path, fields, message):
 	store = InMemoryCheckpointStore()
-	await store.save(Checkpoint(run_id="r", state={"state_version": 1, "strategy": "react", **fields}))
-	async with host(tmp_path, {"react": {"enabled": True}}, object(), store) as (_, agent):
+	await store.save_checkpoint(
+		Checkpoint(run_id="r", state={"system_prompt": "", "state_version": 1, "strategy": "react", **fields})
+	)
+	async with host(tmp_path, {"react": {"enabled": True}}, ScriptedModel([]), store) as (_, agent):
 		with pytest.raises((TypeError, ValueError), match=message):
-			await collect(agent.resume_stream("r"))
-	assert len(await store.list("r")) == 1
+			await collect(agent.stream_resume_run("r"))
+	assert len(await store.list_checkpoints("r")) == 1
 
 
 @pytest.mark.parametrize("complete", [True, False])
@@ -419,10 +467,11 @@ async def test_por_resume_at_round_limit_only_summarizes_completed_work(tmp_path
 	)
 	state = plan_to_state(Plan("project", [step]), phase="step_done" if complete else "plan_created")
 	store = InMemoryCheckpointStore()
-	await store.save(
+	await store.save_checkpoint(
 		Checkpoint(
 			run_id="r",
 			state={
+				"system_prompt": "",
 				"state_version": 1,
 				"strategy": "por",
 				"strategy_state": state,
@@ -433,7 +482,7 @@ async def test_por_resume_at_round_limit_only_summarizes_completed_work(tmp_path
 	model = runpy.run_path(str(EXAMPLES / "09_live_input/run.py"))["DemoModel"]()
 	model.release.set()
 	async with host(tmp_path, {"por": {"enabled": True}}, model, store) as (_, agent):
-		events = await collect(agent.resume_stream("r"))
+		events = await collect(agent.stream_resume_run("r"))
 	assert not any(e.type == EventType.STEP_START for e in events)
 	assert events[-1].type == (EventType.DONE if complete else EventType.ERROR)
 	if not complete:

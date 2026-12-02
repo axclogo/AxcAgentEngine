@@ -5,8 +5,8 @@ from __future__ import annotations
 import pytest
 
 from axc_agent_engine.extensions.run_context import checkpoint_owner_conflict
-from axc_agent_engine.plugins.session_runtime.manager import SessionManager
-from axc_agent_engine.plugins.session_runtime.messages import MessageStore
+from axc_agent_engine.plugins.runtime.session_runtime.manager import SessionManager
+from axc_agent_engine.plugins.runtime.session_runtime.messages import MessageStore
 
 
 def test_validate_history_rejects_non_message_items() -> None:

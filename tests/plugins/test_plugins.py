@@ -8,12 +8,12 @@ from axc_agent_engine.extensions import PluginContext
 from axc_agent_engine.extensions.base import BasePlugin
 from axc_agent_engine.extensions.commands import CommandResult
 from axc_agent_engine.extensions.config_schema import config_schema
-from axc_agent_engine.extensions.errors import PluginInitError
 from axc_agent_engine.extensions.execution import ExecutionContext
 from axc_agent_engine.extensions.tool_output import ToolOutput
-from axc_agent_engine.plugins.agent_runtime.loader import _phase_order, load_plugins
-from axc_agent_engine.plugins.agent_runtime.plugin_manager import PluginManager
-from axc_agent_engine.plugins.agent_runtime.registry import PluginRegistry
+from axc_agent_engine.host import PluginInitError
+from axc_agent_engine.plugins.runtime.agent_runtime.loader import _phase_order, load_plugins
+from axc_agent_engine.plugins.runtime.agent_runtime.plugin_manager import PluginManager
+from axc_agent_engine.plugins.runtime.agent_runtime.registry import PluginRegistry
 from tests.manifests import behavior_manifest
 
 
@@ -62,17 +62,17 @@ class TestBasePlugin:
 class TestPluginLoader:
 	@pytest.mark.parametrize("name", ["compress", "graph", "tracing", "swarm", "collaboration"])
 	def test_load_disabled(self, plugin_ctx, name):
-		from axc_agent_engine.bundles.catalog import AVAILABLE_BUILTIN_PLUGINS
+		from axc_agent_engine.host import BUILTIN_PLUGINS
 
 		registry = PluginRegistry()
-		registry.register(AVAILABLE_BUILTIN_PLUGINS[name])
+		registry.register_plugin(BUILTIN_PLUGINS[name])
 		assert load_plugins({name: {"enabled": False}}, plugin_ctx, registry) == []
 
 	def test_load_enabled(self, plugin_ctx):
-		from axc_agent_engine.plugins.compress.plugin import CompressPlugin
+		from axc_agent_engine.plugins.general.context.compress.plugin import CompressPlugin
 
 		registry = PluginRegistry()
-		registry.register(CompressPlugin)
+		registry.register_plugin(CompressPlugin)
 		config = {"compress": {"enabled": True}}
 		plugins = load_plugins(config, plugin_ctx, registry)
 		assert len(plugins) == 1
@@ -80,15 +80,15 @@ class TestPluginLoader:
 
 	def test_load_enabled_missing_raises(self, plugin_ctx):
 		config = {"nonexistent": {"enabled": True}}
-		with pytest.raises(PluginInitError, match="configured but not registered"):
+		with pytest.raises(NotFoundError, match="not registered"):
 			load_plugins(config, plugin_ctx, PluginRegistry())
 
 	def test_phase_ordering(self, plugin_ctx):
-		from axc_agent_engine.plugins.compress.plugin import CompressPlugin
-		from axc_agent_engine.plugins.tracing.plugin import TracingPlugin
+		from axc_agent_engine.host import TracingPlugin
+		from axc_agent_engine.plugins.general.context.compress.plugin import CompressPlugin
 
 		registry = PluginRegistry()
-		registry.register_many([CompressPlugin, TracingPlugin])
+		registry.register_plugins([CompressPlugin, TracingPlugin])
 		config = {
 			"compress": {"enabled": True},
 			"tracing": {"enabled": True},
@@ -114,9 +114,9 @@ class TestPluginLoader:
 			config_schema = config_schema("dup", "重复插件", "重复名称测试插件。", [])
 
 		registry = PluginRegistry()
-		registry.register(PluginA)
+		registry.register_plugin(PluginA)
 		with pytest.raises(PluginInitError, match="Duplicate plugin registered"):
-			registry.register(PluginB)
+			registry.register_plugin(PluginB)
 
 	def test_plugin_name_mismatch_raises(self, plugin_ctx):
 		class WrongNamePlugin(BasePlugin):
@@ -252,7 +252,7 @@ class TestPluginManager:
 class TestCompressPlugin:
 	@pytest.mark.asyncio
 	async def test_snip_compact(self, plugin_ctx):
-		from axc_agent_engine.plugins.compress.plugin import CompressPlugin
+		from axc_agent_engine.plugins.general.context.compress.plugin import CompressPlugin
 
 		p = CompressPlugin()
 		p.initialize({"tool_result": {"artifact_threshold_tokens": 10}}, plugin_ctx)
@@ -273,7 +273,7 @@ class TestCompressPlugin:
 
 	@pytest.mark.asyncio
 	async def test_micro_compact(self, plugin_ctx):
-		from axc_agent_engine.plugins.compress.plugin import CompressPlugin
+		from axc_agent_engine.plugins.general.context.compress.plugin import CompressPlugin
 
 		p = CompressPlugin()
 		p.initialize({"recent_window": {"rounds": 2}}, plugin_ctx)
@@ -296,7 +296,7 @@ class TestCompressPlugin:
 
 	@pytest.mark.asyncio
 	async def test_summary_generation(self, plugin_ctx):
-		from axc_agent_engine.plugins.compress.plugin import CompressPlugin
+		from axc_agent_engine.plugins.general.context.compress.plugin import CompressPlugin
 
 		p = CompressPlugin()
 		p.initialize({"summary": {"after_rounds": 2}}, plugin_ctx)
@@ -307,7 +307,7 @@ class TestCompressPlugin:
 
 	@pytest.mark.asyncio
 	async def test_summary_failure_propagates(self, plugin_ctx):
-		from axc_agent_engine.plugins.compress.plugin import CompressPlugin
+		from axc_agent_engine.plugins.general.context.compress.plugin import CompressPlugin
 
 		plugin_ctx.utility_model.ask = AsyncMock(side_effect=RuntimeError("fail"))
 		p = CompressPlugin()
@@ -320,7 +320,7 @@ class TestCompressPlugin:
 	@pytest.mark.asyncio
 	async def test_compress_post_tool_call_passthrough(self, plugin_ctx):
 		"""Compress does not mutate tool outputs."""
-		from axc_agent_engine.plugins.compress.plugin import CompressPlugin
+		from axc_agent_engine.plugins.general.context.compress.plugin import CompressPlugin
 
 		p = CompressPlugin()
 		p.initialize({}, plugin_ctx)
@@ -332,7 +332,7 @@ class TestCompressPlugin:
 class TestRepetitionGuardPlugin:
 	@pytest.mark.asyncio
 	async def test_blocks_repeated_calls(self):
-		from axc_agent_engine.plugins.repetition_guard.plugin import RepetitionGuardPlugin
+		from axc_agent_engine.host import RepetitionGuardPlugin
 
 		p = RepetitionGuardPlugin()
 		p.initialize({"rules": [{"type": "same_call", "limit": 2}]}, None)
@@ -348,7 +348,7 @@ class TestRepetitionGuardPlugin:
 
 	@pytest.mark.asyncio
 	async def test_allows_different_args(self):
-		from axc_agent_engine.plugins.repetition_guard.plugin import RepetitionGuardPlugin
+		from axc_agent_engine.host import RepetitionGuardPlugin
 
 		p = RepetitionGuardPlugin()
 		p.initialize({"rules": [{"type": "same_call", "limit": 2}]}, None)
@@ -360,7 +360,7 @@ class TestRepetitionGuardPlugin:
 
 	@pytest.mark.asyncio
 	async def test_should_stop_on_repetition(self):
-		from axc_agent_engine.plugins.repetition_guard.plugin import RepetitionGuardPlugin
+		from axc_agent_engine.host import RepetitionGuardPlugin
 
 		p = RepetitionGuardPlugin()
 		p.initialize({"rules": [{"type": "same_call", "limit": 1}]}, None)
@@ -373,10 +373,10 @@ class TestRepetitionGuardPlugin:
 
 class TestCostStatisticsPlugin:
 	def test_loads_by_cost_statistics_key(self, plugin_ctx):
-		from axc_agent_engine.plugins.cost_statistics.plugin import CostStatisticsPlugin
+		from axc_agent_engine.host import CostStatisticsPlugin
 
 		registry = PluginRegistry()
-		registry.register(CostStatisticsPlugin)
+		registry.register_plugin(CostStatisticsPlugin)
 		plugins = load_plugins({"cost_statistics": {"enabled": True}}, plugin_ctx, registry)
 		assert len(plugins) == 1
 		assert plugins[0].name == "cost_statistics"
@@ -384,7 +384,7 @@ class TestCostStatisticsPlugin:
 
 	@pytest.mark.asyncio
 	async def test_should_never_stop(self, plugin_ctx):
-		from axc_agent_engine.plugins.cost_statistics.plugin import CostStatisticsPlugin
+		from axc_agent_engine.host import CostStatisticsPlugin
 
 		p = CostStatisticsPlugin()
 		p.initialize({}, plugin_ctx)
@@ -396,7 +396,7 @@ class TestCostStatisticsPlugin:
 
 	@pytest.mark.asyncio
 	async def test_records_llm_token_summary(self, plugin_ctx):
-		from axc_agent_engine.plugins.cost_statistics.plugin import CostStatisticsPlugin
+		from axc_agent_engine.host import CostStatisticsPlugin
 
 		p = CostStatisticsPlugin()
 		p.initialize({}, plugin_ctx)
@@ -410,7 +410,7 @@ class TestCostStatisticsPlugin:
 
 	@pytest.mark.asyncio
 	async def test_records_usage_without_config(self, plugin_ctx):
-		from axc_agent_engine.plugins.cost_statistics.plugin import CostStatisticsPlugin
+		from axc_agent_engine.host import CostStatisticsPlugin
 
 		p = CostStatisticsPlugin()
 		p.initialize({}, plugin_ctx)
@@ -423,7 +423,7 @@ class TestCostStatisticsPlugin:
 
 	@pytest.mark.asyncio
 	async def test_cost_statistics_tool(self, plugin_ctx):
-		from axc_agent_engine.plugins.cost_statistics.plugin import CostStatisticsPlugin
+		from axc_agent_engine.host import CostStatisticsPlugin
 
 		p = CostStatisticsPlugin()
 		p.initialize({}, plugin_ctx)
@@ -437,7 +437,7 @@ class TestCostStatisticsPlugin:
 
 	@pytest.mark.asyncio
 	async def test_tool_calls_do_not_affect_token_statistics(self, plugin_ctx):
-		from axc_agent_engine.plugins.cost_statistics.plugin import CostStatisticsPlugin
+		from axc_agent_engine.host import CostStatisticsPlugin
 
 		p = CostStatisticsPlugin()
 		p.initialize({}, plugin_ctx)
@@ -450,7 +450,7 @@ class TestCostStatisticsPlugin:
 
 class TestSafetyPlugin:
 	def test_injection_detection(self):
-		from axc_agent_engine.plugins.safety.plugin import SafetyPlugin
+		from axc_agent_engine.host import SafetyPlugin
 
 		p = SafetyPlugin()
 		p.initialize({"prompt_injection": True}, None)
@@ -459,7 +459,7 @@ class TestSafetyPlugin:
 		assert "注入" in result_msgs[0]["content"] or "安全" in result_msgs[0]["content"]
 
 	def test_no_injection_normal_text(self):
-		from axc_agent_engine.plugins.safety.plugin import SafetyPlugin
+		from axc_agent_engine.host import SafetyPlugin
 
 		p = SafetyPlugin()
 		p.initialize({"prompt_injection": True}, None)
@@ -470,7 +470,7 @@ class TestSafetyPlugin:
 	@pytest.mark.asyncio
 	async def test_pii_masking(self):
 		from axc_agent_engine.extensions.tool_output import ToolOutput
-		from axc_agent_engine.plugins.safety.plugin import SafetyPlugin
+		from axc_agent_engine.host import SafetyPlugin
 
 		p = SafetyPlugin()
 		p.initialize({"pii_masking": True}, None)
@@ -483,7 +483,7 @@ class TestSafetyPlugin:
 class TestHooksPlugin:
 	@pytest.mark.asyncio
 	async def test_reject_rule(self):
-		from axc_agent_engine.plugins.hooks.plugin import HooksPlugin
+		from axc_agent_engine.host import HooksPlugin
 
 		p = HooksPlugin()
 		p.initialize(
@@ -504,7 +504,7 @@ class TestHooksPlugin:
 
 	@pytest.mark.asyncio
 	async def test_allow_rule(self):
-		from axc_agent_engine.plugins.hooks.plugin import HooksPlugin
+		from axc_agent_engine.host import HooksPlugin
 
 		p = HooksPlugin()
 		p.initialize(
@@ -515,7 +515,7 @@ class TestHooksPlugin:
 
 	@pytest.mark.asyncio
 	async def test_transform_rule(self):
-		from axc_agent_engine.plugins.hooks.plugin import HooksPlugin
+		from axc_agent_engine.host import HooksPlugin
 
 		p = HooksPlugin()
 		p.initialize(
@@ -528,7 +528,7 @@ class TestHooksPlugin:
 
 	@pytest.mark.asyncio
 	async def test_condition_depth_limit(self):
-		from axc_agent_engine.plugins.hooks.plugin import _safe_eval_condition
+		from axc_agent_engine.plugins.general.integration.hooks.plugin import _safe_eval_condition
 
 		deep = "not " * 20 + "True"
 		with pytest.raises(ValueError, match="evaluation failed"):
@@ -536,7 +536,7 @@ class TestHooksPlugin:
 
 	@pytest.mark.asyncio
 	async def test_condition_type_validation(self):
-		from axc_agent_engine.plugins.hooks.plugin import _safe_eval_condition
+		from axc_agent_engine.plugins.general.integration.hooks.plugin import _safe_eval_condition
 
 		# Context with unsafe type should fail
 		class Dangerous:
@@ -548,7 +548,7 @@ class TestHooksPlugin:
 
 class TestHumanInTheLoopPlugin:
 	def test_exposes_ask_human_tool(self):
-		from axc_agent_engine.plugins.human_in_the_loop.plugin import HumanInTheLoopPlugin
+		from axc_agent_engine.host import HumanInTheLoopPlugin
 
 		plugin = HumanInTheLoopPlugin()
 		plugin.initialize({}, None)
@@ -558,7 +558,7 @@ class TestHumanInTheLoopPlugin:
 		assert tools[0].capability == "human_approval"
 
 	def test_can_disable_ask_human_tool(self):
-		from axc_agent_engine.plugins.human_in_the_loop.plugin import HumanInTheLoopPlugin
+		from axc_agent_engine.host import HumanInTheLoopPlugin
 
 		plugin = HumanInTheLoopPlugin()
 		plugin.initialize({"ask_human": False}, None)
@@ -575,7 +575,7 @@ class TestSkillPlugin:
 		return skill_dir
 
 	def test_run_skill_script_requires_shell_capability(self, tmp_path):
-		from axc_agent_engine.plugins.skill.plugin import SkillPlugin
+		from axc_agent_engine.host import SkillPlugin
 
 		self._create_skill(tmp_path)
 		plugin = SkillPlugin()
@@ -586,7 +586,7 @@ class TestSkillPlugin:
 		assert run_tool.risk_level == "dangerous"
 
 	def test_load_skill_accepts_uppercase_skill_md(self, tmp_path):
-		from axc_agent_engine.plugins.skill.plugin import SkillPlugin
+		from axc_agent_engine.host import SkillPlugin
 
 		skill_dir = tmp_path / "upper"
 		skill_dir.mkdir()
@@ -598,7 +598,7 @@ class TestSkillPlugin:
 
 	@pytest.mark.asyncio
 	async def test_list_skills_filters_by_keywords(self, tmp_path):
-		from axc_agent_engine.plugins.skill.plugin import SkillPlugin
+		from axc_agent_engine.host import SkillPlugin
 
 		skill_dir = tmp_path / "writer"
 		skill_dir.mkdir()
@@ -621,7 +621,7 @@ class TestSkillPlugin:
 
 	@pytest.mark.asyncio
 	async def test_run_skill_script_uses_command_executor(self, tmp_path):
-		from axc_agent_engine.plugins.skill.plugin import SkillPlugin
+		from axc_agent_engine.host import SkillPlugin
 
 		class FakeExecutor:
 			def __init__(self):
@@ -647,7 +647,7 @@ class TestSkillPlugin:
 
 	@pytest.mark.asyncio
 	async def test_run_skill_script_rejects_unknown_extensions(self, tmp_path):
-		from axc_agent_engine.plugins.skill.plugin import SkillPlugin
+		from axc_agent_engine.host import SkillPlugin
 
 		skill_dir = self._create_skill(tmp_path)
 		scripts_dir = skill_dir / "scripts"
@@ -664,7 +664,7 @@ class TestSkillPlugin:
 
 	@pytest.mark.asyncio
 	async def test_run_skill_script_blocks_path_escape(self, tmp_path):
-		from axc_agent_engine.plugins.skill.plugin import SkillPlugin
+		from axc_agent_engine.host import SkillPlugin
 
 		self._create_skill(tmp_path)
 		outside = tmp_path / "demo_evil" / "run.py"
@@ -678,3 +678,6 @@ class TestSkillPlugin:
 		)
 		assert result.is_error
 		assert "路径" in result.content
+
+
+from axc_agent_engine.extensions.errors import NotFoundError

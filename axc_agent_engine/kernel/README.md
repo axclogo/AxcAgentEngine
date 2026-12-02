@@ -113,13 +113,16 @@ services and awaits reverse cleanup. Existing plugins are retained. Cleanup fail
 for `close()` retry and report both the activation and cleanup errors. During rollback, cleanup can still
 resolve services that its scope published or previously borrowed; withdrawn services stay hidden from new consumers.
 Failed cleanup retains those borrowed providers until recovery succeeds, so they cannot be unloaded prematurely.
+Cancelling `mount()` also rolls back the batch, even if setup suppresses cancellation and returns.
+If setup cancellation cleanup raises, that original failure propagates; rollback failure reports both errors
+and retains cleanup ownership for a later `close()` retry.
 
 Synchronous setup cannot await asynchronous cleanup. A failed `mount_sync` immediately withdraws all services
 from that batch and retains its cleanup scopes. The owner must await `close()`; further mounting is rejected
 until cleanup is addressed. Never drive an event loop inside a constructor. Prefer async activation when
 setup owns asynchronous resources.
 
-The host composition layer wraps synchronous Engine initialization failures in
+The host composition layer wraps synchronous Host initialization failures in
 `axc_agent_engine.bundles.errors.RuntimeInitializationError`. That exception retains the original failure
 in `original` and the failed kernel in `kernel`; the host must `await error.close()` and may retry it after
 cleanup failure. This is a composition contract outside the kernel. Direct `mount_sync` calls preserve the

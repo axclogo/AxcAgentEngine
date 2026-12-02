@@ -3,12 +3,11 @@
 import json
 
 import pytest
-from pydantic import ValidationError
 
-from axc_agent_engine.plugins.task_runtime.domain.state import transition
-from axc_agent_engine.plugins.task_runtime.errors import TaskError
-from axc_agent_engine.plugins.task_runtime.models import TaskContract, TaskRecord, TaskStatus
-from axc_agent_engine.plugins.task_runtime.schema import validate_output
+from axc_agent_engine.plugins.runtime.task_runtime.domain.state import transition
+from axc_agent_engine.plugins.runtime.task_runtime.errors import InvalidTaskError, TaskError
+from axc_agent_engine.plugins.runtime.task_runtime.models import TaskContract, TaskRecord, TaskStatus
+from axc_agent_engine.plugins.runtime.task_runtime.schema import validate_output
 from tests.task_fixtures import contract
 
 
@@ -31,7 +30,7 @@ from tests.task_fixtures import contract
 def test_invalid_wire_contract_rejected(patch):
 	data = contract().model_dump(mode="json")
 	data.update(patch)
-	with pytest.raises(ValidationError):
+	with pytest.raises(InvalidTaskError):
 		TaskContract.model_validate_json(json.dumps(data))
 
 
@@ -62,7 +61,7 @@ def test_schema_validates_nested_values_and_extra_fields():
 def test_remote_schema_reference_is_never_fetched():
 	data = contract().model_dump(mode="json")
 	data["output_schema"] = {"$ref": "https://invalid.example/schema"}
-	with pytest.raises((ValidationError, TaskError), match="External schema"):
+	with pytest.raises((InvalidTaskError, TaskError), match="External schema"):
 		TaskContract.model_validate_json(json.dumps(data))
 
 
@@ -101,8 +100,8 @@ def test_invalid_schema_dialects_and_rebasing_are_rejected(schema):
 
 
 def test_result_references_cannot_duplicate_or_contradict():
-	from axc_agent_engine.plugins.task_runtime.domain.artifacts import artifact_reference
-	from axc_agent_engine.plugins.task_runtime.models import TaskLease, TaskResult
+	from axc_agent_engine.plugins.runtime.task_runtime.domain.artifacts import artifact_reference
+	from axc_agent_engine.plugins.runtime.task_runtime.models import TaskLease, TaskResult
 
 	lease = TaskLease(scope_id="project", task_id="task", attempt_id="attempt", worker_id="worker", fence=1)
 	ref = artifact_reference(lease, b"data", "text/plain")
@@ -110,19 +109,19 @@ def test_result_references_cannot_duplicate_or_contradict():
 		task_id="task", attempt_id="attempt", contract_hash=contract().digest, output={}, completed_requirements=("R1",)
 	)
 	for changes in ({"unfulfilled_requirements": ("R1",)}, {"artifacts": (ref, ref)}):
-		with pytest.raises(ValidationError):
+		with pytest.raises(InvalidTaskError):
 			TaskResult.model_validate_json(result.model_copy(update=changes).model_dump_json())
-	with pytest.raises(ValidationError, match="task scope"):
+	with pytest.raises(InvalidTaskError, match="task scope"):
 		TaskContract.model_validate_json(
 			contract(inputs=(ref,)).model_copy(update={"scope_id": "other"}).model_dump_json()
 		)
 
 
 def test_machine_constraints_and_workspace_paths_must_be_explicit():
-	from axc_agent_engine.plugins.task_runtime.models import Constraint, WorkspaceSpec
+	from axc_agent_engine.plugins.runtime.task_runtime.models import Constraint, WorkspaceSpec
 
-	with pytest.raises(ValidationError, match="explicit values"):
+	with pytest.raises(InvalidTaskError, match="explicit values"):
 		Constraint(constraint_id="C", text="禁止", kind="forbidden_capabilities")
 	for path in ("../outside", ".git/config", "/tmp/shared", "src\\escape"):
-		with pytest.raises(ValidationError, match="cannot escape"):
+		with pytest.raises(InvalidTaskError, match="cannot escape"):
 			WorkspaceSpec(base_revision="a" * 40, allowed_paths=(path,))

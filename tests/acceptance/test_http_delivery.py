@@ -13,12 +13,12 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from axc_agent_engine.adapters.api.app import create_app
 from axc_agent_engine.adapters.llm.client import OpenAIClient
 from axc_agent_engine.adapters.llm.config import LLMConfig
-from axc_agent_engine.bundles.default import create_agent_host
+from axc_agent_engine.bundles.default import create_host
 from axc_agent_engine.extensions.events import EventType
 from axc_agent_engine.extensions.models import AgentModels
-from axc_agent_engine.plugins.agent_runtime.registry import PluginRegistry
-from axc_agent_engine.plugins.builtin_tools.plugin import BuiltinToolsPlugin
-from axc_agent_engine.plugins.react.plugin import ReActPlugin
+from axc_agent_engine.plugins.general.integration.builtin_tools.plugin import BuiltinToolsPlugin
+from axc_agent_engine.plugins.general.reasoning.react.plugin import ReActPlugin
+from axc_agent_engine.plugins.runtime.agent_runtime.registry import PluginRegistry
 from tests.acceptance.http_host import serve
 
 
@@ -101,7 +101,7 @@ class ModelEndpoint:
 @asynccontextmanager
 async def application(tmp_path, endpoint):
 	registry = PluginRegistry()
-	registry.register_many([ReActPlugin, BuiltinToolsPlugin])
+	registry.register_plugins([ReActPlugin, BuiltinToolsPlugin])
 	config = {
 		"name": "delivery",
 		"runtime": {
@@ -114,7 +114,7 @@ async def application(tmp_path, endpoint):
 	(tmp_path / "delivery.yaml").write_text(yaml.safe_dump(config))
 	async with serve(endpoint.app) as upstream:
 		model = OpenAIClient(LLMConfig(upstream + "/v1", "acceptance", "controlled-model"))
-		host = create_agent_host(plugin_registry=registry)
+		host = create_host(plugin_registry=registry)
 		try:
 			async with (
 				serve(create_app(host, AgentModels(default=model), str(tmp_path))) as url,
@@ -196,7 +196,7 @@ async def test_http_disconnect_closes_upstream_without_writing_and_session_can_r
 async def test_buffered_upstream_generation_is_accepted_only_when_complete(tmp_path, mode):
 	endpoint = ModelEndpoint()
 	registry = PluginRegistry()
-	registry.register_many([ReActPlugin, BuiltinToolsPlugin])
+	registry.register_plugins([ReActPlugin, BuiltinToolsPlugin])
 	path = tmp_path / "buffered.yaml"
 	path.write_text(
 		yaml.safe_dump(
@@ -209,10 +209,10 @@ async def test_buffered_upstream_generation_is_accepted_only_when_complete(tmp_p
 	)
 	async with serve(endpoint.app) as upstream:
 		model = OpenAIClient(LLMConfig(upstream + "/v1", "acceptance", "controlled-model"))
-		host = create_agent_host(plugin_registry=registry)
+		host = create_host(plugin_registry=registry)
 		try:
-			agent = await host.load_agent_template(str(path)).instantiate_async(models=AgentModels(default=model))
-			events = [event async for event in agent.stream(mode, run_options={"stream": False})]
+			agent = await host.load_agent_template(str(path)).instantiate(models=AgentModels(default=model))
+			events = [event async for event in agent.stream_run(mode, options=RunOptions(stream=False))]
 			terminals = [event.type for event in events if event.type in {EventType.DONE, EventType.ERROR}]
 			if mode == "complete":
 				assert terminals == [EventType.DONE]
@@ -225,3 +225,6 @@ async def test_buffered_upstream_generation_is_accepted_only_when_complete(tmp_p
 		finally:
 			await host.close()
 			await model.close()
+
+
+from axc_agent_engine.extensions.run_request import RunOptions

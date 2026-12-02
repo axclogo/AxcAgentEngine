@@ -4,19 +4,17 @@ import pytest
 
 from axc_agent_engine.extensions.errors import (
 	AxcError,
-	CancelledError,
 	ConfigError,
 	ErrorEnvelope,
+	ExecutionCancelledError,
 	ExecutionError,
-	LLMError,
 	LLMTimeoutError,
 	MaxRoundsError,
-	PluginError,
 	PluginInitError,
-	PluginLoadError,
 	ProviderError,
 	SchemaError,
 )
+from axc_agent_engine.host import LLMError, PluginError, PluginLoadError
 
 
 class TestErrorHierarchy:
@@ -42,7 +40,7 @@ class TestErrorHierarchy:
 	def test_execution_errors(self):
 		assert issubclass(ExecutionError, AxcError)
 		assert issubclass(MaxRoundsError, ExecutionError)
-		assert issubclass(CancelledError, ExecutionError)
+		assert issubclass(ExecutionCancelledError, ExecutionError)
 
 	def test_catch_by_base(self):
 		with pytest.raises(AxcError):

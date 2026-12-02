@@ -101,12 +101,14 @@ def setup(scope):
 清理失败会保留失败的清理动作供 `close()` 重试，并同时报告初始化和清理错误。
 回滚清理仍可读取本作用域已发布或已借用的服务；这些已撤销服务不会再暴露给新消费者。
 清理失败的作用域会继续持有借用关系，恢复成功前不能提前卸载其服务提供者。
+取消 `mount()` 也会回滚本批插件，即使初始化吞掉取消并返回。初始化取消清理若抛异常，
+该原始错误直接传播；回滚也失败时同时报告两类错误，并保留资源供后续 `close()` 重试。
 
 同步初始化无法等待异步清理。`mount_sync` 失败时立即撤销本批服务，并保留待清理作用域；所有者必须
 随后 `await close()`。存在待清理资源时拒绝继续加载。构造函数不得自行驱动事件循环；
 涉及异步资源的初始化优先使用异步装配。
 
-宿主组合层把同步 Engine 初始化失败包装为 `axc_agent_engine.bundles.errors.RuntimeInitializationError`。
+宿主组合层把同步 Host 初始化失败包装为 `axc_agent_engine.bundles.errors.RuntimeInitializationError`。
 异常的 `original` 保存原始错误，`kernel` 保存待回收基座；宿主必须 `await error.close()`，清理失败后可重试。
 这是基座之外的组合层契约。直接调用 `mount_sync` 时仍抛出原始错误，由调用方保留并关闭自己创建的基座。
 取消和其他进程控制异常保留原类型，组合层把清理句柄附在 `error.runtime_initialization`；宿主可先等待

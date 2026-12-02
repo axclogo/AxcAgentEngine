@@ -4,19 +4,35 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncGenerator, AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 from typing import Any, TypeVar
 
 
 async def cancel_and_wait(task: asyncio.Task[Any] | None) -> None:
-	"""Cancel a cleanup task and suppress its terminal exception.
-	中文：取消清理任务并吞掉任务结束异常。"""
-	if not task:
+	"""Cancel and join a producer, preserving cleanup failures.
+	取消并回收生产任务，保留清理异常。"""
+	if task is None:
 		return
 	if not task.done():
 		task.cancel()
 	await asyncio.gather(task, return_exceptions=True)
+	if not task.cancelled():
+		task.result()
+
+
+async def cancel_all_and_wait(tasks: Sequence[asyncio.Task[Any]]) -> None:
+	"""Join every sibling and retain all cleanup failures. 等待全部并行任务并保留所有清理失败。"""
+	for task in tasks:
+		task.cancel()
+	try:
+		await asyncio.gather(*tasks, return_exceptions=True)
+	finally:
+		errors = [error for task in tasks if not task.cancelled() and (error := task.exception()) is not None]
+		if len(errors) == 1:
+			raise errors[0]
+		if errors:
+			raise BaseExceptionGroup("; ".join(str(error) for error in errors), errors)
 
 
 Item = TypeVar("Item")
@@ -43,15 +59,16 @@ async def stream_until(
 			timer = asyncio.timeout_at(deadline)
 			try:
 				async with timer:
-					item = await anext(stream)
+					try:
+						item = await anext(stream)
+					except asyncio.CancelledError:
+						if not timer.expired():
+							raise
+						break
 			except StopAsyncIteration:
 				if timer.expired():
 					break
 				return
-			except TimeoutError:
-				if not timer.expired():
-					raise
-				break
 			if timer.expired():
 				break
 			yield item

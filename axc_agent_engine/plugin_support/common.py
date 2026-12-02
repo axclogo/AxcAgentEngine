@@ -7,7 +7,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from axc_agent_engine.extensions.errors import ConfigValueError, ErrorEnvelope
+from axc_agent_engine.extensions.errors import ConfigError, ErrorEnvelope
 
 
 def string_array(value: Any, field: str) -> list[str]:
@@ -20,7 +20,7 @@ def string_array(value: Any, field: str) -> list[str]:
 def bounded_int(value: Any, minimum: int, maximum: int) -> int:
 	"""Clamp an integer tool argument to its supported range. 将整数工具参数限制在支持范围内。"""
 	if type(value) is not int:
-		raise ConfigValueError("Expected an integer")
+		raise ConfigError("Expected an integer")
 	return max(minimum, min(maximum, value))
 
 
@@ -28,7 +28,7 @@ def strict_bounded_int(value: Any, minimum: int, maximum: int, field_name: str) 
 	"""Parse config integer and fail on invalid range.
 	中文：解析配置整数，类型或范围错误直接失败。"""
 	if type(value) is not int:
-		raise ConfigValueError(f"{field_name} must be an integer")
+		raise ConfigError(f"{field_name} must be an integer")
 	if not minimum <= value <= maximum:
 		raise ValueError(f"{field_name} must be between {minimum} and {maximum}")
 	return value
@@ -52,7 +52,7 @@ async def command_log_artifact(path: str, store: Any, metadata: dict):
 	"""Register a complete on-disk stream. 为完整的磁盘输出创建制品引用。"""
 	if store is None:
 		raise RuntimeError(f"Large command output requires an ArtifactStore. Full log: {path}")
-	ref = await store.put_file_ref(path, metadata, kind="file")
+	ref = await store.register_file(path, metadata, kind="file")
 	return {
 		"artifact_id": ref.id,
 		"size": ref.size,
@@ -68,9 +68,9 @@ async def externalize_text(
 	把超阈值文本外置到 ArtifactStore。"""
 	text = str(content)
 	size = len(text.encode("utf-8"))
-	if not artifact_store or size <= threshold_bytes:
+	if artifact_store is None or size <= threshold_bytes:
 		return content, None
-	ref = await artifact_store.put_text(text, metadata=metadata, kind=str(metadata.get("kind") or "text"))
+	ref = await artifact_store.write_text(text, metadata=metadata, kind=str(metadata.get("kind") or "text"))
 	return {"artifact_id": ref.id, "size": ref.size, "externalized": True}, ref
 
 

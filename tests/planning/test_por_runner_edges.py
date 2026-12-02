@@ -11,20 +11,20 @@ from axc_agent_engine.extensions.checkpoint import CheckpointStatus
 from axc_agent_engine.extensions.events import Event, EventType
 from axc_agent_engine.extensions.execution import ExecutionConfig, ExecutionContext, ExecutionServices
 from axc_agent_engine.extensions.schema import StepStatus
-from axc_agent_engine.plugins.agent_runtime.plugin_manager import PluginManager
-from axc_agent_engine.plugins.por.planning.checkpointing import plan_to_state
-from axc_agent_engine.plugins.por.planning.graph_state import PORGraphState
-from axc_agent_engine.plugins.por.planning.planner import Plan, PlanStep
-from axc_agent_engine.plugins.por.planning.por_runner import (
+from axc_agent_engine.plugins.general.reasoning.por.planning.checkpointing import plan_to_state
+from axc_agent_engine.plugins.general.reasoning.por.planning.graph_state import PORGraphState
+from axc_agent_engine.plugins.general.reasoning.por.planning.planner import Plan, PlanStep
+from axc_agent_engine.plugins.general.reasoning.por.planning.por_runner import (
 	PORExecutionService,
 	PORRunner,
 	StepExecutionResult,
 	StepRunner,
 	_checkpoint_step_id,
 )
-from axc_agent_engine.plugins.por.planning.runtime import PlanRuntime
-from axc_agent_engine.plugins.session_runtime.messages import MessageStore
-from axc_agent_engine.plugins.tool_runtime.tools.registry import ToolRegistry
+from axc_agent_engine.plugins.general.reasoning.por.planning.runtime import PlanRuntime
+from axc_agent_engine.plugins.runtime.agent_runtime.plugin_manager import PluginManager
+from axc_agent_engine.plugins.runtime.session_runtime.messages import MessageStore
+from axc_agent_engine.plugins.runtime.tool_runtime.tools.registry import ToolRegistry
 from tests.models import ObservationProvider
 
 
@@ -60,7 +60,7 @@ async def test_step_runner_shared_handles_round_limit_exception_and_failed_turn(
 
 	class FailedKernel:
 		async def run_step(self, **kwargs):
-			from axc_agent_engine.plugins.react.turn import ReActTurnResult
+			from axc_agent_engine.plugins.general.reasoning.react.turn import ReActTurnResult
 
 			yield Event.delta("visible")
 			yield ReActTurnResult(message={"role": "assistant"}, content="failed content", failed=True)
@@ -214,7 +214,7 @@ async def test_por_runner_resume_invalid_and_running_step_reset(monkeypatch):
 @pytest.mark.asyncio
 async def test_por_save_plan_checkpoint_propagates_store_errors():
 	class BadStore(InMemoryCheckpointStore):
-		async def save(self, checkpoint):
+		async def save_checkpoint(self, checkpoint):
 			raise RuntimeError("disk full")
 
 	ctx = ExecutionContext(services=ExecutionServices(checkpoint_store=BadStore()))
@@ -273,7 +273,7 @@ async def test_standalone_por_persists_final_summary_before_delivery():
 	service._plan = Plan("project", [PlanStep(9, "done", status=StepStatus.DONE)])
 	await service._save_plan_checkpoint(CheckpointStatus.RUNNING, 9, "step_done")
 	async for event in service._finalize_plan("project"):
-		saved = await store.latest("standalone")
+		saved = await store.find_latest_checkpoint("standalone")
 		assert saved.sequence == 2 and saved.state["phase"] == "finalize"
 		assert saved.state["metadata"]["summary"] == event.content == "ready"
 	runner = PORRunner(_runtime())

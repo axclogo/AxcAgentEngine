@@ -11,10 +11,10 @@ from axc_agent_engine.extensions.tool import tool
 from axc_agent_engine.extensions.tool_names import ToolNameMappingConfig
 from axc_agent_engine.extensions.tool_output import ToolOutput
 from axc_agent_engine.plugin_support.tool_calls import parse_arguments, parse_tool_calls
-from axc_agent_engine.plugins.tool_runtime.tools.batches import partition_tool_calls
-from axc_agent_engine.plugins.tool_runtime.tools.executor import execute_tool, is_retryable_error
-from axc_agent_engine.plugins.tool_runtime.tools.name_mapping import ToolNameMapper, sanitize_tool_name
-from axc_agent_engine.plugins.tool_runtime.tools.registry import ToolRegistry
+from axc_agent_engine.plugins.runtime.tool_runtime.tools.batches import partition_tool_calls
+from axc_agent_engine.plugins.runtime.tool_runtime.tools.executor import execute_tool, is_retryable_error
+from axc_agent_engine.plugins.runtime.tool_runtime.tools.name_mapping import ToolNameMapper, sanitize_tool_name
+from axc_agent_engine.plugins.runtime.tool_runtime.tools.registry import ToolRegistry
 from tests.manifests import behavior_manifest
 from tests.tool_host import host_tool_calls as execute_tool_calls
 
@@ -125,9 +125,10 @@ class TestToolRegistry:
 		schemas = reg.get_openai_schemas()
 		assert schemas[0]["function"]["name"] == "a_tool"
 
-	def test_skip_empty_name(self):
+	def test_empty_name_is_rejected(self):
 		reg = ToolRegistry()
-		reg.register(ToolDefinition(name="", display_name="测试工具"))
+		with pytest.raises(SchemaError, match="non-empty name"):
+			reg.register(ToolDefinition(name="", display_name="测试工具"))
 		assert reg.count == 0
 
 	def test_openai_schema_uses_model_safe_alias(self):
@@ -469,3 +470,6 @@ def test_attempt_registry_isolates_tools_but_observes_late_plugin_registration()
 	base.register_late(ToolDefinition(name="submit_task_result", display_name="Collision"))
 	with pytest.raises(ValueError, match="Reserved task tools"):
 		run.get_openai_schemas()
+
+
+from axc_agent_engine.extensions.errors import SchemaError

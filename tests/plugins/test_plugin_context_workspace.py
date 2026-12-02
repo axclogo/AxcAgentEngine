@@ -22,7 +22,7 @@ class TestPluginContextWorkspace:
 
 	def test_get_agent_without_getter(self):
 		ctx = PluginContext()
-		assert ctx.get_agent("test") is None
+		assert ctx.find_agent("test") is None
 
 	def test_list_agents_without_lister(self):
 		ctx = PluginContext()
@@ -32,7 +32,7 @@ class TestPluginContextWorkspace:
 		agent = object()
 		ctx = PluginContext(agent_getter=lambda name: agent if name == "x" else None)
 		assert ctx.get_agent("x") is agent
-		assert ctx.get_agent("y") is None
+		assert ctx.find_agent("y") is None
 
 	def test_model_info_from_models(self):
 		class Provider:

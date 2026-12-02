@@ -10,31 +10,32 @@ The package root exports only `Kernel`, `Plugin`, `PluginManifest`, `Scope`, `Se
 export or instantiate an Agent application. Public execution DTOs, protocols and service keys live in
 `extensions/`; importing those contracts does not import a concrete plugin, even for type annotations.
 
-Every plugin folder has a required `manifest.json`, an entry point and English/Chinese README files.
+Every actual plugin folder has a required `manifest.json`, an entry point and English/Chinese README files.
 The shared parser validates package identity, display metadata, version, entrypoint IDs, plugin dependencies
 and provided/required interface IDs. Runtime and behavior registration use that same parsed manifest.
 Hard plugin dependencies refer to registration IDs within one Kernel; service dependencies permit interchangeable
 providers. Typed `ServiceKey` bindings must match the declared interface set exactly. No manifest imports code.
 Plugin versions do not negotiate interface compatibility; a breaking interface uses a new service ID.
 
-`bundles.default.create_agent_host()` is the explicit official composition entry point. It mounts the
-selected runtime plugins and obtains the host factory through a service key. Supplying a parent kernel
-selects that composition; missing services fail. The `AgentHost` and `Agent` implementations live in
-`plugins/agent_runtime/` and never choose default bundles themselves.
+`host.create_host()` is the explicit official composition entry point. It mounts the
+selected runtime plugins and obtains the host factory through a service key. Plugin developers use
+`bundles.default.runtime_scope(parent)` and `AGENT_HOST_FACTORY` for an isolated child of an explicitly assembled
+parent; missing services fail without installing defaults. The `Host` and `Agent` implementations live in
+`plugins/runtime/agent_runtime/` and never choose default bundles themselves.
 
 | Directory | Responsibility |
 | --- | --- |
 | `kernel/` | Generic registration, service graph, scopes, events and lifecycle |
 | `extensions/` | Public DTOs, protocols, typed service keys and dispatch contracts |
 | `bundles/` | Explicit official compositions and optional behavior catalog |
-| `plugins/agent_runtime/` | Agent host, Agent execution and per-Agent hook dispatch |
-| `plugins/model_runtime/` | Model invocation, streaming aggregation and usage accounting |
-| `plugins/tool_runtime/` | Tool registration, orchestration and policy execution |
-| `plugins/session_runtime/` | Session and message history implementations |
-| `plugins/workflow_runtime/` | Workflow execution and checkpoint restoration |
-| `plugins/task_runtime/` | Public task contracts plus private task domain implementation |
-| `plugins/por/` | POR strategy and planning implementation |
-| `plugins/<name>/` | Other optional capabilities, manifest, configuration and bilingual guides |
+| `plugins/runtime/agent_runtime/` | Agent host, Agent execution and per-Agent hook dispatch |
+| `plugins/runtime/model_runtime/` | Model invocation, streaming aggregation and usage accounting |
+| `plugins/runtime/tool_runtime/` | Tool registration, orchestration and policy execution |
+| `plugins/runtime/session_runtime/` | Session and message history implementations |
+| `plugins/runtime/workflow_runtime/` | Workflow execution and checkpoint restoration |
+| `plugins/runtime/task_runtime/` | Public task contracts plus private task domain implementation |
+| `plugins/general/reasoning/por/` | POR strategy and planning implementation |
+| `plugins/<categories>/<plugin>/` | Other optional capabilities, manifest, configuration and bilingual guides |
 | `plugin_support/` | Shared pure helpers without implementation selection |
 | `adapters/` | Explicit host-selected model clients, stores, command executors, HTTP API and CLI |
 | `sidecar/` | Host-driven orchestration, evaluation and simulation applications |
@@ -65,21 +66,40 @@ parallel dispatch and value transformation through scope-owned subscriptions.
 See the [kernel contract](../axc_agent_engine/kernel/README.md) and
 [Chinese kernel guide](../axc_agent_engine/kernel/README.zh-CN.md).
 
+## Categories, plugin boundaries and identity
+
+The official tree groups foundational implementations under `plugins/runtime/` and other capabilities under
+`plugins/general/` by responsibility. Categories may nest to any depth. A directory containing a plugin's
+`manifest.json` is the plugin boundary; its ancestors are organizational namespaces, not plugins. They do not
+need dummy manifests or plugin entrypoints, and importing a category does not load its children. No media/video
+plugin currently exists; the layout does not claim or install such capabilities.
+
+Manifest package IDs, entry IDs and service IDs are independent of filesystem and Python module paths. Moving a
+plugin preserves registration identity, YAML keys and declared dependencies. A `runtime` manifest entry is not inferred from the `runtime/` category: ReAct and risk_guard live under `general/` and also publish runtime services. Development tools recursively find
+manifests and associate files with the nearest owning manifest instead of assuming a fixed path depth. This scan
+supports checks, documentation and packaging only. Runtime code explicitly imports chosen implementations and
+registers/mounts them; official bundles remain explicit compositions, not directory discovery loaders.
+
+An actual plugin may publish a host-specific `host.py` with explicit `__all__`. That export list describes what an
+application may construct or inject; it does not automatically make implementation classes cross-plugin contracts.
+Plugin collaboration still requires an explicitly public protocol/service contract and declared manifest dependencies.
+The ordinary `axc_agent_engine.host` facade and its behavior are unchanged by the directory move.
+
 ## Ordinary Agent Data Flow
 
 ```
-create_agent_host(services=HostServices(...), resources, concurrency, plugin_registry, runtime_plugins)
-  → create the default runtime composition or a child of the explicitly supplied kernel
+create_host(services=HostServices(...), resources=..., concurrency=..., plugin_registry=..., runtime_plugins=...)
+  → create the official default runtime composition
   → publish the Agent lookup service and mount explicitly supplied runtime plugins
-  → receive explicit PluginRegistry (empty by default)
+  → receive explicit PluginRegistry (the official bundle registers five modes when omitted)
   → create ExecutionServices(artifact_store, message_bus, capabilities,
       audit_sink, checkpoint_store, command_executor, policy_evaluator)
 
-AgentHost.load_agent_template(yaml)
+Host.load_agent_template(yaml)
   → parse YAML → AgentConfig
   → return AgentTemplate
 
-AgentTemplate.instantiate(models=AgentModels(...), mounts=..., metadata=..., overrides=...)
+await template.instantiate(models=AgentModels(...), mounts=..., metadata=..., overrides=...)
   → materialize AgentConfig with overrides
   → bind Agent-level model objects
   → create PluginContext (agent-level LLM, stores, capability scope)
@@ -89,16 +109,16 @@ AgentTemplate.instantiate(models=AgentModels(...), mounts=..., metadata=..., ove
   → make the Agent available through the host Agent lookup service
   → return Agent
 
-Agent.chat/stream(message, session_id, llm_options)
+Agent.run/stream_run(input, *, session_id=None, options=None)
   → _execution_context(request)
-      → clone AgentHost-provided ExecutionServices into ExecutionContext
+      → clone Host-provided ExecutionServices into ExecutionContext
       → write agent_name/session_id metadata
   → _create_executor(ctx) binds the selected strategy and its run-scoped runtime
   → restore session context
   → Executor.run_stream(user_message)
       → initialize input and system messages for a new run
       → run start hooks and insert the collected plugin context
-      → create and run the selected loop (official ReAct/POR or host plugin)
+      → create and run the selected loop (official ReAct/POR/EO/CodeAct/PTC or host plugin)
       → official ReAct path:
           ├─ transform_messages (plugins)
           ├─ check_should_stop (plugins)
@@ -125,19 +145,23 @@ Agent.chat/stream(message, session_id, llm_options)
 
 ## Typed Assembly and Function Boundaries
 
-`HostServices` groups host persistence (`HostStorage`), execution ports (`ExecutionPorts`),
-input acquisition and the workflow factory. These are Python runtime objects, never YAML configuration.
+`HostServices` exposes flat, named fields for stores, audit, policy, commands and input acquisition.
+These host resources are Python runtime objects, never YAML configuration. Kernel selection and workflow
+factories are not HostServices fields: custom kernel composition uses `runtime_scope(parent)` with
+`AGENT_HOST_FACTORY`; workflow selection uses `workflow_runtime_plugin(factory)` publishing `WORKFLOW_FACTORY`.
+The scope context delimits synchronous composition, not the lifetime of a successful Host. The Host closes
+its child kernel; its parent remains caller-owned. Failed composition retains a retryable cleanup handle.
 `AgentDefinition` holds identity and behavior; `AgentModels` binds providers;
 `AgentResources` binds sessions, tools and execution ports, with `AgentScheduling` owning admission/workflow ports.
 Only the bundle selects default implementations; the host and execution components depend on public service contracts.
 
-`RunContext` carries model options, run options and attribution into request normalization.
+`RunOptions` carries typed run control, model options and attribution into request normalization.
 `RunRequest.create` still validates and snapshots dictionaries and messages per run.
 `ArtifactLifetime` makes run ownership, durability and expiration consistent across text, bytes and file references.
 Typed option objects replace wide signatures; no catch-all keyword adapters preserve the old interfaces.
 
 `ExecutionServices` extends host ports with run control, the capability scope and event delivery.
-Supplying these internal fields through `HostServices` fails immediately. Tool orchestration deadlines
+These internal fields are absent from the `HostServices` constructor. Tool orchestration deadlines
 are declared by each tool through `orchestration_timeout`; generic tool orchestration never selects a protocol by tool name.
 Unexpected tool exceptions propagate independently of effect tracking. Recoverable business rejections
 use `ToolOutput.error`; only actual engine deadline expiry becomes an execution timeout result.
@@ -158,7 +182,7 @@ ownership in the host:
 
 - Plugin logic may choose retrieval, memory, graph, tracing, or skill strategies.
 - YAML config only describes stable behavior and policy.
-- Runtime objects are bound through `mounts` at `AgentTemplate.instantiate()`.
+- Runtime objects are bound through `mounts` at `await template.instantiate(...)`.
 - `overrides` only patches YAML-serializable config fields. It cannot inject
   client/store/provider objects or change official resource slots.
 - Builtin plugins must not create external network clients from plugin YAML
@@ -175,8 +199,10 @@ reranking; the host owns any external client lifecycle.
 ## Ordinary Conversation POR (Plan-Observe-Replan)
 
 The official POR plugin supports `plugins.por.mode` values `por_first` (default) and `auto`.
-Hosts must register and enable an execution strategy. A sole enabled strategy is selected;
-multiple enabled strategies require `runtime.strategy`. Missing or disabled strategies fail.
+The official bundle registers ReAct, POR, EO, CodeAct and PTC when no custom registry is provided.
+`runtime.strategy` enables the selected registered strategy; an explicit disabled flag fails.
+A sole enabled strategy is selected without this field; multiple enabled strategies require it.
+Custom registries must register selected implementations. Missing resources and services fail.
 The engine has no default concrete loop, builtin resource-name table, or `runtime.routing` schema.
 `plugins.por.mode` is owned by POR; pure ReAct uses `plugins.react.enabled: true`.
 
@@ -205,9 +231,9 @@ Host requirement revision → immutable TaskContract → transactional submissio
 ```
 
 - Collaboration and swarm resolve `TASKS` through `PluginContext.capabilities`; the task plugin owns this public key. Missing task services fail. There is no dispatcher or reply-string protocol.
-- `serve()` scans persisted ready rows. Submission does not depend on worker subscription timing.
+- `run_workers()` scans persisted ready rows. Submission does not depend on worker subscription timing.
 - Task-mode POR uses `ContractPORLoop`: `por_first` plans strict delegated contracts; `auto` stays in ReAct without guessing a task graph from text. Local dialogue POR steps carry no delivery acceptance authority.
-- Model candidates only enter through `submit_task_result`; bounded validation errors return to the same attempt. Terminal text is not parsed as a candidate. Trusted host `TaskExecutor` implementations return typed `TaskResult`.
+- Model candidates only enter through `submit_task_result`; bounded validation errors return to the same attempt. Terminal text is not parsed as a candidate. The task plugin privately adapts Agent execution into typed `TaskResult`; hosts use `host.tasks` and do not construct TaskExecutor.
 - Verifier registrations declare descriptions and rule schemas; delegation exposes the available IDs and validates rules before writes.
 - Accepted replacements for failed/cancelled direct children require immutable `BranchReplacement` evidence. Blocked/unknown-effect branches require evidence-backed model reconciliation or explicit host resolution.
 - `MultiAgentSession` takes TaskRuntime and a host contract factory for each turn.
@@ -239,7 +265,7 @@ alone cannot deliver a task result.
 
 File write/append/edit tools return `FileChange` metadata; HITL dry-run previews check the original hash again
 before execution. Compress maintains rolling summary boundaries and emits success/failure events. Hosts query
-or trigger compaction through `AgentHost.get_compaction_state` / `compact_session`; these are not model tools.
+or trigger compaction through `Agent.get_compaction_state` / `compact_session`; these are not model tools.
 See [plugin declarations](PLUGIN_DECLARATIONS.md) for receipt fields, budgets, event channels and concurrency errors.
 
 ## Plugin Hook Lifecycle
@@ -285,8 +311,8 @@ orchestrator.execute_tool_calls
 
 Large results stored via ArtifactStore, retrievable via artifact_read/artifact_search/artifact_page tools.
 HTTP tools block localhost/private/link-local/reserved destinations before
-request execution. Command tools use the configured CommandExecutor, falling
-back to LocalSubprocessExecutor for local development. Local output is captured on disk with at most 1 MiB per
+request execution. Command tools require a host-injected `CommandExecutor`; missing executors fail explicitly.
+Hosts can select `LocalSubprocessExecutor` for local development. Local output is captured on disk with at most 1 MiB per
 stream returned inline. A larger stream is retained as a complete file under the command working directory’s
 `.axc/logs/`; command tools register that path with the host artifact store. Retain the file for the lifetime of
 its artifact reference. `CommandResult.stdout_path` and `stderr_path` identify streams stored on disk. A host executor returning these fields supplies paths its artifact store can read. POSIX commands run in a dedicated process group, reclaimed on exit, timeout or cancellation.
@@ -314,7 +340,7 @@ engine for `save`, `load`, `delete`, and `clear`. Persistence implementations
 store the scope as part of the key and do not derive it from the Agent's public
 name at call time.
 
-AgentHost injects stores, message bus, audit sink, checkpoint store, custom policy,
+Host injects stores, message bus, audit sink, checkpoint store, custom policy,
 and command executor services into every Agent-created ExecutionContext.
 
 Session loading uses only the requested `(scope_id, session_id)` key; it does not fall back to unscoped records or infer their ownership.
@@ -337,15 +363,15 @@ Each executor owns one FIFO inbox, message history and checkpoint writer. Input 
 
 The agent shares compression configuration across runs. It keeps buffers, observations and file caches in the execution context. A named run restores and saves its session boundary through the selected store. Anonymous runs start clean.
 
-The in-memory message bus keeps agent inbox subscriptions open while idle. Hosts can pass `max_idle_rounds` to set an idle timeout in minutes. Closing the bus wakes subscribers and pending request callers immediately. Each short-lived reply channel is removed when its last subscriber leaves.
+The in-memory message bus keeps agent inbox subscriptions open while idle. Hosts can pass `idle_timeout_seconds` to set an idle timeout in seconds. Closing the bus wakes subscribers and pending request callers immediately. Each short-lived reply channel is removed when its last subscriber leaves.
 
 ## Execution forks
 
-A host selects a retained checkpoint with `cp.forkable` from its own `CheckpointStore.list(run_id)`. A rejected position exposes its reason in `cp.fork_blocker`.
+A host selects a retained checkpoint with `cp.forkable` from its own `CheckpointStore.list_checkpoints(run_id)`. A rejected position exposes its reason in `cp.fork_blocker`.
 `await agent.fork_run(run_id, cp.id, metadata=identity)` checks the exact cut, saves a single independent checkpoint, and writes the cut's messages into the new session history. The returned `ForkedRun` contains fresh run and session IDs. The source may still be running.
 
-Fork publication uses compensating cleanup, not a cross-store transaction. If the checkpoint write fails, no session history is written. If the session write fails (including cancellation), the engine removes the new checkpoint and the branch session. The checkpoint store and message persistence have no shared transaction; when cleanup itself fails, the original exception is re-raised with an attached `ForkFailure`. The host then calls `Agent.discard_fork(failure)` after storage recovers; that call is idempotent, removes only the branch IDs, and never touches the source run. A process crash between the two writes can leave one side. The engine cannot return a `ForkFailure` after process loss; the host must discover the orphan from its checkpoint and session stores.
-Resume the child through `agent.resume_stream(child.run_id, message, metadata=identity)`.
+Fork publication uses compensating cleanup, not a cross-store transaction. If the checkpoint write fails, no session history is written. If the session write fails (including cancellation), the engine removes the new checkpoint and the branch session. The checkpoint store and message persistence have no shared transaction; when cleanup itself fails, the original exception is re-raised with an attached `ForkFailure`. The host then calls `Agent.discard_fork(failure.branch_run_id, branch_session_id=failure.branch_session_id)` after storage recovers; that call is idempotent, removes only the branch IDs, and never touches the source run. A process crash between the two writes can leave one side. The engine cannot return a `ForkFailure` after process loss; the host must discover the orphan from its checkpoint and session stores.
+Resume the child through `agent.stream_resume_run(child.run_id, message, options=RunOptions(metadata=identity))`.
 The source can be deleted after creation. Every later child checkpoint records the immediate source run and cut in
 `metadata["forked_from"]`. A child can be forked by the same operation.
 
@@ -394,5 +420,5 @@ schema tokens before selecting optional history. Token counts are estimates, not
 
 TaskStore separates read transactions from writes. SQLite readers use BEGIN/query_only and WAL;
 writes retain BEGIN IMMEDIATE. Indexed status queries and exclusive cursors bound scheduler pages.
-`tasks.ArtifactRef` is the eight-field immutable task evidence wire format. `ToolArtifactRef` (root export
-and tools.tool_output) is the separate generic tool-output/storage reference. They are not interchangeable.
+`host.ArtifactRef` is the eight-field immutable task evidence wire format. `host.ToolArtifactRef`
+is the separate generic tool-output/storage reference. They are not interchangeable.

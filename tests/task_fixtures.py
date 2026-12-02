@@ -4,9 +4,9 @@ import pytest
 
 from axc_agent_engine.adapters.storage.memory_tasks import InMemoryTaskStore
 from axc_agent_engine.adapters.storage.sqlite_tasks import SQLiteTaskStore
-from axc_agent_engine.plugins.task_runtime.domain.requirements import RequirementService
-from axc_agent_engine.plugins.task_runtime.domain.service import TaskService
-from axc_agent_engine.plugins.task_runtime.models import (
+from axc_agent_engine.plugins.runtime.task_runtime.domain.requirements import RequirementService
+from axc_agent_engine.plugins.runtime.task_runtime.domain.service import TaskService
+from axc_agent_engine.plugins.runtime.task_runtime.models import (
 	AcceptanceCheck,
 	RequirementRef,
 	RequirementRevision,
@@ -80,22 +80,22 @@ async def submitted_event(payload):
 	import json
 
 	from axc_agent_engine.extensions.events import Event
-	from axc_agent_engine.plugins.task_runtime.domain.binding import current_binding
-	from axc_agent_engine.plugins.task_runtime.domain.result_tools import ResultTools
-	from axc_agent_engine.plugins.tool_runtime.tools.executor import execute_tool
+	from axc_agent_engine.plugins.runtime.task_runtime.domain.binding import current_binding
+	from axc_agent_engine.plugins.runtime.task_runtime.domain.result_tools import ResultTools
+	from axc_agent_engine.plugins.runtime.tool_runtime.tools.executor import execute_tool
 
 	args = json.loads(payload) if isinstance(payload, str) else payload
 	result = await execute_tool(ResultTools(current_binding()).tools()[0], args)
 	if not result.success:
-		from axc_agent_engine.plugins.task_runtime.domain.execution import TaskExecutionFailed
+		from axc_agent_engine.plugins.runtime.task_runtime.errors import TaskExecutionError
 
-		raise TaskExecutionFailed(result.error)
+		raise TaskExecutionError(result.error)
 	return Event.done("Submitted")
 
 
 def task_scope(runtime):
 	from axc_agent_engine.bundles.default import create_runtime_kernel
-	from axc_agent_engine.plugins.task_runtime.contracts import TASKS
+	from axc_agent_engine.plugins.runtime.task_runtime.contracts import TASKS
 
 	scope = create_runtime_kernel().scope
 	scope.provide(TASKS, runtime)
@@ -105,7 +105,7 @@ def task_scope(runtime):
 @pytest.fixture
 def task_hooks():
 	from axc_agent_engine.extensions.execution_hooks import bind_execution_hooks
-	from axc_agent_engine.plugins.task_runtime.domain.execution_hooks import TaskExecutionHooks
+	from axc_agent_engine.plugins.runtime.task_runtime.domain.execution_hooks import TaskExecutionHooks
 
 	with bind_execution_hooks(TaskExecutionHooks()):
 		yield

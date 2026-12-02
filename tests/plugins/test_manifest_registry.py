@@ -8,7 +8,7 @@ from axc_agent_engine.extensions.base import BasePlugin
 from axc_agent_engine.extensions.config_schema import config_schema
 from axc_agent_engine.extensions.errors import PluginInitError
 from axc_agent_engine.kernel import ServiceKey
-from axc_agent_engine.plugins.agent_runtime.registry import PluginRegistry
+from axc_agent_engine.plugins.runtime.agent_runtime.registry import PluginRegistry
 from tests.manifests import behavior_manifest
 
 
@@ -25,10 +25,10 @@ def plugin_class(identifier="example", *, requires=()):
 def test_registration_requires_a_real_plugin_class(candidate):
 	registry = PluginRegistry()
 	with pytest.raises(PluginInitError, match="inherit BasePlugin"):
-		registry.register(candidate)
+		registry.register_plugin(candidate)
 	with pytest.raises(PluginInitError, match="inherit BasePlugin"):
 		registry.register_factory("example", lambda: None, plugin_cls=candidate)
-	assert registry.names() == []
+	assert registry.list_plugin_ids() == []
 
 
 def test_missing_manifest_is_rejected_without_constructing_plugin():
@@ -37,7 +37,7 @@ def test_missing_manifest_is_rejected_without_constructing_plugin():
 			raise AssertionError("Registration must not construct plugins")
 
 	with pytest.raises(PluginInitError, match="behavior manifest"):
-		PluginRegistry().register(Missing)
+		PluginRegistry().register_plugin(Missing)
 
 
 @pytest.mark.parametrize("metadata", [None, {}, "manifest.json"])
@@ -45,14 +45,14 @@ def test_unparsed_manifest_is_rejected(metadata):
 	plugin = plugin_class()
 	plugin.manifest = metadata
 	with pytest.raises(PluginInitError, match="behavior manifest"):
-		PluginRegistry().register(plugin)
+		PluginRegistry().register_plugin(plugin)
 
 
 def test_runtime_entry_cannot_register_as_behavior():
 	plugin = plugin_class()
 	plugin.manifest = replace(plugin.manifest, entrypoint="runtime")
 	with pytest.raises(PluginInitError, match="behavior manifest"):
-		PluginRegistry().register(plugin)
+		PluginRegistry().register_plugin(plugin)
 
 
 @pytest.mark.parametrize("field", ["name", "display_name", "description", "version", "depends_on", "required_services"])
@@ -73,7 +73,7 @@ def test_interface_bindings_must_exactly_match_manifest(bindings):
 	plugin = plugin_class(requires=(ServiceKey("records"),))
 	plugin.services = bindings
 	with pytest.raises(PluginInitError, match="interfaces are invalid"):
-		PluginRegistry().register(plugin)
+		PluginRegistry().register_plugin(plugin)
 
 
 def test_duplicate_interface_bindings_rejected():
@@ -81,7 +81,7 @@ def test_duplicate_interface_bindings_rejected():
 	plugin = plugin_class(requires=(key,))
 	plugin.services = (key, key)
 	with pytest.raises(PluginInitError, match="Duplicate interface"):
-		PluginRegistry().register(plugin)
+		PluginRegistry().register_plugin(plugin)
 
 
 def test_discovery_exposes_same_immutable_manifest_without_factory_calls():
@@ -96,10 +96,10 @@ def test_discovery_exposes_same_immutable_manifest_without_factory_calls():
 	assert registry.get_plugin_manifest("example") is plugin.manifest
 	assert registry.get_plugin_declaration("example").display_name == plugin.manifest.name
 	assert calls == []
-	instance = registry.create("example")
+	instance = registry.create_plugin("example")
 	assert instance.manifest is plugin.manifest
 	assert calls == [True]
-	with pytest.raises(PluginInitError, match="not registered"):
+	with pytest.raises(NotFoundError, match="not registered"):
 		registry.get_plugin_manifest("missing")
 
 
@@ -114,7 +114,7 @@ def test_factory_cannot_swap_manifest_after_registration():
 
 	registry.register_factory("example", factory, plugin_cls=plugin)
 	with pytest.raises(PluginInitError, match="different manifest"):
-		registry.create("example")
+		registry.create_plugin("example")
 
 
 def test_non_callable_factory_rejected_at_registration():
@@ -125,7 +125,7 @@ def test_non_callable_factory_rejected_at_registration():
 @pytest.mark.parametrize("change", ["entrypoint", "services", "missing"])
 async def test_direct_instances_cannot_bypass_registry_manifest_contract(change):
 	from axc_agent_engine.kernel import Scope
-	from axc_agent_engine.plugins.agent_runtime.loader import adopt_plugins
+	from axc_agent_engine.plugins.runtime.agent_runtime.loader import adopt_plugins
 
 	plugin = plugin_class()
 	instance = plugin()
@@ -144,7 +144,7 @@ async def test_direct_instances_cannot_bypass_registry_manifest_contract(change)
 
 async def test_direct_adoption_rejects_service_providers_before_ownership_transfer():
 	from axc_agent_engine.kernel import Scope
-	from axc_agent_engine.plugins.agent_runtime.loader import adopt_plugins
+	from axc_agent_engine.plugins.runtime.agent_runtime.loader import adopt_plugins
 
 	plugin = plugin_class()
 	plugin.manifest = replace(plugin.manifest, provides=("records",))
@@ -158,7 +158,7 @@ async def test_direct_adoption_rejects_service_providers_before_ownership_transf
 async def test_registry_initialization_publishes_behavior_service_and_owned_adoption_preserves_it():
 	from axc_agent_engine.extensions.context import PluginContext
 	from axc_agent_engine.kernel import Kernel
-	from axc_agent_engine.plugins.agent_runtime.loader import adopt_plugins, initialized_plugins
+	from axc_agent_engine.plugins.runtime.agent_runtime.loader import adopt_plugins, initialized_plugins
 
 	key = ServiceKey[int]("records", int)
 	provider, consumer = plugin_class("provider"), plugin_class("consumer", requires=(key,))
@@ -174,7 +174,7 @@ async def test_registry_initialization_publishes_behavior_service_and_owned_adop
 
 	provider.initialize, consumer.initialize = publish, consume
 	registry = PluginRegistry()
-	registry.register_many([provider, consumer])
+	registry.register_plugins([provider, consumer])
 	kernel = Kernel()
 	with initialized_plugins(
 		{"consumer": {"enabled": True}, "provider": {"enabled": True}},
@@ -190,7 +190,7 @@ async def test_registry_initialization_publishes_behavior_service_and_owned_adop
 
 async def test_owned_collection_cannot_move_to_another_scope_or_leak_replacement_release():
 	from axc_agent_engine.kernel import Scope
-	from axc_agent_engine.plugins.agent_runtime.loader import adopt_plugins
+	from axc_agent_engine.plugins.runtime.agent_runtime.loader import adopt_plugins
 
 	first, second = Scope(), Scope()
 	released = []
@@ -220,10 +220,10 @@ async def test_owned_collection_cannot_move_to_another_scope_or_leak_replacement
 async def test_successful_initialization_inside_caught_exception_does_not_trigger_rollback():
 	from axc_agent_engine.extensions.context import PluginContext
 	from axc_agent_engine.kernel import Scope
-	from axc_agent_engine.plugins.agent_runtime.loader import initialized_plugins
+	from axc_agent_engine.plugins.runtime.agent_runtime.loader import initialized_plugins
 
 	registry = PluginRegistry()
-	registry.register(plugin_class())
+	registry.register_plugin(plugin_class())
 	scope, pending = Scope(), set()
 	try:
 		raise ValueError("already handled by caller")
@@ -232,3 +232,6 @@ async def test_successful_initialization_inside_caught_exception_does_not_trigge
 			pass
 	assert pending == set()
 	await scope.close()
+
+
+from axc_agent_engine.extensions.errors import NotFoundError

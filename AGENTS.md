@@ -6,15 +6,15 @@ This file is the shared entry point for contributors and coding agents. Read the
 
 ## 文档归属
 
-- 根目录说明文档只保留 `README.md` 与 `AGENTS.md`。`LICENSE`、`NOTICE` 是法律文件；构建配置和代码目录不受此限制。
+- 根目录说明文档保留 `README.md`、`AGENTS.md` 和用户明确要求的 `CHANGELOG.md`。`LICENSE`、`NOTICE` 是法律文件；构建配置和代码目录不受此限制。
 - 项目 README 约七成说明解决的问题、适用场景与价值，三成概括功能和提供入口。API、代码、参数、安装步骤放 `docs/`。
 - `docs/README.md` 是文档索引与维护规范。每个主题有一个主要文档；其他页面引用它，不维护第二份同样内容。
 - 插件独占目录，必带中英文 README，说明用途、依赖、接口、配置、资源归属及失败条件；完整通用开发方法放 `docs/PLUGIN_DEVELOPMENT.md`。
 - 需求实现后，将有效需求、使用方法和边界直接修订进对应模块或插件文档，然后删除需求稿。未实现内容不得写成已有能力。
-- 不新增变更日志、实施进度、完成总结或累计测试结果文档；结果在当次交付中说明，长期文档只保留当前契约和可复现的验证方法。
+- `CHANGELOG.md` 记录发布范围的行为变化，`docs/MIGRATION.md` 逐条记录旧接口到新接口的升级方法。除此之外不新增实施进度、完成总结或累计测试结果文档；结果在当次交付中说明。
 - 文档调整要修正相对链接与示例导入。仅文档变更验证链接、代码示例和必要的文档边界检查，不为此重跑无关业务测试。
 
-Root documentation is limited to the project README and this guide. Keep detailed documentation in `docs/`, plugin-specific contracts beside each plugin, and consolidate implemented requirements into their owning guide. Delete completed requirement drafts instead of maintaining changelogs or progress reports.
+Root documentation is limited to the project README, this guide and the explicitly required CHANGELOG. Keep detailed documentation in `docs/`, plugin-specific contracts beside each plugin, and consolidate implemented requirements into their owning guide. Delete completed requirement drafts. Keep release-level changes and migration instructions in their designated guides; do not create progress reports.
 
 ## 改动范围
 
@@ -98,9 +98,13 @@ Every engine module must have a clear responsibility boundary. Do not mix host, 
 
 `kernel/` owns plugin lifecycle, declared dependencies, service injection, events and scoped cleanup only. It must not depend on Agent, task, model, tool, planning or persistence implementations. Plugins provide runtime capabilities; `bundles/` selects default compositions. Explicit custom kernels must fail on missing services.
 
-`plugins/` 一插件一目录，每个目录必须包含 `manifest.json`、`plugin.py`、`__init__.py`、英文 `README.md` 和中文 `README.zh-CN.md`。配置 schema 与静态声明归各自插件所有。公共扩展契约放 `extensions/`，真正通用的纯函数放 `plugin_support/`；禁止把共享框架文件散放在插件根目录。
+`plugins/` 允许任意层级分类，一插件一个实际插件目录，以该目录的 `manifest.json` 为边界。只有实际插件目录必须包含 `manifest.json`、`plugin.py`、`__init__.py`、英文 `README.md` 和中文 `README.zh-CN.md`；分类目录只是组织代码的命名空间，不要求伪造清单、入口或插件说明，也不自动加载子目录。当前官方实现分布在 `plugins/runtime/` 和 `plugins/general/` 的各职责分类中，不为尚不存在的媒体或视频插件创建占位目录。
 
-Every `plugins/<name>/` must contain `manifest.json`, `plugin.py`, `__init__.py`, English `README.md` and Chinese `README.zh-CN.md`. Each plugin owns its configuration schemas and declarations. Shared extension contracts belong in `extensions/`; genuinely reusable pure helpers belong in `plugin_support/`. The plugin root must not contain shared framework implementations.
+`plugins/` permits arbitrary category depth. A real plugin is the directory owning its `manifest.json`; that directory must include `plugin.py`, `__init__.py` and bilingual READMEs. Category directories are namespaces, not plugins or automatic child loaders. Keep configuration schemas and static declarations with the owning plugin, shared contracts in `extensions/`, and pure shared helpers in `plugin_support/`.
+
+清单包 ID、入口 ID、服务 ID 与 Python 模块路径/分类层级独立。移动目录不改 ID、YAML 中的插件键或依赖关系。开发检查可递归发现清单，并按最近的清单归属判断源码所属插件；不得按固定目录深度或末级目录名推断插件身份。运行时始终显式 import、注册和装配，不把开发扫描变成自动插件加载。
+
+Manifest package IDs, entry IDs and service IDs are independent of module paths and category depth. Development checks may recursively locate manifests and assign source files to their nearest manifest; runtime composition still explicitly imports and registers selected implementations. A category does not imply inheritance, service dependencies or subplugin activation.
 
 插件注册必须统一解析清单；包 ID、注册入口 ID、名称、说明、版本、插件依赖、提供和需要的接口均必填。方向与依赖只能来自清单，Python `services` 只绑定类型契约。禁止重复可写元数据、自动导入实现、默认补齐缺失字段或绕过校验。接口破坏性变更需新服务 ID。
 
@@ -133,3 +137,9 @@ Agent YAML is only for declaring configuration parameters. YAML must not carry r
 官方预设插件必须保持轻量、边界清晰，禁止植入网络请求、模型 key 管理、外部服务客户端等臃肿模块。第三方宿主插件可以自行决定是否接入这些能力，但不能反向污染官方插件边界。
 
 Official built-in plugins must stay lightweight with clear boundaries. They must not embed bulky modules such as network requests, model key management, or external service clients. Third-party host plugins may choose to integrate those capabilities, but must not push that boundary back into official plugins.
+
+## 宿主公开接口
+
+引擎日常使用接口从 `axc_agent_engine.host` 导入；插件专属宿主能力从 `plugins/<分类路径>/<插件目录>/host.py` 显式 `__all__` 导入，sidecar 从各应用包 `__init__` 导入，完整冻结范围见 `docs/API_COVERAGE.md`。主门面已有导出不得在插件 host 重复公开；提示词文本不属于宿主接口。插件 host 的 `__all__` 只声明宿主使用边界，不自动授权其他插件直连其实现；跨插件仍使用独立声明的公共契约与清单服务依赖。内核与插件开发契约单独说明。公开名称、签名、返回类型、默认值和异常约定已冻结；冻结期间仅可修改保持这些契约的内部实现。只有用户明确解除冻结后才能改动对外接口，并须逐条修订 `docs/MIGRATION.md` 和 `CHANGELOG.md`，删除旧接口而不保留别名或兼容路径。本次版本号不变。
+
+Hosts import ordinary usage APIs from `axc_agent_engine.host`. Document plugin/kernel contracts separately. Public names, signatures, return types, defaults and exceptions are frozen. Internal changes must preserve these contracts. Only an explicit user decision to reopen the API permits external changes; record them in MIGRATION and CHANGELOG and remove old APIs without aliases. This revision leaves the version unchanged.

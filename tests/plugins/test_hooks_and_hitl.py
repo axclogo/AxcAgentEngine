@@ -1,13 +1,12 @@
 import asyncio
 
 import pytest
-from pydantic import ValidationError
 
 from axc_agent_engine.extensions.execution import ExecutionContext
 from axc_agent_engine.extensions.interaction import InteractionRequestClosedError
 from axc_agent_engine.extensions.tool_output import ToolOutput
-from axc_agent_engine.plugins.hooks.plugin import HooksPlugin, _safe_eval_condition
-from axc_agent_engine.plugins.human_in_the_loop.plugin import HumanInTheLoopPlugin, _risk_level
+from axc_agent_engine.plugins.general.governance.human_in_the_loop.plugin import HumanInTheLoopPlugin, _risk_level
+from axc_agent_engine.plugins.general.integration.hooks.plugin import HooksPlugin, _safe_eval_condition
 from tests.interaction_fixtures import interaction_channel
 from tests.runtime_host import runtime_context
 
@@ -142,7 +141,7 @@ async def test_hitl_tools_auto_approval_reject_and_ask_human():
 	)
 	request = await anext(channel)
 	assert request["type"] == "question" and request["options"] == ["yes", "no"]
-	channel.reply(request["request_id"], {"answer": "yes"})
+	channel.reply_to_request(request["request_id"], reply={"answer": "yes"})
 	assert (await task).content["answer"] == "yes"
 	assert (await plugin._ask_human({}, {})).is_error
 	assert (await plugin._ask_human({"question": "q"}, {})).is_error
@@ -158,11 +157,11 @@ async def test_hitl_channel_approval_response():
 	task = asyncio.create_task(_hitl_call(plugin, ctx, "shell_command", {"command": "rm file"}))
 	request = await anext(ctx.runtime.interaction_channel)
 	assert request["type"] == "approval_request"
-	ctx.runtime.interaction_channel.reply(request["request_id"], {"approved": True})
+	ctx.runtime.interaction_channel.reply_to_request(request["request_id"], reply={"approved": True})
 	allowed, _ = await task
 	assert allowed is True
 	with pytest.raises(InteractionRequestClosedError):
-		ctx.runtime.interaction_channel.reply(request["request_id"], {"approved": True})
+		ctx.runtime.interaction_channel.reply_to_request(request["request_id"], reply={"approved": True})
 
 
 async def test_hitl_rejection_and_timeout_close_requests():
@@ -179,11 +178,11 @@ async def test_hitl_rejection_and_timeout_close_requests():
 		"reason": "timeout",
 	}
 	with pytest.raises(InteractionRequestClosedError):
-		ctx.runtime.interaction_channel.reply(request["request_id"], {"approved": True})
+		ctx.runtime.interaction_channel.reply_to_request(request["request_id"], reply={"approved": True})
 	plugin.initialize({"timeout": 1}, None)
 	task = asyncio.create_task(_hitl_call(plugin, ctx, "shell_command", {"command": "rm file"}))
 	request = await anext(ctx.runtime.interaction_channel)
-	ctx.runtime.interaction_channel.reply(request["request_id"], {"approved": False, "reason": "no"})
+	ctx.runtime.interaction_channel.reply_to_request(request["request_id"], reply={"approved": False, "reason": "no"})
 	decision = await task
 	assert not decision.allowed and decision.reason == "no"
 
@@ -206,9 +205,9 @@ async def test_approval_rejects_text_false_at_host_boundary():
 	ctx.runtime.interaction_channel = interaction_channel()
 	task = asyncio.create_task(_hitl_call(plugin, ctx, "shell_command", {"command": "rm file"}))
 	request = await anext(ctx.runtime.interaction_channel)
-	with pytest.raises(ValidationError):
-		ctx.runtime.interaction_channel.reply(request["request_id"], {"approved": "false"})
-	ctx.runtime.interaction_channel.reply(request["request_id"], {"approved": False})
+	with pytest.raises(InvalidArgumentError):
+		ctx.runtime.interaction_channel.reply_to_request(request["request_id"], reply={"approved": "false"})
+	ctx.runtime.interaction_channel.reply_to_request(request["request_id"], reply={"approved": False})
 	assert not (await task).allowed
 	assert await _hitl_call(plugin, ctx, "get_time", {}) == (True, {})
 
@@ -216,7 +215,10 @@ async def test_approval_rejects_text_false_at_host_boundary():
 async def _hitl_call(plugin: HumanInTheLoopPlugin, ctx: ExecutionContext, name: str, args: dict) -> object:
 	from axc_agent_engine.extensions.schema import ToolDefinition
 	from axc_agent_engine.extensions.tool_call import ToolCallRuntime
-	from axc_agent_engine.plugins.tool_runtime.tools.runtime import pop_current_tool_runtime, push_current_tool_runtime
+	from axc_agent_engine.plugins.runtime.tool_runtime.tools.runtime import (
+		pop_current_tool_runtime,
+		push_current_tool_runtime,
+	)
 
 	runtime = ToolCallRuntime(name, args, "call", "actor", "session", ToolDefinition(name=name, display_name=name))
 	key = push_current_tool_runtime(ctx, runtime)
@@ -224,3 +226,6 @@ async def _hitl_call(plugin: HumanInTheLoopPlugin, ctx: ExecutionContext, name: 
 		return await plugin.pre_tool_call(ctx, name, args)
 	finally:
 		pop_current_tool_runtime(ctx, key)
+
+
+from axc_agent_engine.extensions.errors import InvalidArgumentError

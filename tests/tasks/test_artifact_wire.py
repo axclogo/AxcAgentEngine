@@ -1,15 +1,16 @@
 """Published references and model schemas agree exactly. 发布引用与模型 Schema 逐字段一致。"""
 
 import pytest
-from pydantic import ValidationError
 
-from axc_agent_engine.plugins.task_runtime.contracts import TASKS
-from axc_agent_engine.plugins.task_runtime.domain.artifacts import artifact_reference
-from axc_agent_engine.plugins.task_runtime.domain.context import model_protocol
-from axc_agent_engine.plugins.task_runtime.domain.model_context import DependencyContext
-from axc_agent_engine.plugins.task_runtime.models import ArtifactRef, CandidateOutput, TaskLease
-from axc_agent_engine.plugins.task_runtime.proposals import Delegation
-from axc_agent_engine.plugins.task_runtime.schema import canonical_json, validate_output
+from axc_agent_engine.host import ArtifactRef, CandidateOutput
+from axc_agent_engine.plugins.runtime.task_runtime.contracts import TASKS
+from axc_agent_engine.plugins.runtime.task_runtime.domain.artifacts import artifact_reference
+from axc_agent_engine.plugins.runtime.task_runtime.domain.context import model_protocol
+from axc_agent_engine.plugins.runtime.task_runtime.domain.model_context import DependencyContext
+from axc_agent_engine.plugins.runtime.task_runtime.errors import InvalidTaskError
+from axc_agent_engine.plugins.runtime.task_runtime.models import TaskLease
+from axc_agent_engine.plugins.runtime.task_runtime.proposals import Delegation
+from axc_agent_engine.plugins.runtime.task_runtime.schema import canonical_json, validate_output
 from tests.engine.test_engine_task_lifecycle import SequenceLLMProvider
 from tests.task_fixtures import candidate_response
 
@@ -44,9 +45,9 @@ def test_incomplete_or_invalid_reference_version_is_rejected(version):
 		del ref["protocol_version"]
 	else:
 		ref["protocol_version"] = version
-	with pytest.raises(ValidationError, match="protocol_version"):
+	with pytest.raises(InvalidTaskError, match="protocol_version"):
 		ArtifactRef.model_validate_json(canonical_json(ref))
-	with pytest.raises(ValidationError, match="protocol_version"):
+	with pytest.raises(InvalidTaskError, match="protocol_version"):
 		CandidateOutput.model_validate_json(
 			canonical_json({"output": {}, "completed_requirements": ["R1"], "artifacts": [ref]})
 		)
@@ -61,8 +62,8 @@ class SchemaForwardingModel(SequenceLLMProvider):
 	async def chat(self, messages, tools=None, **kwargs):
 		import json
 
-		from axc_agent_engine.plugins.task_runtime.domain.context import TASK_PROMPT_PREFIX
-		from axc_agent_engine.plugins.task_runtime.domain.context_encoding import decode_context
+		from axc_agent_engine.plugins.runtime.task_runtime.domain.context import TASK_PROMPT_PREFIX
+		from axc_agent_engine.plugins.runtime.task_runtime.domain.context_encoding import decode_context
 		from tests.plugins.test_collaboration_plugin import proposal
 		from tests.tasks.test_information_flow import call
 
@@ -96,8 +97,8 @@ class SchemaForwardingModel(SequenceLLMProvider):
 async def test_actual_three_level_requests_forward_published_reference_unchanged(store, tmp_path, standard_ref):
 	from dataclasses import replace
 
-	from axc_agent_engine.plugins.task_runtime.models import RequirementRevision, VerificationRecord
-	from axc_agent_engine.plugins.task_runtime.verification import VerifierRegistry, result_hash
+	from axc_agent_engine.plugins.runtime.task_runtime.models import RequirementRevision, VerificationRecord
+	from axc_agent_engine.plugins.runtime.task_runtime.verification import VerifierRegistry, result_hash
 	from tests.task_fixtures import contract
 	from tests.tasks.test_information_flow import load_model, make_engine
 	from tests.tasks.test_runtime import resources
@@ -118,7 +119,7 @@ async def test_actual_three_level_requests_forward_published_reference_unchanged
 		)
 
 	verifiers = VerifierRegistry()
-	verifiers.register(
+	verifiers.register_verifier(
 		"test_verifier",
 		verify,
 		description="Verify the fixture contract independently",
@@ -127,7 +128,7 @@ async def test_actual_three_level_requests_forward_published_reference_unchanged
 	engine = make_engine(replace(resources(store), verifiers=verifiers))
 	try:
 		for name, child in (("lead", "planner"), ("planner", "coder"), ("coder", None)):
-			load_model(engine, tmp_path / f"{name}.yaml", name, SchemaForwardingModel(child, standard_ref))
+			await load_model(engine, tmp_path / f"{name}.yaml", name, SchemaForwardingModel(child, standard_ref))
 		await engine.capabilities.require(TASKS).requirements.create(
 			RequirementRevision(
 				scope_id="project", requirement_id="R1", revision=1, source_text="发布 count=1 原文并转交完整引用"
@@ -136,16 +137,16 @@ async def test_actual_three_level_requests_forward_published_reference_unchanged
 		root = contract("lead").model_copy(
 			update={"agent_name": "lead", "output_schema": ArtifactRef.model_json_schema()}
 		)
-		await engine.capabilities.require(TASKS).submit(root, "root")
-		result = await engine.capabilities.require(TASKS).execute("lead")
+		await engine.capabilities.require(TASKS).submit_task(root, "root")
+		result = await engine.capabilities.require(TASKS).execute_task("lead")
 		assert result.status == "accepted", result.attempts[-1].error
 		for name in ("lead", "planner", "coder"):
-			record = await engine.capabilities.require(TASKS).get(name)
+			record = await engine.capabilities.require(TASKS).get_task(name)
 			assert record.status == "accepted"
 			assert record.attempts[-1].result.output == result.attempts[-1].result.output
 			assert record.attempts[-1].verifications[0].passed
 			assert_protocol_record_schema(record)
-			from axc_agent_engine.plugins.task_runtime.domain.model_context import dependency_context
+			from axc_agent_engine.plugins.runtime.task_runtime.domain.model_context import dependency_context
 
 			dependency_ref = dependency_context(record).model_dump(mode="json")["candidate"]["artifacts"][0]
 			assert dependency_ref == record.attempts[-1].result.output
@@ -157,7 +158,7 @@ async def test_actual_three_level_requests_forward_published_reference_unchanged
 
 @pytest.mark.parametrize("location", ["root", "property", "items"])
 async def test_standard_artifact_schema_is_frozen_at_submission(service, location):
-	from axc_agent_engine.plugins.task_runtime.models import TaskContract
+	from axc_agent_engine.plugins.runtime.task_runtime.models import TaskContract
 	from tests.task_fixtures import contract
 
 	ref = {"$ref": "#/$defs/ArtifactRef"}
@@ -182,8 +183,8 @@ async def test_standard_artifact_schema_is_frozen_at_submission(service, locatio
 
 
 def test_reserved_schema_override_and_unknown_external_references_are_rejected():
-	from axc_agent_engine.plugins.task_runtime.errors import TaskError
-	from axc_agent_engine.plugins.task_runtime.schema import bind_artifact_schema
+	from axc_agent_engine.plugins.runtime.task_runtime.errors import TaskError
+	from axc_agent_engine.plugins.runtime.task_runtime.schema import bind_artifact_schema
 
 	with pytest.raises(TaskError, match="cannot be overridden"):
 		bind_artifact_schema({"$ref": "#/$defs/ArtifactRef", "$defs": {"ArtifactRef": {"type": "string"}}})
@@ -195,7 +196,7 @@ def test_reserved_schema_override_and_unknown_external_references_are_rejected()
 
 
 def assert_protocol_record_schema(value):
-	from axc_agent_engine.plugins.task_runtime.models import ProtocolRecord
+	from axc_agent_engine.plugins.runtime.task_runtime.models import ProtocolRecord
 
 	if isinstance(value, ProtocolRecord):
 		data = value.model_dump(mode="json")

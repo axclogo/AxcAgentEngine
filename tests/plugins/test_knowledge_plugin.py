@@ -3,16 +3,9 @@ import pytest
 pytestmark = pytest.mark.usefixtures("auxiliary_services")
 
 from axc_agent_engine.extensions import PluginContext
-from axc_agent_engine.plugins.knowledge.plugin import (
-	KnowledgePlugin,
-	SearchOptions,
-	_merge_filters,
-	_normalize_document,
-	_normalize_response,
-	_normalize_result,
-	_normalize_trace,
-)
-from axc_agent_engine.plugins.knowledge.support import (
+from axc_agent_engine.host import KnowledgePlugin
+from axc_agent_engine.plugins.general.context.knowledge._support.retrieval import normalize_filter
+from axc_agent_engine.plugins.general.context.knowledge.host import (
 	KnowledgeDocument,
 	KnowledgeFilter,
 	KnowledgeSearchRequest,
@@ -20,7 +13,14 @@ from axc_agent_engine.plugins.knowledge.support import (
 	RetrievalResult,
 	RetrievalTrace,
 )
-from axc_agent_engine.plugins.knowledge.support.retrieval import normalize_filter
+from axc_agent_engine.plugins.general.context.knowledge.plugin import (
+	SearchOptions,
+	_merge_filters,
+	_normalize_document,
+	_normalize_response,
+	_normalize_result,
+	_normalize_trace,
+)
 
 
 @pytest.mark.asyncio

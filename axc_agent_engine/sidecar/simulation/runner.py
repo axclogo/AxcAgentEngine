@@ -327,7 +327,7 @@ class SimulationRunner:
 		return self._report_builder.build(scenario, state, timeline, summary, error)
 
 	async def _finalize_report(self, report: SimulationReport) -> SimulationReport:
-		if not self._report_generator:
+		if self._report_generator is None:
 			return report
 		generated = await self._report_generator.generate(report)
 		return apply_generated_report(report, generated)

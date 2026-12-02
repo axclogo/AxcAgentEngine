@@ -5,7 +5,7 @@ import asyncio
 import pytest
 
 from axc_agent_engine.plugin_support.execution_slots import current_permit_scope, permit_scope
-from axc_agent_engine.plugins.task_runtime.domain.execution_scope import execution_scope, task_execution_scope
+from axc_agent_engine.plugins.runtime.task_runtime.domain.execution_scope import execution_scope, task_execution_scope
 
 
 def test_generic_permit_scope_has_no_task_identity():

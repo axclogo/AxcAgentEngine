@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "id": "video_project",
+  "name": "Video Project",
+  "description": "Explicit optional video project service and Agent tools.",
+  "version": "1.0.0",
+  "entrypoints": {
+    "runtime": {
+      "id": "video_project.runtime",
+      "dependencies": [],
+      "provides": [
+        "video.projects.v1"
+      ],
+      "requires": []
+    },
+    "behavior": {
+      "id": "video_project",
+      "dependencies": [],
+      "provides": [],
+      "requires": [
+        "video.projects.v1"
+      ]
+    }
+  }
+}

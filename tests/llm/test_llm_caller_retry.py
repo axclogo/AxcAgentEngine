@@ -7,8 +7,8 @@ import pytest
 from axc_agent_engine.extensions.errors import ProviderContractError, ProviderError, RetryableProviderError
 from axc_agent_engine.extensions.execution import ExecutionConfig, ExecutionContext, ExecutionState
 from axc_agent_engine.extensions.schema import LLMMessage, LLMResponse, LLMStreamChunk, LLMUsage
-from axc_agent_engine.plugins.agent_runtime.plugin_manager import PluginManager
-from axc_agent_engine.plugins.model_runtime.caller import LLMCaller
+from axc_agent_engine.plugins.runtime.agent_runtime.plugin_manager import PluginManager
+from axc_agent_engine.plugins.runtime.model_runtime.caller import LLMCaller
 
 
 def _make_ctx(stream=True):
@@ -25,9 +25,9 @@ def _make_response(content="ok"):
 class TestLLMCallerRetry:
 	@pytest.mark.asyncio
 	async def test_sync_fallback_on_error(self):
-		primary = MagicMock()
+		primary = MagicMock(model="primary-model", tool_name_mapping=None)
 		primary.chat = AsyncMock(side_effect=RetryableProviderError("primary down"))
-		fallback = MagicMock()
+		fallback = MagicMock(model="fallback-model", tool_name_mapping=None)
 		fallback.chat = AsyncMock(return_value=_make_response("from fallback"))
 		pm = PluginManager([])
 		caller = LLMCaller(primary=primary, fallback=fallback, plugin_manager=pm)
@@ -38,9 +38,9 @@ class TestLLMCallerRetry:
 
 	@pytest.mark.asyncio
 	async def test_sync_fallback_contract_error_is_not_hidden(self):
-		primary = MagicMock()
+		primary = MagicMock(model="primary-model", tool_name_mapping=None)
 		primary.chat = AsyncMock(side_effect=RetryableProviderError("primary down"))
-		fallback = MagicMock()
+		fallback = MagicMock(model="fallback-model", tool_name_mapping=None)
 		fallback.chat = AsyncMock(return_value={"content": "bad"})
 		pm = PluginManager([])
 		caller = LLMCaller(primary=primary, fallback=fallback, plugin_manager=pm)
@@ -97,9 +97,9 @@ class TestLLMCallerRetry:
 
 			return gen()
 
-		primary = MagicMock()
+		primary = MagicMock(model="primary-model", tool_name_mapping=None)
 		primary.stream = fail_stream
-		fallback = MagicMock()
+		fallback = MagicMock(model="fallback-model", tool_name_mapping=None)
 		fallback.stream = fallback_stream
 		pm = PluginManager([])
 		caller = LLMCaller(primary=primary, fallback=fallback, plugin_manager=pm)

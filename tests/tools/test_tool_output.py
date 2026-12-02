@@ -4,7 +4,8 @@ import pytest
 
 from axc_agent_engine.adapters.storage.artifact_store import InMemoryArtifactStore
 from axc_agent_engine.extensions.artifacts import ArtifactLifetime, ArtifactStore
-from axc_agent_engine.extensions.tool_output import ToolArtifactRef, ToolOutput, generate_artifact_id
+from axc_agent_engine.extensions.tool_output import ToolOutput, generate_artifact_id
+from axc_agent_engine.host import ToolArtifactRef
 
 
 class TestArtifactRef:
@@ -288,43 +289,43 @@ class TestInMemoryArtifactStore:
 	@pytest.mark.asyncio
 	async def test_put_and_get(self):
 		store = InMemoryArtifactStore()
-		ref = await store.put_text("hello world")
+		ref = await store.write_text("hello world")
 		assert ref.size == 11
-		content = await store.read(ref.id)
+		content = await store.read_artifact(ref.id)
 		assert content.content == "hello world"
 
 	@pytest.mark.asyncio
 	async def test_get_with_offset(self):
 		store = InMemoryArtifactStore()
-		ref = await store.put_text("0123456789")
-		content = await store.read(ref.id, offset=5)
+		ref = await store.write_text("0123456789")
+		content = await store.read_artifact(ref.id, offset=5)
 		assert content.content == "56789"
 
 	@pytest.mark.asyncio
 	async def test_get_with_limit(self):
 		store = InMemoryArtifactStore()
-		ref = await store.put_text("0123456789")
-		content = await store.read(ref.id, offset=0, limit=3)
+		ref = await store.write_text("0123456789")
+		content = await store.read_artifact(ref.id, offset=0, limit=3)
 		assert content.content == "012"
 
 	@pytest.mark.asyncio
 	async def test_get_with_offset_and_limit(self):
 		store = InMemoryArtifactStore()
-		ref = await store.put_text("abcdefghij")
-		content = await store.read(ref.id, offset=2, limit=4)
+		ref = await store.write_text("abcdefghij")
+		content = await store.read_artifact(ref.id, offset=2, limit=4)
 		assert content.content == "cdef"
 
 	@pytest.mark.asyncio
 	async def test_get_nonexistent(self):
 		store = InMemoryArtifactStore()
-		content = await store.read("nonexistent")
-		assert content.content == ""
+		with pytest.raises(NotFoundError):
+			await store.read_artifact("nonexistent")
 
 	@pytest.mark.asyncio
 	async def test_search_found(self):
 		store = InMemoryArtifactStore()
-		ref = await store.put_text("line1\nline2 hello\nline3\nline4 hello world")
-		results = await store.search(ref.id, "hello")
+		ref = await store.write_text("line1\nline2 hello\nline3\nline4 hello world")
+		results = await store.search_artifact(ref.id, "hello")
 		assert len(results) == 2
 		assert results[0].line == 2
 		assert results[1].line == 4
@@ -332,29 +333,29 @@ class TestInMemoryArtifactStore:
 	@pytest.mark.asyncio
 	async def test_search_not_found(self):
 		store = InMemoryArtifactStore()
-		ref = await store.put_text("nothing here")
-		results = await store.search(ref.id, "xyz")
+		ref = await store.write_text("nothing here")
+		results = await store.search_artifact(ref.id, "xyz")
 		assert results == []
 
 	@pytest.mark.asyncio
 	async def test_search_nonexistent_artifact(self):
 		store = InMemoryArtifactStore()
-		results = await store.search("nope", "query")
-		assert results == []
+		with pytest.raises(NotFoundError):
+			await store.search_artifact("nope", "query")
 
 	@pytest.mark.asyncio
 	async def test_search_case_insensitive(self):
 		store = InMemoryArtifactStore()
-		ref = await store.put_text("Hello World\nGoodbye")
-		results = await store.search(ref.id, "hello")
+		ref = await store.write_text("Hello World\nGoodbye")
+		results = await store.search_artifact(ref.id, "hello")
 		assert len(results) == 1
 
 	@pytest.mark.asyncio
 	async def test_search_max_results(self):
 		store = InMemoryArtifactStore()
 		content = "\n".join(f"match line {i}" for i in range(50))
-		ref = await store.put_text(content)
-		results = await store.search(ref.id, "match")
+		ref = await store.write_text(content)
+		results = await store.search_artifact(ref.id, "match")
 		assert len(results) == 20  # capped at 20
 
 	@pytest.mark.asyncio
@@ -362,63 +363,63 @@ class TestInMemoryArtifactStore:
 		store = InMemoryArtifactStore(max_entries=3)
 		refs = []
 		for i in range(5):
-			refs.append(await store.put_text(f"content_{i}"))
+			refs.append(await store.write_text(f"content_{i}"))
 		# First 2 should be evicted
-		assert (await store.read(refs[0].id)).content == ""
-		assert (await store.read(refs[1].id)).content == ""
-		assert (await store.read(refs[4].id)).content == "content_4"
+		assert await store.find_artifact(refs[0].id) is None
+		assert await store.find_artifact(refs[1].id) is None
+		assert (await store.read_artifact(refs[4].id)).content == "content_4"
 
 	@pytest.mark.asyncio
 	async def test_byte_size_eviction(self):
 		store = InMemoryArtifactStore(max_entries=10, max_bytes=8)
-		ref1 = await store.put_text("12345")
-		ref2 = await store.put_text("67890")
-		assert (await store.read(ref1.id)).content == ""
-		assert (await store.read(ref2.id)).content == "67890"
-		assert store.stats()["inline_bytes"] <= 8
+		ref1 = await store.write_text("12345")
+		ref2 = await store.write_text("67890")
+		assert await store.find_artifact(ref1.id) is None
+		assert (await store.read_artifact(ref2.id)).content == "67890"
+		assert store.get_stats().inline_bytes <= 8
 
 	@pytest.mark.asyncio
 	async def test_ttl_expiry(self):
-		store = InMemoryArtifactStore(default_ttl=1)
-		ref = await store.put_text(content="short lived", lifetime=ArtifactLifetime(expires_at=0))
-		assert (await store.read(ref.id)).content == ""
-		assert store.has(ref.id) is False
+		store = InMemoryArtifactStore(default_ttl_seconds=1)
+		ref = await store.write_text(content="short lived", lifetime=ArtifactLifetime(expires_at=0))
+		assert await store.find_artifact(ref.id) is None
+		assert await store.find_artifact(ref.id) is None
 
 	@pytest.mark.asyncio
 	async def test_delete(self):
 		store = InMemoryArtifactStore()
-		ref = await store.put_text("delete me")
-		await store.delete(ref.id)
-		assert (await store.read(ref.id)).content == ""
-		assert store.stats()["entries"] == 0
+		ref = await store.write_text("delete me")
+		await store.delete_artifact(ref.id)
+		assert await store.find_artifact(ref.id) is None
+		assert store.get_stats().entries == 0
 
 	def test_stats(self):
-		store = InMemoryArtifactStore(max_entries=7, max_bytes=1024, default_ttl=9)
-		stats = store.stats()
-		assert stats["entries"] == 0
-		assert stats["max_entries"] == 7
-		assert stats["max_bytes"] == 1024
-		assert stats["default_ttl"] == 9
+		store = InMemoryArtifactStore(max_entries=7, max_bytes=1024, default_ttl_seconds=9)
+		stats = store.get_stats()
+		assert stats.entries == 0
+		assert stats.max_entries == 7
+		assert stats.max_bytes == 1024
+		assert stats.default_ttl_seconds == 9
 
 	@pytest.mark.asyncio
 	async def test_has(self):
 		store = InMemoryArtifactStore()
-		ref = await store.put_text("data")
-		assert store.has(ref.id) is True
-		assert store.has("nonexistent") is False
+		ref = await store.write_text("data")
+		assert await store.find_artifact(ref.id) is not None
+		assert await store.find_artifact("nonexistent") is None
 
 	@pytest.mark.asyncio
 	async def test_put_bytes(self):
 		store = InMemoryArtifactStore()
-		ref = await store.put_bytes(b"binary data")
+		ref = await store.write_bytes(b"binary data")
 		assert ref.kind == "binary"
-		content = await store.read(ref.id)
+		content = await store.read_artifact(ref.id)
 		assert content.content == "binary data"
 
 	@pytest.mark.asyncio
 	async def test_put_with_metadata(self):
 		store = InMemoryArtifactStore()
-		ref = await store.put_text("content", {"path": "/a.txt"}, kind="file")
+		ref = await store.write_text("content", {"path": "/a.txt"}, kind="file")
 		assert ref.kind == "file"
 
 	@pytest.mark.asyncio
@@ -451,3 +452,6 @@ class TestToolOutputContextViewEdgeCases:
 		view = out.context_view()
 		assert "a1" in view
 		assert "a2" in view
+
+
+from axc_agent_engine.host import NotFoundError

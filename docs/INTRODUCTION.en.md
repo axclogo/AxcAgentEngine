@@ -46,6 +46,6 @@ Models, tools, knowledge, memory and execution strategies are composed as plugin
 | Collaboration | Durable tasks, immutable artifacts and independent acceptance |
 | Integration | Python SDK, an OpenAI Chat Completions API subset, tracing and human interaction |
 
-Start with the [offline examples](GETTING_STARTED.md), then connect your own models and tools. Consult the [SDK guide](SDK.md), [HTTP API](API.md), or [plugin development guide](PLUGIN_DEVELOPMENT.md) for implementation details.
+Start with the [30-line quickstart](GETTING_STARTED.md), then follow the [progressive examples](../examples/README.md) to add tools, approvals, memory and independent acceptance. Consult the [SDK guide](SDK.md), [HTTP API](API.md), or [plugin development guide](PLUGIN_DEVELOPMENT.md) for implementation details.
 
 Python 3.11+ · [Apache-2.0](../LICENSE) · [Contributing](CONTRIBUTING.md)

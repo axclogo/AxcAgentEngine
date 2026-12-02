@@ -1,0 +1,10 @@
+name: memory-demo
+runtime:
+  strategy: react
+  allowed_capabilities: [memory_write]
+plugins:
+  react: {enabled: true}
+  memory:
+    enabled: true
+    auto_extract: false
+    scope_keys: [tenant_id, user_id, agent_name]

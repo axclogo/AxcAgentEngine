@@ -9,8 +9,9 @@ from axc_agent_engine.extensions.agent import AgentDefinition
 from axc_agent_engine.extensions.base import BasePlugin
 from axc_agent_engine.extensions.interaction import InteractionChannel, InteractionRequestClosedError
 from axc_agent_engine.extensions.models import AgentModels
+from axc_agent_engine.extensions.run_request import RunOptions
 from axc_agent_engine.extensions.schema import RuntimeConfig
-from axc_agent_engine.plugins.task_runtime.contracts import TASKS
+from axc_agent_engine.plugins.runtime.task_runtime.contracts import TASKS
 from tests.engine.test_engine_task_lifecycle import SequenceLLMProvider, _response
 from tests.host import host_agent
 from tests.manifests import behavior_manifest
@@ -26,7 +27,9 @@ async def test_agent_closes_outstanding_requests_and_then_channel(exit_kind):
 
 		async def on_execution_start(self, ctx):
 			channel = ctx.runtime.interaction_channel
-			pending.extend(asyncio.create_task(channel.request("question", {"question": str(i)}, 10)) for i in range(2))
+			pending.extend(
+				asyncio.create_task(channel.request_interaction("question", {"question": str(i)}, 10)) for i in range(2)
+			)
 			await asyncio.sleep(0)
 
 	class Model(SequenceLLMProvider):
@@ -44,7 +47,7 @@ async def test_agent_closes_outstanding_requests_and_then_channel(exit_kind):
 		definition=AgentDefinition(name="worker", description="", system_prompt="", runtime=RuntimeConfig()),
 		models=AgentModels(default=Model([]), fallback=None),
 	)
-	operation = asyncio.create_task(agent.chat("go", run_options={"interaction_channel": channel}))
+	operation = asyncio.create_task(agent.run("go", options=RunOptions(interaction_channel=channel)))
 	requests = [await anext(channel), await anext(channel)]
 	await entered.wait()
 	if exit_kind == "cancel":
@@ -78,7 +81,7 @@ async def test_input_failure_still_closes_channel(monkeypatch):
 	monkeypatch.setattr(agent, "_process_input", fail)
 	channel = InteractionChannel()
 	with pytest.raises(ValueError, match="input failure"):
-		await agent.chat("go", run_options={"interaction_channel": channel})
+		await agent.run("go", options=RunOptions(interaction_channel=channel))
 	assert [item async for item in channel] == [{"type": "run_closed"}]
 
 
@@ -89,7 +92,11 @@ async def test_early_stream_close_terminates_pending_question():
 		manifest = behavior_manifest("questions")
 
 		async def on_execution_start(self, ctx):
-			pending.append(asyncio.create_task(ctx.runtime.interaction_channel.request("question", {}, 10)))
+			pending.append(
+				asyncio.create_task(
+					ctx.runtime.interaction_channel.request_interaction("question", {"question": "pending"}, 10)
+				)
+			)
 			await asyncio.sleep(0)
 
 	channel = InteractionChannel()
@@ -98,7 +105,7 @@ async def test_early_stream_close_terminates_pending_question():
 		definition=AgentDefinition(name="worker", description="", system_prompt="", runtime=RuntimeConfig()),
 		models=AgentModels(default=SequenceLLMProvider([_response("done")]), fallback=None),
 	)
-	stream = agent.stream("go", run_options={"interaction_channel": channel})
+	stream = agent.stream_run("go", options=RunOptions(interaction_channel=channel))
 	while not pending:
 		await anext(stream)
 	question = await anext(channel)
@@ -118,8 +125,8 @@ async def test_completed_resume_closes_fresh_channel_without_rerunning_model(tmp
 	model.release.set()
 	async with host(tmp_path, {"react": {"enabled": True}}, model, InMemoryCheckpointStore()) as (_, agent):
 		first, resumed = InteractionChannel(), InteractionChannel()
-		result = await collect(agent.stream("go", metadata={"run_id": "r"}, run_options={"interaction_channel": first}))
-		replay = await collect(agent.resume_stream("r", run_options={"interaction_channel": resumed}))
+		result = await collect(agent.stream_run("go", options=RunOptions(run_id="r", interaction_channel=first)))
+		replay = await collect(agent.stream_resume_run("r", options=RunOptions(interaction_channel=resumed)))
 		assert replay[-1].content == result[-1].content
 		assert len(model.requests) == 1
 		for channel in (first, resumed):
@@ -127,7 +134,7 @@ async def test_completed_resume_closes_fresh_channel_without_rerunning_model(tmp
 
 
 async def test_task_run_identity_includes_root_across_multiple_delegations(service, tmp_path):
-	from axc_agent_engine.plugins.task_runtime.verification import VerifierRegistry
+	from axc_agent_engine.plugins.runtime.task_runtime.verification import VerifierRegistry
 	from tests.tasks.test_information_flow import load_model, make_engine, models, verify, work
 	from tests.tasks.test_runtime import resources
 
@@ -137,16 +144,18 @@ async def test_task_run_identity_includes_root_across_multiple_delegations(servi
 		identities.append(identity)
 		channel = InteractionChannel()
 		channels.append(channel)
-		return {"interaction_channel": channel}
+		return RunOptions(interaction_channel=channel)
 
 	verifiers = VerifierRegistry()
-	verifiers.register("test_verifier", verify, description="Check count and state", rule_schema={"type": "object"})
+	verifiers.register_verifier(
+		"test_verifier", verify, description="Check count and state", rule_schema={"type": "object"}
+	)
 	engine = make_engine(replace(resources(service.store), run_options=options, verifiers=verifiers))
 	for name, model in models().items():
-		load_model(engine, tmp_path / f"{name}.yaml", name, model)
+		await load_model(engine, tmp_path / f"{name}.yaml", name, model)
 	try:
-		await engine.capabilities.require(TASKS).submit(work("lead"), "root")
-		assert (await engine.capabilities.require(TASKS).execute("lead")).status == "accepted"
+		await engine.capabilities.require(TASKS).submit_task(work("lead"), "root")
+		assert (await engine.capabilities.require(TASKS).execute_task("lead")).status == "accepted"
 		assert {item.task_id for item in identities} == {"lead", "planner", "coder", "auditor"}
 		assert all(item.root_task_id == "lead" for item in identities)
 		for channel in channels:

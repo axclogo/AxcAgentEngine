@@ -7,7 +7,7 @@ from contextlib import closing
 import pytest
 
 from axc_agent_engine.adapters.storage.sqlite_tasks import SQLiteTaskStore
-from axc_agent_engine.plugins.task_runtime.models import TaskRecord, TaskStatus
+from axc_agent_engine.plugins.runtime.task_runtime.models import TaskRecord, TaskStatus
 from tests.task_fixtures import contract
 
 
@@ -17,7 +17,7 @@ async def test_status_pages_do_not_scan_completed_history(service, monkeypatch):
 			tx.save_task(TaskRecord(contract=contract(f"task-{i:04}"), state_version=1, status=TaskStatus.READY))
 
 	await service.store.transact("project", seed)
-	from axc_agent_engine.plugins.task_runtime.domain.storage import RecordTransaction
+	from axc_agent_engine.plugins.runtime.task_runtime.domain.storage import RecordTransaction
 
 	monkeypatch.setattr(RecordTransaction, "tasks", lambda _: pytest.fail("unbounded historical scan"))
 	rows = [row async for row in service.iter_tasks(("ready",))]

@@ -3,9 +3,9 @@
 import asyncio
 
 import pytest
-from pydantic import ValidationError
 
 from axc_agent_engine.bundles.builtin import HumanInTheLoopPlugin
+from axc_agent_engine.extensions.errors import InvalidArgumentError
 from axc_agent_engine.extensions.interaction import InteractionChannel, InteractionRequestClosedError
 from axc_agent_engine.extensions.run_request import RunOptions
 from tests.interaction_fixtures import interaction_channel, no_interaction
@@ -22,18 +22,18 @@ async def test_two_concurrent_questions_receive_their_own_answers():
 	requests = [await anext(channel), await anext(channel)]
 	assert requests[0]["request_id"] != requests[1]["request_id"]
 	for request in reversed(requests):
-		channel.reply(request["request_id"], {"answer": request["question"] + "-answer"})
+		channel.reply_to_request(request["request_id"], reply={"answer": request["question"] + "-answer"})
 	assert [item.content["answer"] for item in await asyncio.gather(*tasks)] == ["a-answer", "b-answer"]
-	channel.close()
+	channel._close_run()
 	assert [item async for item in channel] == [{"type": "run_closed"}]
 
 
 @pytest.mark.parametrize("reason", ["run_cancelled", "run_finished"])
 async def test_run_close_finishes_every_pending_request_before_final_event(reason):
 	channel = interaction_channel()
-	tasks = [asyncio.create_task(channel.request("question", {"question": str(i)}, 10)) for i in range(2)]
+	tasks = [asyncio.create_task(channel.request_interaction("question", {"question": str(i)}, 10)) for i in range(2)]
 	requests = [await anext(channel), await anext(channel)]
-	channel.close(reason)
+	channel._close_run(reason)
 	assert [item async for item in channel] == [
 		*({"type": "request_closed", "request_id": item["request_id"], "reason": reason} for item in requests),
 		{"type": "run_closed"},
@@ -43,45 +43,45 @@ async def test_run_close_finishes_every_pending_request_before_final_event(reaso
 	)
 	for request in requests:
 		with pytest.raises(InteractionRequestClosedError):
-			channel.reply(request["request_id"], {"answer": "late"})
-	channel.close(reason)
+			channel.reply_to_request(request["request_id"], reply={"answer": "late"})
+	channel._close_run(reason)
 	with pytest.raises(StopAsyncIteration):
 		await anext(channel)
 	with pytest.raises(InteractionRequestClosedError):
-		await channel.request("question", {"question": "late"}, 1)
+		await channel.request_interaction("question", {"question": "late"}, 1)
 
 
 async def test_cancelled_request_is_closed_once_and_cannot_consume_later_replies():
 	channel = interaction_channel()
-	task = asyncio.create_task(channel.request("question", {"question": "q"}, 10))
+	task = asyncio.create_task(channel.request_interaction("question", {"question": "q"}, 10))
 	request = await anext(channel)
 	task.cancel()
 	with pytest.raises(asyncio.CancelledError):
 		await task
-	channel.close("run_cancelled")
+	channel._close_run("run_cancelled")
 	assert [item async for item in channel] == [
 		{"type": "request_closed", "request_id": request["request_id"], "reason": "run_cancelled"},
 		{"type": "run_closed"},
 	]
 	with pytest.raises(InteractionRequestClosedError):
-		channel.reply(request["request_id"], {"answer": "late"})
+		channel.reply_to_request(request["request_id"], reply={"answer": "late"})
 
 
 async def test_bad_replies_are_rejected_without_consuming_the_pending_request():
 	channel = interaction_channel()
-	task = asyncio.create_task(channel.request("approval_request", {"tool_name": "write"}, 1))
+	task = asyncio.create_task(channel.request_interaction("approval_request", {"tool_name": "write"}, 1))
 	request = await anext(channel)
 	for payload in [{"approved": "false"}, {"answer": "yes"}, {"approved": True, "extra": 1}]:
-		with pytest.raises(ValidationError):
-			channel.reply(request["request_id"], payload)
+		with pytest.raises(InvalidArgumentError):
+			channel.reply_to_request(request["request_id"], reply=payload)
 	with pytest.raises(InteractionRequestClosedError):
-		channel.reply("missing", {"approved": True})
-	channel.reply(request["request_id"], {"approved": False, "reason": "no"})
+		channel.reply_to_request("missing", reply={"approved": True})
+	channel.reply_to_request(request["request_id"], reply={"approved": False, "reason": "no"})
 	assert await task == {"request_id": request["request_id"], "approved": False, "reason": "no"}
 	with pytest.raises(InteractionRequestClosedError):
-		channel.reply(request["request_id"], {"approved": True})
+		channel.reply_to_request(request["request_id"], reply={"approved": True})
 	assert await no_interaction(channel)
-	channel.close()
+	channel._close_run()
 	assert await anext(channel) == {"type": "run_closed"}
 
 
@@ -90,31 +90,31 @@ async def test_reply_that_wins_timeout_race_is_not_relabelled_as_timeout(monkeyp
 
 	async def expire_after_reply(future, timeout):
 		request = await anext(channel)
-		channel.reply(request["request_id"], {"answer": "arrived"})
+		channel.reply_to_request(request["request_id"], reply={"answer": "arrived"})
 		future.cancel()
 		raise TimeoutError
 
 	monkeypatch.setattr(asyncio, "wait_for", expire_after_reply)
-	assert (await channel.request("question", {"question": "q"}, 1))["answer"] == "arrived"
-	channel.close()
+	assert (await channel.request_interaction("question", {"question": "q"}, 1))["answer"] == "arrived"
+	channel._close_run()
 	assert [item async for item in channel] == [{"type": "run_closed"}]
 
 
 async def test_channel_ownership_and_identity_are_not_reused():
 	channel = InteractionChannel()
 	with pytest.raises(RuntimeError, match="bound run"):
-		await channel.request("question", {}, 1)
+		await channel.request_interaction("question", {}, 1)
 	with pytest.raises(ValueError, match="run_id"):
-		channel.bind("")
-	channel.bind("first")
+		channel._bind_run("")
+	channel._bind_run("first")
 	with pytest.raises(RuntimeError, match="already bound"):
-		channel.bind("second")
+		channel._bind_run("second")
 	for kind, fields, timeout in [("other", {}, 1), ("question", {}, 0), ("question", {"request_id": "fake"}, 1)]:
 		with pytest.raises(ValueError):
-			await channel.request(kind, fields, timeout)
+			await channel.request_interaction(kind, fields, timeout)
 	with pytest.raises(ValueError):
-		channel.close("timeout")
-	channel.close()
+		channel._close_run("timeout")
+	channel._close_run()
 
 
 async def test_only_one_outbound_consumer_can_wait():
@@ -123,7 +123,7 @@ async def test_only_one_outbound_consumer_can_wait():
 	await asyncio.sleep(0)
 	with pytest.raises(RuntimeError, match="one outbound consumer"):
 		await anext(channel)
-	channel.close()
+	channel._close_run()
 	assert await reader == {"type": "run_closed"}
 
 
@@ -131,8 +131,9 @@ async def test_only_one_outbound_consumer_can_wait():
 	"options", [{"approval_queue": object()}, {"response_queue": object()}, {"interaction_channel": object()}]
 )
 def test_old_run_options_and_untyped_channels_are_rejected(options):
-	with pytest.raises(TypeError):
-		RunOptions.from_dict(options)
+	with pytest.raises(InvalidArgumentError if "interaction_channel" in options else TypeError):
+		RunOptions(**options)
+	assert not hasattr(RunOptions, "from_dict")
 
 
 async def test_parallel_step_contexts_share_channel_without_copying_pending_state():
@@ -156,9 +157,9 @@ async def test_parallel_step_contexts_share_channel_without_copying_pending_stat
 	channel = parent.runtime.interaction_channel
 	requests = [await anext(channel), await anext(channel)]
 	for request in reversed(requests):
-		channel.reply(request["request_id"], {"answer": request["question"]})
+		channel.reply_to_request(request["request_id"], reply={"answer": request["question"]})
 	assert [result.content["answer"] for result in await asyncio.gather(*tasks)] == ["0", "1"]
-	channel.close()
+	channel._close_run()
 	assert await anext(channel) == {"type": "run_closed"}
 
 
@@ -167,13 +168,13 @@ async def test_consumer_can_start_before_run_but_cannot_move_to_another_event_lo
 	reader = asyncio.create_task(anext(channel))
 	await asyncio.sleep(0)
 	with pytest.raises(RuntimeError, match="bound run"):
-		await channel.request("question", {"question": "too early"}, 1)
-	channel.bind("run")
+		await channel.request_interaction("question", {"question": "too early"}, 1)
+	channel._bind_run("run")
 
 	def wrong_loop():
 		return asyncio.run(anext(channel))
 
 	with pytest.raises(RuntimeError, match="cross event loops"):
 		await asyncio.to_thread(wrong_loop)
-	channel.close()
+	channel._close_run()
 	assert await reader == {"type": "run_closed"}

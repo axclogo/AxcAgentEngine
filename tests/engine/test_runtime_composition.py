@@ -6,8 +6,13 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from axc_agent_engine.bundles.default import create_agent, create_agent_host, create_runtime_kernel, runtime_plugins
-from axc_agent_engine.bundles.errors import RuntimeInitializationError
+from axc_agent_engine.bundles.default import (
+	create_agent,
+	create_host,
+	create_runtime_kernel,
+	runtime_plugins,
+	runtime_scope,
+)
 from axc_agent_engine.extensions.agent import AgentDefinition, AgentResources
 from axc_agent_engine.extensions.base import BasePlugin
 from axc_agent_engine.extensions.config_schema import config_schema
@@ -16,23 +21,32 @@ from axc_agent_engine.extensions.host import HostServices
 from axc_agent_engine.extensions.models import AgentModels
 from axc_agent_engine.extensions.runtime_services import (
 	AGENT_FACTORY,
+	AGENT_HOST_FACTORY,
 	AGENT_LOOKUP,
 	TOOL_EXECUTOR,
 )
 from axc_agent_engine.extensions.schema import LLMMessage, LLMResponse, RuntimeConfig
 from axc_agent_engine.extensions.tool_output import ToolOutput
 from axc_agent_engine.extensions.tool_result import ToolResult
+from axc_agent_engine.host import RuntimeInitializationError
 from axc_agent_engine.kernel import Kernel, ServiceKey
-from axc_agent_engine.plugins.agent_runtime.agent import Agent
-from axc_agent_engine.plugins.agent_runtime.host import AgentHost
-from axc_agent_engine.plugins.agent_runtime.plugin_manager import PluginManager
-from axc_agent_engine.plugins.agent_runtime.registry import PluginRegistry
-from axc_agent_engine.plugins.react.plugin import ReActPlugin
-from axc_agent_engine.plugins.react.turn import ToolCallFlow
-from axc_agent_engine.plugins.session_runtime.messages import MessageStore
-from axc_agent_engine.plugins.tool_runtime.tools.registry import ToolRegistry
+from axc_agent_engine.plugins.general.reasoning.react.plugin import ReActPlugin
+from axc_agent_engine.plugins.general.reasoning.react.turn import ToolCallFlow
+from axc_agent_engine.plugins.runtime.agent_runtime.agent import Agent
+from axc_agent_engine.plugins.runtime.agent_runtime.host import Host
+from axc_agent_engine.plugins.runtime.agent_runtime.plugin_manager import PluginManager
+from axc_agent_engine.plugins.runtime.agent_runtime.registry import PluginRegistry
+from axc_agent_engine.plugins.runtime.session_runtime.messages import MessageStore
+from axc_agent_engine.plugins.runtime.tool_runtime.tools.registry import ToolRegistry
 from tests.kernel.helpers import make_plugin
 from tests.manifests import behavior_manifest
+
+
+def _custom_host(parent, *, plugin_registry=None, plugins=()):
+	with runtime_scope(parent) as kernel:
+		host = kernel.require(AGENT_HOST_FACTORY)(kernel=kernel, plugin_registry=plugin_registry)
+		kernel.mount_sync(plugins)
+		return host
 
 
 def _capture_factory(key, original, calls):
@@ -62,10 +76,10 @@ async def test_engine_uses_every_registered_runtime_factory(tmp_path, mock_llm):
 	calls = Counter()
 	parent.mount_sync([_recording_plugin(plugin, baseline, calls) for plugin in runtime_plugins()])
 	registry = PluginRegistry()
-	registry.register(ReActPlugin)
-	engine = create_agent_host(services=HostServices(kernel=parent), plugin_registry=registry)
-	agent = _template(engine, tmp_path).instantiate(models=AgentModels(default=mock_llm))
-	assert await agent.chat("hello") == "hello"
+	registry.register_plugin(ReActPlugin)
+	engine = _custom_host(parent, plugin_registry=registry)
+	agent = await _template(engine, tmp_path).instantiate(models=AgentModels(default=mock_llm))
+	assert await agent.run("hello") == "hello"
 	for name in ("agent_host", "agent", "executor", "model_caller", "session", "tool_registry", "workflow"):
 		assert calls[f"runtime.{name}_factory"] == 1
 	await engine.close()
@@ -77,7 +91,7 @@ async def test_engine_uses_every_registered_runtime_factory(tmp_path, mock_llm):
 async def test_explicit_empty_kernel_does_not_install_default_providers():
 	kernel = Kernel()
 	with pytest.raises(RuntimeInitializationError, match="Missing service: runtime.agent_host_factory") as failure:
-		create_agent_host(services=HostServices(kernel=kernel))
+		_custom_host(kernel)
 	assert isinstance(failure.value.original, LookupError)
 	await failure.value.close()
 	with pytest.raises(LookupError, match="runtime.agent_factory"):
@@ -108,8 +122,8 @@ async def test_shared_parent_preserves_host_lookup_and_cleanup_isolation():
 		scope.defer(lambda: closed.append(lookup))
 
 	plugin = make_plugin("extension", extension, provides=(marker,), requires=(AGENT_LOOKUP,))
-	first = create_agent_host(services=HostServices(kernel=parent), runtime_plugins=(plugin,))
-	second = create_agent_host(services=HostServices(kernel=parent), runtime_plugins=(plugin,))
+	first = _custom_host(parent, plugins=(plugin,))
+	second = _custom_host(parent, plugins=(plugin,))
 	assert first.capabilities.require(marker).__self__ is first
 	assert second.capabilities.require(marker).__self__ is second
 	await first.close()
@@ -162,7 +176,7 @@ async def test_react_uses_replaced_tool_executor(mock_llm):
 		models=AgentModels(default=mock_llm),
 		kernel=kernel,
 	)
-	assert await agent.chat("run remote") == "done"
+	assert await agent.run("run remote") == "done"
 	assert calls == [{"id": "call", "name": "remote", "arguments": {}}]
 	await agent.close()
 	await kernel.close()
@@ -217,31 +231,29 @@ def _consumer_template(engine, tmp_path):
 
 def _consumer_registry():
 	registry = PluginRegistry()
-	registry.register(ReActPlugin)
-	registry.register(_ConsumerPlugin)
+	registry.register_plugin(ReActPlugin)
+	registry.register_plugin(_ConsumerPlugin)
 	return registry
 
 
 async def test_parent_shutdown_stops_work_before_agents_and_keeps_services_alive(tmp_path, mock_llm):
 	parent = create_runtime_kernel()
 	provider = make_plugin("record", _record_provider, provides=(_RECORD,))
-	engine = create_agent_host(
-		services=HostServices(kernel=parent), runtime_plugins=(provider,), plugin_registry=_consumer_registry()
-	)
-	agent = _consumer_template(engine, tmp_path).instantiate(models=AgentModels(default=mock_llm))
+	engine = _custom_host(parent, plugins=(provider,), plugin_registry=_consumer_registry())
+	agent = await _consumer_template(engine, tmp_path).instantiate(models=AgentModels(default=mock_llm))
 	record = engine.capabilities.require(_RECORD)
 	await parent.close()
 	assert record == ["stop", "agent", "provider"]
 	assert engine._closed and engine.list_agents() == []
 	with pytest.raises(RuntimeError, match="closed"):
-		await agent.chat("closed")
+		await agent.run("closed")
 	await engine.close()
 
 
 async def test_consumer_scope_blocks_provider_unmount_until_agent_unloaded(tmp_path, mock_llm):
 	provider = make_plugin("record", _record_provider, provides=(_RECORD,))
-	engine = create_agent_host(runtime_plugins=(provider,), plugin_registry=_consumer_registry())
-	_consumer_template(engine, tmp_path).instantiate(models=AgentModels(default=mock_llm))
+	engine = create_host(runtime_plugins=(provider,), plugin_registry=_consumer_registry())
+	await _consumer_template(engine, tmp_path).instantiate(models=AgentModels(default=mock_llm))
 	with pytest.raises(ValueError, match="dependants"):
 		await engine._kernel.unmount("record")
 	await engine.unload_agent("consumer")
@@ -249,7 +261,8 @@ async def test_consumer_scope_blocks_provider_unmount_until_agent_unloaded(tmp_p
 	await engine.close()
 
 
-async def test_failed_sync_composition_retains_retryable_async_cleanup():
+@pytest.mark.parametrize("custom_parent", [False, True])
+async def test_failed_sync_composition_retains_retryable_async_cleanup(custom_parent):
 	class SetupFailure(Exception):
 		pass
 
@@ -264,13 +277,20 @@ async def test_failed_sync_composition_retains_retryable_async_cleanup():
 		scope.defer(cleanup)
 		raise original
 
+	parent = create_runtime_kernel() if custom_parent else None
 	with pytest.raises(RuntimeInitializationError) as failure:
-		create_agent_host(runtime_plugins=(make_plugin("broken", setup),))
+		if parent is None:
+			create_host(runtime_plugins=(make_plugin("broken", setup),))
+		else:
+			_custom_host(parent, plugins=(make_plugin("broken", setup),))
 	assert failure.value.original is original and calls == []
 	with pytest.raises(BaseExceptionGroup, match="Scope cleanup"):
 		await failure.value.close()
 	await failure.value.close()
 	assert calls == ["cleanup", "cleanup"]
+	if parent is not None:
+		assert parent.require(AGENT_FACTORY)
+		await parent.close()
 
 
 @pytest.mark.parametrize("error_type", [KeyboardInterrupt, SystemExit])
@@ -282,7 +302,7 @@ async def test_sync_composition_preserves_termination_and_cleanup_handle(error_t
 		raise original
 
 	with pytest.raises(error_type) as failure:
-		create_agent_host(runtime_plugins=(make_plugin("stop", setup),))
+		create_host(runtime_plugins=(make_plugin("stop", setup),))
 	assert failure.value is original
 	await failure.value.runtime_initialization.close()
 	assert closed == [True]
@@ -295,12 +315,12 @@ async def test_failed_agent_binding_closes_plugins_before_releasing_consumer_sco
 
 	provider = make_plugin("record", _record_provider, provides=(_RECORD,))
 	registry = PluginRegistry()
-	registry.register(ReActPlugin)
-	registry.register(FailingConsumer)
-	engine = create_agent_host(runtime_plugins=(provider,), plugin_registry=registry)
+	registry.register_plugin(ReActPlugin)
+	registry.register_plugin(FailingConsumer)
+	engine = create_host(runtime_plugins=(provider,), plugin_registry=registry)
 	record = engine.capabilities.require(_RECORD)
 	with pytest.raises(ValueError, match="binding stopped"):
-		await _consumer_template(engine, tmp_path).instantiate_async(models=AgentModels(default=mock_llm))
+		await _consumer_template(engine, tmp_path).instantiate(models=AgentModels(default=mock_llm))
 	assert record == ["agent"]
 	assert not engine._pending_scopes and not engine._pending_plugin_closes
 	await engine._kernel.unmount("record")
@@ -310,7 +330,7 @@ async def test_failed_agent_binding_closes_plugins_before_releasing_consumer_sco
 
 def test_runtime_classes_never_choose_a_default_bundle(mock_llm):
 	with pytest.raises(TypeError, match="kernel"):
-		AgentHost()
+		Host()
 	with pytest.raises(ValueError, match="explicitly assembled resource scope"):
 		Agent(
 			[ReActPlugin()],
@@ -346,9 +366,7 @@ async def test_standalone_bundle_does_not_overwrite_explicit_scope_ownership(moc
 	await kernel.close()
 
 
-async def test_host_implementation_rejects_two_kernel_owners():
-	kernel = create_runtime_kernel()
-	with pytest.raises(ValueError, match="kernel directly"):
-		AgentHost(kernel=kernel, services=HostServices(kernel=kernel))
-	assert kernel.require(AGENT_FACTORY)
-	await kernel.close()
+@pytest.mark.parametrize("name", ["kernel", "workflow_runtime_factory"])
+def test_host_services_rejects_plugin_assembly_options(name):
+	with pytest.raises(TypeError, match=name):
+		HostServices(**{name: object()})

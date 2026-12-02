@@ -1,0 +1,7 @@
+name: arithmetic
+system_prompt: Calculate the exact answer and call submit_task_result with output 5 and completed_requirements [sum].
+runtime:
+  strategy: react
+plugins:
+  react:
+    enabled: true

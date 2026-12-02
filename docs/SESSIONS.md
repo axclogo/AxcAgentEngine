@@ -1,13 +1,13 @@
 # Session Operations
 
-`plugins.sessions` lets an Agent read, message, stop, and create host-owned
+`plugins.general.coordination.sessions` lets an Agent read, message, stop, and create host-owned
 sessions. It is a plugin over a host service. The engine maintains scoped Agent
 conversation history through `SessionManager` and optional `MessagePersistence`;
 the host owns user-visible session records, user tables and authorization.
 
 ## Sessions and engineering tasks
 
-| | Contract tasks | `plugins.sessions` |
+| | Contract tasks | `plugins.general.coordination.sessions` |
 | --- | --- | --- |
 | Object | A versioned engineering objective | A durable user-visible session |
 | Authority | Host scope, inherited contract and capability policy | Per-target host authorization and capability |
@@ -23,7 +23,7 @@ engineering task acceptance. See [Task runtime](TASK_RUNTIME.md).
 Mount an object implementing `SessionService` at `sessions.service`:
 
 ```python
-template.instantiate(
+agent = await template.instantiate(
     models=models,
     mounts={"sessions.service": my_session_service},
 )
@@ -128,19 +128,22 @@ dispatch. `session_send` and `session_create` always subscribe by default.
 
 ### Notice module
 
-Use `axc_agent_engine.plugins.sessions` for the shared decisions:
+Use `axc_agent_engine.plugins.general.coordination.sessions.host` for the shared decisions:
 
 ```python
-from axc_agent_engine.plugins.sessions import CALLER_STATES, NOTICE_STATUSES, decide, format_notice, notice_id
+from axc_agent_engine.plugins.general.coordination.sessions.host import (
+    CALLER_STATES, NOTICE_STATUSES, build_notice_id,
+    decide_notice_delivery, format_completion_notice,
+)
 
-message_id = notice_id(target_session_id, target_run_id)
-text = format_notice(title=..., agent_name=..., status="done", last_reply=...)
-action = decide(caller_state="idle", auto_wakeups=3, max_wakeups=100)
+message_id = build_notice_id(target_session_id, target_run_id)
+text = format_completion_notice(title=..., agent_name=..., status="done", last_reply=...)
+action = decide_notice_delivery(caller_state="idle", auto_wakeups=3, max_wakeups=100)
 # action: "start" | "inject" | "hold" | "drop"
 ```
 
-`format_notice` renders the three-line notice; `max_chars` defaults to 4000 and
-appends `…（已截断）` when needed. `decide` returns:
+`format_completion_notice` renders the three-line notice; `max_chars` defaults to 4000 and
+appends `…（已截断）` when needed. `decide_notice_delivery` returns:
 
 | caller_state | condition | action |
 | --- | --- | --- |
@@ -183,7 +186,7 @@ plugins:
 
 `max_wakeups` accepts integers from 0 to 100000; 0 disables the limit.
 `max_active` accepts 1 to 256; `max_depth` accepts 1 to 20. Invalid values fail
-Agent loading with `ConfigValueError`. `runtime.max_rounds` defaults to 500 and
+Agent loading with `ConfigError`. `runtime.max_rounds` defaults to 500 and
 accepts 1 to 100000.
 
 `allow_operate: false` removes `session_send` and `session_stop`.
@@ -203,7 +206,7 @@ runtime:
 into the new Session history before returning. The new Session contains system,
 assistant `tool_calls`, and `tool` messages from the cut; hosts no longer need to
 reconstruct branch history from transcript text. `session_provenance` and other
-host metadata still must be supplied on every later `stream`/`resume_stream`.
+host metadata still must be supplied on every later `stream_run`/`stream_resume_run`.
 
 ### Fork failure recovery
 
@@ -215,15 +218,15 @@ that cleanup fails, the original exception is re-raised with a `ForkFailure`
 attached.
 
 ```python
-from axc_agent_engine.extensions.checkpoint import fork_failure_of
+from axc_agent_engine.host import fork_failure_of
 
 try:
     branch = await agent.fork_run(run_id, checkpoint_id, metadata=identity)
-except Exception as error:
+except OSError as error:
     failure = fork_failure_of(error)
     if failure is not None and not failure.cleaned:
         # Retry after the checkpoint/message store recovers. Idempotent.
-        result = await agent.discard_fork(failure)
+        result = await agent.discard_fork(failure.branch_run_id, branch_session_id=failure.branch_session_id)
         assert result.cleaned
     raise  # Cleanup does not turn the failed fork into success.
 ```
@@ -238,9 +241,10 @@ process crash between the two writes cannot produce a `ForkFailure`; the host
 must discover the orphan from its checkpoint and session stores. An uncertain
 storage result is reported through the attached failure.
 
-`Agent.can_rewind(session_id, before_run_id)` and
-`Agent.rewind_session(session_id, before_run_id=...)` restore the history that
-was loaded when that run started. The engine records that history position in
+`await agent.can_rewind(session_id, before_run_id=run_id)` only checks whether
+the run's starting history can be restored; it does not change the session.
+`await agent.rewind_session(session_id, before_run_id=run_id)` restores the history
+that was loaded when that run started. The engine records that history position in
 the run's start checkpoint; it survives restart when the host provides a durable
 `CheckpointStore`. Rewind:
 
@@ -272,7 +276,7 @@ conversation/lineage instead of attaching identity to the old cut.
 4. Persist provenance with each dispatch and reinject it on every run,
    resume, and fork.
 5. Enforce `max_active` atomically in `send` and `create`.
-6. Use `format_notice`/`notice_id` and `decide` for completion notices; persist
+6. Use `format_completion_notice`/`build_notice_id` and `decide_notice_delivery` for completion notices; persist
    `auto_wakeups`, increment it for both `start` and `inject`, reset it on user
    input, and pass `turn_origin`. On `hold`, write the notice but do not deliver
    it or start a turn.

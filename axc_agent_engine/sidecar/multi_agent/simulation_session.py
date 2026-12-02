@@ -8,12 +8,17 @@ from typing import Any
 
 from axc_agent_engine.sidecar.multi_agent.scheduler.round_robin import RoundRobinScheduler
 from axc_agent_engine.sidecar.multi_agent.shared_context import SharedContext
-from axc_agent_engine.sidecar.simulation.adapters import AgentPolicyAdapter
-from axc_agent_engine.sidecar.simulation.interfaces import (
+from axc_agent_engine.sidecar.simulation import (
 	AgentPolicy,
+	AgentPolicyAdapter,
+	Scenario,
+	SimulationReport,
+	SimulationRunner,
+	SimulationScheduling,
+	SimulationStep,
+	SimulationWorld,
+	WorldState,
 )
-from axc_agent_engine.sidecar.simulation.models import Scenario, SimulationReport, SimulationStep, WorldState
-from axc_agent_engine.sidecar.simulation.runner import SimulationRunner, SimulationScheduling, SimulationWorld
 
 
 class SchedulerActorSelector:

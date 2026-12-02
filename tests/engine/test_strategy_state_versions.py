@@ -13,12 +13,13 @@ from axc_agent_engine.adapters.storage.checkpoints import InMemoryCheckpointStor
 from axc_agent_engine.extensions.checkpoint import Checkpoint
 from axc_agent_engine.extensions.config_schema import config_schema
 from axc_agent_engine.extensions.events import Event
-from axc_agent_engine.extensions.execution import ExecutionServices
 from axc_agent_engine.extensions.host import HostServices
 from axc_agent_engine.extensions.models import AgentModels
+from axc_agent_engine.extensions.run_request import RunOptions
 from axc_agent_engine.extensions.strategy import ExecutionStrategyPlugin
 from axc_agent_engine.plugin_support.testing import assert_stream_contract
-from axc_agent_engine.plugins.agent_runtime.registry import PluginRegistry
+from axc_agent_engine.plugins.runtime.agent_runtime.registry import PluginRegistry
+from tests.docs.models import ScriptedModel
 from tests.host import host_engine
 from tests.manifests import behavior_manifest
 
@@ -52,23 +53,21 @@ class Reader(Writer):
 		return Loop()
 
 
-def host(path, plugin, store, provider):
+async def host(path, plugin, store, provider):
 	registry = PluginRegistry()
-	registry.register(plugin)
-	engine = host_engine(
-		plugin_registry=registry, services=HostServices(execution=ExecutionServices(checkpoint_store=store))
-	)
-	agent = engine.load_agent_template(str(path)).instantiate(models=AgentModels(default=provider))
+	registry.register_plugin(plugin)
+	engine = host_engine(plugin_registry=registry, services=HostServices(checkpoint_store=store))
+	agent = await engine.load_agent_template(str(path)).instantiate(models=AgentModels(default=provider))
 	return engine, agent
 
 
 async def _write_checkpoint(path, destination):
 	store = InMemoryCheckpointStore()
-	engine, agent = host(path, Writer, store, object())
+	engine, agent = await host(path, Writer, store, ScriptedModel([]))
 	try:
-		async for _ in agent.stream("saved in another process", metadata={"run_id": "old"}):
+		async for _ in agent.stream_run("saved in another process", options=RunOptions(run_id="old")):
 			pass
-		checkpoint = await store.latest("old")
+		checkpoint = await store.find_latest_checkpoint("old")
 		destination.write_text(json.dumps(checkpoint.to_dict()))
 	finally:
 		await engine.close()
@@ -80,23 +79,23 @@ async def test_restore_snapshot_from_previous_process(tmp_path, mock_llm):
 	await asyncio.to_thread(
 		subprocess.run, [sys.executable, "-m", __name__, str(path), str(saved)], check=True, timeout=10
 	)
-	checkpoint = Checkpoint(**json.loads(saved.read_text()))
+	checkpoint = Checkpoint.from_dict(json.loads(saved.read_text()))
 	assert checkpoint.state["state_version"] == 1
 	store = InMemoryCheckpointStore()
-	engine, agent = host(path, Reader, store, mock_llm)
+	engine, agent = await host(path, Reader, store, mock_llm)
 	try:
 		for run_id, state in [
 			("old", checkpoint.state),
 			("unversioned", {k: v for k, v in checkpoint.state.items() if k != "state_version"}),
 		]:
-			await store.save(replace(checkpoint, run_id=run_id, state=state))
+			await store.save_checkpoint(replace(checkpoint, run_id=run_id, state=state))
 			if run_id == "unversioned":
 				with pytest.raises(ValueError, match="state_version"):
-					await agent.resume(run_id)
-				assert (await store.latest(run_id)).sequence == checkpoint.sequence
+					await agent.resume_run(run_id)
+				assert (await store.find_latest_checkpoint(run_id)).sequence == checkpoint.sequence
 				continue
-			await assert_stream_contract(agent.resume_stream(run_id), content="saved in another process")
-			after = await store.latest(run_id)
+			await assert_stream_contract(agent.stream_resume_run(run_id), content="saved in another process")
+			after = await store.find_latest_checkpoint(run_id)
 			assert after.sequence > checkpoint.sequence
 			assert after.state["state_version"] == 2
 			assert after.state["strategy_state"] == {"current_key": "saved in another process"}
@@ -113,13 +112,13 @@ async def test_invalid_or_unsupported_snapshot_fails_before_loop(tmp_path, mock_
 	store = InMemoryCheckpointStore()
 	started = []
 	monkeypatch.setattr(Reader, "create_loop", lambda *args: started.append("created"))
-	checkpoint = Checkpoint(run_id="r", state={"strategy": "versioned", "state_version": version})
-	await store.save(checkpoint)
-	engine, agent = host(path, Reader, store, mock_llm)
+	checkpoint = Checkpoint(run_id="r", state={"system_prompt": "", "strategy": "versioned", "state_version": version})
+	await store.save_checkpoint(checkpoint)
+	engine, agent = await host(path, Reader, store, mock_llm)
 	try:
 		with pytest.raises(ValueError, match="state_version|cannot restore state version"):
-			await agent.resume("r")
-		assert await store.list("r") == [checkpoint]
+			await agent.resume_run("r")
+		assert await store.list_checkpoints("r") == [checkpoint]
 		assert started == []
 	finally:
 		await engine.close()
@@ -132,15 +131,18 @@ async def test_invalid_strategy_state_requires_explicit_migration(
 	path = tmp_path / "agent.yaml"
 	path.write_text("name: test\nplugins: {versioned: {enabled: true}}")
 	store = InMemoryCheckpointStore()
-	await store.save(
-		Checkpoint(run_id="r", state={"strategy": "versioned", "state_version": 1, "strategy_state": bad_state})
+	await store.save_checkpoint(
+		Checkpoint(
+			run_id="r",
+			state={"system_prompt": "", "strategy": "versioned", "state_version": 1, "strategy_state": bad_state},
+		)
 	)
 	if is_migration:
 		monkeypatch.setattr(Reader, "migrate_state", lambda *args: "wrong shape")
-	engine, agent = host(path, Reader, store, mock_llm)
+	engine, agent = await host(path, Reader, store, mock_llm)
 	try:
 		with pytest.raises(ValueError, match="dict or None"):
-			await agent.resume("r")
+			await agent.resume_run("r")
 	finally:
 		await engine.close()
 
@@ -160,13 +162,13 @@ async def test_legacy_round_cannot_run_on_unrelated_host_loop(tmp_path, mock_llm
 	path = tmp_path / "agent.yaml"
 	path.write_text("name: test\nplugins: {versioned: {enabled: true}}")
 	store = InMemoryCheckpointStore()
-	checkpoint = Checkpoint(run_id="legacy", kind="round", state={"messages": []})
-	await store.save(checkpoint)
-	engine, agent = host(path, Writer, store, mock_llm)
+	checkpoint = Checkpoint(run_id="legacy", kind="round", state={"system_prompt": "", "messages": []})
+	await store.save_checkpoint(checkpoint)
+	engine, agent = await host(path, Writer, store, mock_llm)
 	try:
 		with pytest.raises(ValueError, match="unnamed checkpoint"):
-			await agent.resume("legacy")
-		assert await store.list("legacy") == [checkpoint]
+			await agent.resume_run("legacy")
+		assert await store.list_checkpoints("legacy") == [checkpoint]
 		mock_llm.chat.assert_not_awaited()
 	finally:
 		await engine.close()

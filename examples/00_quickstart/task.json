@@ -1,0 +1,9 @@
+{
+  "scope_id": "demo",
+  "task_id": "sum",
+  "agent_name": "assistant",
+  "objective": "计算 2 + 3，并提交整数结果",
+  "requirements": [{"requirement_id": "sum", "revision": 1}],
+  "output_schema": {"type": "integer"},
+  "checks": [{"check_id": "sum-check", "verifier_id": "five", "requirement_ids": ["sum"]}]
+}

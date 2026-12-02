@@ -134,15 +134,16 @@ class Kernel:
 		try:
 			for plugin in ordered:
 				started.append(plugin.id)
-				result = (await asyncio.gather(self._activate(plugin), return_exceptions=True))[0]
+				activation = asyncio.create_task(self._activate(plugin))
+				try:
+					result = (await asyncio.gather(activation, return_exceptions=True))[0]
+				except asyncio.CancelledError as cancellation:
+					result = cancellation if activation.cancelled() else activation.exception()
+					if result is None:
+						result = cancellation
 				if isinstance(result, BaseException):
 					self._withdraw(started)
 					await self._rollback(result)
-		except asyncio.CancelledError:
-			if started and started[0] in self._plugins:
-				self._withdraw(started)
-			await self._cleanup_pending()
-			raise
 		finally:
 			self._mutating = False
 
@@ -153,7 +154,10 @@ class Kernel:
 		self._verify(plugin, scope)
 
 	async def _rollback(self, original: BaseException) -> None:
-		result = (await asyncio.gather(self._cleanup_pending(), return_exceptions=True))[0]
+		try:
+			result = (await asyncio.gather(self._cleanup_pending(), return_exceptions=True))[0]
+		except asyncio.CancelledError as cancellation:
+			raise BaseExceptionGroup("Activation failed and rollback interrupted", [original, cancellation]) from None
 		if isinstance(result, BaseException):
 			raise BaseExceptionGroup("Activation and rollback failed", [original, result])
 		raise original

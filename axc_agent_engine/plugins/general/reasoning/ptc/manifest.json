@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "id": "ptc",
+  "name": "PTC",
+  "description": "Programmatic Tool Calling (PTC): Compose registered tools in Python with loops, conditions and batches; return selected outputs. Focus: tool orchestration rather than CodeAct direct computation. Suitable for batch queries, multi-tool workflows and media quality aggregation. 在程序中组合注册工具，侧重批量调用、条件处理与结果筛选，适合多工具流程和媒体质检汇总。",
+  "version": "0.1.0",
+  "entrypoints": {
+    "behavior": {
+      "id": "ptc",
+      "dependencies": [],
+      "provides": [],
+      "requires": [
+        "runtime.program_loop_factory"
+      ]
+    }
+  }
+}

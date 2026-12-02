@@ -13,14 +13,14 @@ test-core-cov:
 		--cov=axc_agent_engine.kernel \
 		--cov=axc_agent_engine.bundles \
 		--cov=axc_agent_engine.extensions \
-		--cov=axc_agent_engine.plugins.agent_runtime \
-		--cov=axc_agent_engine.plugins.model_runtime \
-		--cov=axc_agent_engine.plugins.tool_runtime \
-		--cov=axc_agent_engine.plugins.session_runtime \
-		--cov=axc_agent_engine.plugins.workflow_runtime \
-		--cov=axc_agent_engine.plugins.task_runtime \
-		--cov=axc_agent_engine.plugins.react \
-		--cov=axc_agent_engine.plugins.por \
+		--cov=axc_agent_engine.plugins.runtime.agent_runtime \
+		--cov=axc_agent_engine.plugins.runtime.model_runtime \
+		--cov=axc_agent_engine.plugins.runtime.tool_runtime \
+		--cov=axc_agent_engine.plugins.runtime.session_runtime \
+		--cov=axc_agent_engine.plugins.runtime.workflow_runtime \
+		--cov=axc_agent_engine.plugins.runtime.task_runtime \
+		--cov=axc_agent_engine.plugins.general.reasoning.react \
+		--cov=axc_agent_engine.plugins.general.reasoning.por \
 		--cov=axc_agent_engine.adapters.storage \
 		--cov-report=term-missing:skip-covered \
 		--cov-fail-under=98 --cov-precision=2 -q

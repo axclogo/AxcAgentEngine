@@ -8,16 +8,17 @@ import asyncio
 import json
 import os
 import sys
+from dataclasses import asdict
 
 from axc_agent_engine.adapters.llm.client import OpenAIClient
 from axc_agent_engine.adapters.llm.config import LLMConfig
 from axc_agent_engine.adapters.llm.rate_limited import RateLimitedProvider
 from axc_agent_engine.adapters.observability.logging import setup_logging
-from axc_agent_engine.bundles.catalog import AVAILABLE_BUILTIN_PLUGINS
-from axc_agent_engine.bundles.default import create_agent_host
+from axc_agent_engine.bundles.catalog import BUILTIN_PLUGINS
+from axc_agent_engine.bundles.default import create_host
 from axc_agent_engine.extensions.events import EventType
 from axc_agent_engine.extensions.models import AgentModels
-from axc_agent_engine.plugins.agent_runtime.registry import PluginRegistry
+from axc_agent_engine.plugins.runtime.agent_runtime.registry import PluginRegistry
 
 
 def main() -> None:
@@ -51,12 +52,12 @@ async def _chat(agent_path: str) -> None:
 	"""Run an interactive terminal chat loop.
 	交互式对话循环。"""
 	provider = _provider_from_env()
-	engine = create_agent_host(plugin_registry=_cli_plugin_registry())
-	template = engine.load_agent_template(agent_path)
-	agent = template.instantiate(models=AgentModels(default=provider))
-	print(f"已加载 Agent: {agent.name}")
-	print("输入 /quit 退出\n")
+	host = create_host(plugin_registry=_cli_plugin_registry())
 	try:
+		template = host.load_agent_template(agent_path)
+		agent = await template.instantiate(models=AgentModels(default=provider))
+		print(f"已加载 Agent: {agent.name}")
+		print("输入 /quit 退出\n")
 		while True:
 			user_input = input("You: ").strip()
 			if not user_input:
@@ -64,7 +65,7 @@ async def _chat(agent_path: str) -> None:
 			if user_input in ("/quit", "/exit", "/q"):
 				break
 			print("Assistant: ", end="", flush=True)
-			async for event in agent.stream(user_input):
+			async for event in agent.stream_run(user_input):
 				if event.type == EventType.STREAM_DELTA:
 					print(event.content, end="", flush=True)
 				elif event.type == EventType.STREAM_END:
@@ -82,38 +83,48 @@ async def _chat(agent_path: str) -> None:
 	except (KeyboardInterrupt, EOFError):
 		print("\n再见!")
 	finally:
-		await engine.close()
+		await host.close()
+		await provider.close()
 
 
 def _serve(agent_path: str, port: int, agents_dir: str = "", *, host: str = "0.0.0.0") -> None:
 	"""Start the REST API server.
 	启动 REST API 服务。"""
 	try:
-		import uvicorn
-
-		from axc_agent_engine.adapters.api.app import create_app
+		asyncio.run(_serve_app(agent_path, port, agents_dir, bind_host=host))
 	except ImportError:
 		print("需要安装 API 依赖：pip install axc-agent-engine[api]")
 		sys.exit(1)
+
+
+async def _serve_app(agent_path: str, port: int, agents_dir: str | None, *, bind_host: str) -> None:
+	"""Load and close host resources on the server loop. 在服务循环内加载和关闭宿主资源。"""
+	import uvicorn
+
+	from axc_agent_engine.adapters.api.app import create_app
+
 	provider = _provider_from_env()
-	engine = create_agent_host(plugin_registry=_cli_plugin_registry())
-	# Preload the configured agent. 中文：预加载指定的 Agent
-	models = AgentModels(default=provider)
-	engine.load_agent_template(agent_path).instantiate(models=models)
-	app = create_app(engine, models=models, agents_dir=agents_dir or os.path.dirname(os.path.abspath(agent_path)))
-	print(f"API 服务启动: http://{host}:{port}")
-	print(f"Agent: {agent_path}")
-	uvicorn.run(app, host=host, port=port, log_level="info")
+	host = create_host(plugin_registry=_cli_plugin_registry())
+	try:
+		models = AgentModels(default=provider)
+		await host.load_agent_template(agent_path).instantiate(models=models)
+		app = create_app(host, models=models, agents_dir=agents_dir or os.path.dirname(os.path.abspath(agent_path)))
+		print(f"API 服务启动: http://{bind_host}:{port}")
+		print(f"Agent: {agent_path}")
+		await uvicorn.Server(uvicorn.Config(app, host=bind_host, port=port, log_level="info")).serve()
+	finally:
+		await host.close()
+		await provider.close()
 
 
 async def _inspect(agent_path: str) -> None:
-	engine = create_agent_host(plugin_registry=_cli_plugin_registry())
+	host = create_host(plugin_registry=_cli_plugin_registry())
 	provider = _provider_from_env(require_credentials=False)
 	try:
-		agent = engine.load_agent_template(agent_path).instantiate(models=AgentModels(default=provider))
-		print(json.dumps(agent.inspect(), ensure_ascii=False, indent=2))
+		agent = await host.load_agent_template(agent_path).instantiate(models=AgentModels(default=provider))
+		print(json.dumps(asdict(agent.inspect()), ensure_ascii=False, indent=2))
 	finally:
-		await engine.close()
+		await host.close()
 		await provider.close()
 
 
@@ -134,13 +145,13 @@ def _cli_plugin_registry() -> PluginRegistry:
 	CLI host explicitly allows all builtin plugins; Agent YAML then chooses enabled ones.
 	"""
 	registry = PluginRegistry()
-	registry.register_many(AVAILABLE_BUILTIN_PLUGINS.values())
+	registry.register_plugins(BUILTIN_PLUGINS.values())
 	return registry
 
 
 def _provider_from_config(config: LLMConfig):
 	provider = OpenAIClient(config)
-	if config.max_concurrent_requests > 0 or config.requests_per_minute > 0:
+	if config.max_concurrent_requests is not None or config.requests_per_minute is not None:
 		return RateLimitedProvider(
 			provider,
 			max_concurrent=config.max_concurrent_requests,

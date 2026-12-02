@@ -14,8 +14,8 @@ from axc_agent_engine.extensions.errors import (
 	RetryableProviderError,
 )
 from axc_agent_engine.extensions.execution import ExecutionConfig, ExecutionContext
-from axc_agent_engine.plugins.agent_runtime.plugin_manager import PluginManager
-from axc_agent_engine.plugins.model_runtime.caller import LLMCaller
+from axc_agent_engine.plugins.runtime.agent_runtime.plugin_manager import PluginManager
+from axc_agent_engine.plugins.runtime.model_runtime.caller import LLMCaller
 
 
 class UnreadBody(httpx.AsyncByteStream):

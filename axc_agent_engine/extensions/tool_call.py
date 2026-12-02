@@ -2,6 +2,15 @@
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
+from typing import TYPE_CHECKING
+
+from axc_agent_engine.extensions.errors import HostActionRequiredError
+from axc_agent_engine.kernel import ServiceKey
+
+if TYPE_CHECKING:
+	from axc_agent_engine.extensions.execution import ExecutionContext
+
 from dataclasses import dataclass, field
 
 from axc_agent_engine.extensions.approval import ToolApproval
@@ -25,16 +34,8 @@ class ToolCallRuntime:
 	approval_preview: dict = field(default_factory=dict)
 
 
-class FilePreviewError(ValueError):
+class FilePreviewError(HostActionRequiredError, ValueError):
 	"""A dry run failed before requesting approval. 审批请求前试运行失败。"""
 
-
-from collections.abc import Awaitable, Callable
-from typing import TYPE_CHECKING
-
-from axc_agent_engine.kernel import ServiceKey
-
-if TYPE_CHECKING:
-	from axc_agent_engine.extensions.execution import ExecutionContext
 
 TOOL_PREVIEW = ServiceKey[Callable[["ExecutionContext", dict], Awaitable[list[dict]]]]("tools.preview")

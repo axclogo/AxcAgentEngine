@@ -9,7 +9,7 @@ from axc_agent_engine.extensions.events import EventType
 from axc_agent_engine.extensions.models import AgentModels
 from axc_agent_engine.extensions.schema import LLMStreamChunk, LLMUsage, ToolDefinition
 from axc_agent_engine.extensions.tool_output import ToolOutput
-from axc_agent_engine.plugins.agent_runtime.registry import PluginRegistry
+from axc_agent_engine.plugins.runtime.agent_runtime.registry import PluginRegistry
 from tests.host import host_engine
 from tests.manifests import behavior_manifest
 
@@ -83,21 +83,21 @@ class RoutingToolPlugin(BasePlugin):
 		]
 
 
-def _agent(tmp_path, provider, routing_mode: str, with_tool: bool = False):
+async def _agent(tmp_path, provider, routing_mode: str, with_tool: bool = False):
 	import yaml
 
-	from axc_agent_engine.plugins.por.plugin import PORPlugin
-	from axc_agent_engine.plugins.react.plugin import ReActPlugin
+	from axc_agent_engine.plugins.general.reasoning.por.plugin import PORPlugin
+	from axc_agent_engine.plugins.general.reasoning.react.plugin import ReActPlugin
 
 	strategy = ReActPlugin if routing_mode == "react_only" else PORPlugin
 	registry = PluginRegistry()
-	registry.register(strategy)
+	registry.register_plugin(strategy)
 	plugins = {strategy.name: {"enabled": True}}
 	if strategy is PORPlugin:
 		plugins["por"]["mode"] = routing_mode
 	if with_tool:
 		RoutingToolPlugin.invocations = []
-		registry.register(RoutingToolPlugin)
+		registry.register_plugin(RoutingToolPlugin)
 		plugins["routing_tool"] = {"enabled": True}
 	path = tmp_path / f"routing_{routing_mode}.yaml"
 	path.write_text(
@@ -111,7 +111,7 @@ def _agent(tmp_path, provider, routing_mode: str, with_tool: bool = False):
 		)
 	)
 	engine = host_engine(plugin_registry=registry)
-	agent = engine.load_agent_template(str(path)).instantiate(models=AgentModels(default=provider))
+	agent = await engine.load_agent_template(str(path)).instantiate(models=AgentModels(default=provider))
 	return engine, agent
 
 
@@ -123,9 +123,9 @@ async def test_auto_mode_hands_structured_plan_to_real_por_runtime(tmp_path):
 			{"content": "routed final summary"},
 		]
 	)
-	engine, agent = _agent(tmp_path, provider, "auto")
+	engine, agent = await _agent(tmp_path, provider, "auto")
 	try:
-		events = [event async for event in agent.stream("route this task", session_id="por-auto")]
+		events = [event async for event in agent.stream_run("route this task", session_id="por-auto")]
 	finally:
 		await engine.close()
 
@@ -139,9 +139,9 @@ async def test_auto_mode_hands_structured_plan_to_real_por_runtime(tmp_path):
 
 async def test_react_only_treats_structured_plan_as_final_answer(tmp_path):
 	provider = RoutingProvider([{"content": PLAN_CONTENT}])
-	engine, agent = _agent(tmp_path, provider, "react_only")
+	engine, agent = await _agent(tmp_path, provider, "react_only")
 	try:
-		events = [event async for event in agent.stream("do not enter por")]
+		events = [event async for event in agent.stream_run("do not enter por")]
 	finally:
 		await engine.close()
 
@@ -167,9 +167,9 @@ async def test_tool_call_takes_precedence_over_plan_like_content(tmp_path):
 			{"content": "react continued after tool"},
 		]
 	)
-	engine, agent = _agent(tmp_path, provider, "auto", with_tool=True)
+	engine, agent = await _agent(tmp_path, provider, "auto", with_tool=True)
 	try:
-		events = [event async for event in agent.stream("use the requested tool")]
+		events = [event async for event in agent.stream_run("use the requested tool")]
 	finally:
 		await engine.close()
 

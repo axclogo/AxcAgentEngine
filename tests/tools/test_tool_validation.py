@@ -2,9 +2,11 @@
 
 import pytest
 
+from axc_agent_engine.extensions.errors import SchemaError
 from axc_agent_engine.extensions.schema import ToolDefinition
 from axc_agent_engine.extensions.tool_output import ToolOutput
-from axc_agent_engine.plugins.tool_runtime.tools.executor import ToolArgumentValidator, execute_tool
+from axc_agent_engine.plugins.runtime.tool_runtime.tools.executor import execute_tool
+from axc_agent_engine.plugins.runtime.tool_runtime.tools.validation import ToolArgumentValidator
 
 
 class TestValidateArguments:
@@ -172,23 +174,25 @@ class TestValidateArguments:
 		err = self.validator.validate(tool, {"config": [1, 2]})
 		assert "type mismatch" in err
 
-	def test_none_value_passes(self):
+	def test_none_requires_explicit_nullable_type(self):
 		tool = self._make_tool(
 			{
 				"type": "object",
 				"properties": {"name": {"type": "string"}},
 			}
 		)
-		assert self.validator.validate(tool, {"name": None}) is None
+		assert "type mismatch" in self.validator.validate(tool, {"name": None})
 
-	def test_unknown_type_passes(self):
+	@pytest.mark.parametrize("kind", ["custom_type", ["string", "custom_type"], [], None])
+	def test_unknown_type_is_a_configuration_error(self, kind):
 		tool = self._make_tool(
 			{
 				"type": "object",
-				"properties": {"x": {"type": "custom_type"}},
+				"properties": {"x": {"type": kind}},
 			}
 		)
-		assert self.validator.validate(tool, {"x": "anything"}) is None
+		with pytest.raises(SchemaError, match="Invalid tool parameter schema"):
+			self.validator.validate(tool, {"x": "anything"})
 
 	def test_extra_fields_ignored(self):
 		tool = self._make_tool(
@@ -263,3 +267,31 @@ class TestExecuteToolValidation:
 		result = await execute_tool(tool, {"count": "not-int"}, "call-4")
 		assert not result.success
 		assert "type mismatch" in result.error
+
+
+@pytest.mark.parametrize("declared", ["str", ["string", "unknown"], []])
+def test_direct_execution_validator_rejects_omitted_optional_type(declared):
+	tool = ToolDefinition(name="write", parameters={"type": "object", "properties": {"unit": {"type": declared}}})
+	with pytest.raises(SchemaError, match="Invalid tool parameter schema"):
+		ToolArgumentValidator().validate(tool, {})
+
+
+@pytest.mark.parametrize(
+	"choices,value,accepted",
+	[
+		([1], 1.0, True),
+		([True], True, True),
+		([None], None, True),
+		([{"enabled": True}], {"enabled": 1}, False),
+		([[1]], [True], False),
+	],
+)
+def test_enum_rule_uses_json_value_equality(choices, value, accepted):
+	tool = ToolDefinition(name="choice", parameters={"type": "object", "properties": {"value": {"enum": choices}}})
+	assert (ToolArgumentValidator().validate(tool, {"value": value}) is None) is accepted
+
+
+@pytest.mark.parametrize("value,accepted", [(1.0, True), (-2.0, True), (1.5, False), (True, False), (None, False)])
+def test_integer_rule_uses_json_numeric_types(value, accepted):
+	tool = ToolDefinition(name="integer", parameters={"type": "object", "properties": {"value": {"type": "integer"}}})
+	assert (ToolArgumentValidator().validate(tool, {"value": value}) is None) is accepted

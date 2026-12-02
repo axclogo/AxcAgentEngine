@@ -39,8 +39,8 @@
 
 - 一种旁路能力一个目录。
   One sidecar capability owns one directory.
-- 根目录只保留聚合导出，不放具体实现。
-  The root package only aggregates exports and must not hold feature implementation.
+- 根包只作命名空间，不聚合导出；每个应用包的 `__init__.py` 是唯一公开导入入口。
+  The root is a pure namespace. Import public APIs from each application package, never private modules.
 - 旁路能力优先保持纯数据输入输出，避免依赖运行中 Agent 内部状态。
   Sidecar capabilities should prefer explicit data input/output and avoid depending on live Agent internals.
 - 代码是负债，功能才是价值；新增旁路前必须确认它不能放在已有目录内。
@@ -49,3 +49,28 @@
   Comments and docstrings must be bilingual so Chinese maintainers and English ecosystem tooling can both read them.
 
 Semantic stop conditions for debate, backcast and retrospective require an injected utility model unless the host supplies an explicit stop condition. Model and protocol failures propagate; no fallback persona, post or speaker is invented.
+
+可选宿主接口仅以 `None` 表示未提供。已注入的 embedding provider、评测 judge、报告模型/生成器、调度器和停止条件，即使实现了 `__len__` 且当前内容为空，也会按原实例调用；不会因为真值为假改选默认实现。对象生命周期仍归宿主。
+Optional host interfaces use only `None` to mean absent. Injected embedding providers, evaluation judges, report models/generators, schedulers and stop conditions remain selected even when they implement `__len__` and currently contain no entries. Their lifecycle remains host-owned.
+
+## Host guides / 宿主指南
+
+- [agent_selector](agent_selector/README.md)
+- [cost_optimizer](cost_optimizer/README.md)
+- [distiller](distiller/README.md)
+- [failure_miner](failure_miner/README.md)
+- [orchestration](orchestration/README.md)
+- [eval](eval/README.md)
+- [simulation](simulation/README.md)
+- [multi_agent](multi_agent/README.md)
+
+| Application / 应用 | Public import / 唯一公开导入 | Contract / 契约 |
+| --- | --- | --- |
+| agent_selector | `axc_agent_engine.sidecar.agent_selector` | [Exports, returns, errors and effects / 导出、返回、异常、副作用](agent_selector/README.md) |
+| cost_optimizer | `axc_agent_engine.sidecar.cost_optimizer` | [Exports, returns, errors and effects / 导出、返回、异常、副作用](cost_optimizer/README.md) |
+| distiller | `axc_agent_engine.sidecar.distiller` | [Exports, returns, errors and effects / 导出、返回、异常、副作用](distiller/README.md) |
+| failure_miner | `axc_agent_engine.sidecar.failure_miner` | [Exports, returns, errors and effects / 导出、返回、异常、副作用](failure_miner/README.md) |
+| orchestration | `axc_agent_engine.sidecar.orchestration` | [Exports, returns, errors and effects / 导出、返回、异常、副作用](orchestration/README.md) |
+| eval | `axc_agent_engine.sidecar.eval` | [Exports, returns, errors and effects / 导出、返回、异常、副作用](eval/README.md) |
+| multi_agent | `axc_agent_engine.sidecar.multi_agent` | [Exports, returns, errors and effects / 导出、返回、异常、副作用](multi_agent/README.md) |
+| simulation | `axc_agent_engine.sidecar.simulation` | [Exports, returns, errors and effects / 导出、返回、异常、副作用](simulation/README.md) |

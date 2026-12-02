@@ -21,7 +21,7 @@ def _validate_risk(value: str) -> None:
 
 @dataclass(frozen=True)
 class ToolDeclaration:
-	"""One potential tool, including configuration-gated tools. 包括受配置控制的潜在工具。"""
+	"""Static availability: loadable selects by name; condition describes automatic gates. 静态声明：可选名加载及出现条件。"""
 
 	name: str
 	display_name: str
@@ -29,8 +29,14 @@ class ToolDeclaration:
 	capability: str = ""
 	risk_level: DeclarationRisk = "safe"
 	produces_file_changes: bool = False
+	loadable: bool = dataclass_field(default=False, kw_only=True)
+	condition: str = dataclass_field(default="", kw_only=True)
 
 	def __post_init__(self) -> None:
+		if type(self.loadable) is not bool:
+			raise PluginInitError("loadable must be a boolean")
+		if not isinstance(self.condition, str):
+			raise PluginInitError("condition must be a string")
 		_validate_label(self.name, "tool name")
 		_validate_label(self.display_name, "display_name")
 		_validate_label(self.description, "description")

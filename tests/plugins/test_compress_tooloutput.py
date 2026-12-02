@@ -11,7 +11,7 @@ from axc_agent_engine.extensions import PluginContext
 from axc_agent_engine.extensions.execution import ExecutionContext
 from axc_agent_engine.extensions.resources import ResourceRegistry
 from axc_agent_engine.extensions.tool_output import ToolOutput
-from axc_agent_engine.plugins.compress.plugin import CompressPlugin
+from axc_agent_engine.plugins.general.context.compress.plugin import CompressPlugin
 from tests.models import TextProvider
 
 
@@ -54,7 +54,7 @@ class TestCompressPluginPostToolCall:
 		ctx.services.artifact_store = store
 		result = await p.post_tool_call(ctx, "file_read", {}, ToolOutput.text("x" * 1000), 30)
 		assert result.artifacts
-		assert (await store.read(result.artifacts[0].id, limit=5)).content == "xxxxx"
+		assert (await store.read_artifact(result.artifacts[0].id, limit=5)).content == "xxxxx"
 
 	@pytest.mark.asyncio
 	async def test_externalized_large_output_keeps_summary_and_artifact_refs_for_context(self):
@@ -71,12 +71,12 @@ class TestCompressPluginPostToolCall:
 		assert result.context_view().startswith("raw payload")
 		assert result.artifacts[0].id in result.context_view()
 		assert result.metadata["externalized"] is True
-		assert (await store.read(result.artifacts[0].id, limit=11)).content == "raw payload"
+		assert (await store.read_artifact(result.artifacts[0].id, limit=11)).content == "raw payload"
 
 	@pytest.mark.asyncio
 	async def test_post_tool_call_propagates_externalization_failure(self):
 		class FailingArtifactStore:
-			async def put_text(self, content, metadata=None, *, kind="text", run_id="", durable=False, expires_at=None):
+			async def write_text(self, content, metadata=None, *, kind="text", lifetime=None):
 				raise RuntimeError("store unavailable")
 
 		p = CompressPlugin()
@@ -314,7 +314,7 @@ class TestCompressPluginRecall:
 class TestSafetyPluginWithToolOutput:
 	@pytest.mark.asyncio
 	async def test_pii_masking_on_tooloutput_text(self):
-		from axc_agent_engine.plugins.safety.plugin import SafetyPlugin
+		from axc_agent_engine.plugins.general.governance.safety.plugin import SafetyPlugin
 
 		p = SafetyPlugin()
 		p.initialize({"pii_masking": True}, None)
@@ -325,7 +325,7 @@ class TestSafetyPluginWithToolOutput:
 
 	@pytest.mark.asyncio
 	async def test_pii_masking_on_summary(self):
-		from axc_agent_engine.plugins.safety.plugin import SafetyPlugin
+		from axc_agent_engine.plugins.general.governance.safety.plugin import SafetyPlugin
 
 		p = SafetyPlugin()
 		p.initialize({"pii_masking": True}, None)
@@ -335,7 +335,7 @@ class TestSafetyPluginWithToolOutput:
 
 	@pytest.mark.asyncio
 	async def test_no_masking_when_disabled(self):
-		from axc_agent_engine.plugins.safety.plugin import SafetyPlugin
+		from axc_agent_engine.plugins.general.governance.safety.plugin import SafetyPlugin
 
 		p = SafetyPlugin()
 		p.initialize({"pii_masking": False}, None)
@@ -346,7 +346,7 @@ class TestSafetyPluginWithToolOutput:
 	@pytest.mark.asyncio
 	async def test_json_content_not_masked(self):
 		"""PII masking only applies to str content."""
-		from axc_agent_engine.plugins.safety.plugin import SafetyPlugin
+		from axc_agent_engine.plugins.general.governance.safety.plugin import SafetyPlugin
 
 		p = SafetyPlugin()
 		p.initialize({"pii_masking": True}, None)

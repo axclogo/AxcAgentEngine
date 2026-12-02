@@ -11,9 +11,9 @@ python -m pip install -e ".[all,dev]"
 pre-commit install
 ```
 
-`all` 包含 HTTP API、MCP 和可选 Burr 集成，便于完整回归；不需要的部署环境按[快速上手](GETTING_STARTED.md)选择依赖。
+`all` 包含 HTTP API、MCP、可选 Burr 和文索知识库集成，便于完整回归；文索依赖使用 PyPI 正式发行包，不以跳过可选用例代替验收。不需要的部署环境按[快速上手](GETTING_STARTED.md)选择依赖。
 
-遵守 [AGENTS.md](../AGENTS.md) 的模块边界、代码规模、明确失败和资源归属规则。代码改动应覆盖实际行为与复现路径；文档调整遵守[文档规范](README.md#写什么删什么)，不生成过程报告或变更日志。
+遵守 [AGENTS.md](../AGENTS.md) 的模块边界、代码规模、明确失败和资源归属规则。代码改动应覆盖实际行为与复现路径；文档调整遵守[文档规范](README.md#写什么删什么)，不生成过程报告；公开破坏性变更必须更新 CHANGELOG 和 MIGRATION。
 
 ## 按改动选择验证
 
@@ -25,7 +25,7 @@ pre-commit install
 | 工具、模型或存储 | `tests/tools`、`tests/llm`、`tests/storage` |
 | 任务与规划 | `tests/tasks`、`tests/planning` |
 | HTTP 接口 | `tests/api`，同时修改 [API 文档](API.md) |
-| 文档 | 本地文件与章节链接、示例导入、`tests/boundaries/test_plugin_layout.py`；完整示例实际运行 |
+| 文档 | `tests/docs` 实际执行快速开始与全部示例，本地文件与章节链接、示例导入、`tests/boundaries/test_plugin_layout.py`；完整示例实际运行 |
 
 插件开发还应覆盖实际依赖、初始化/清理失败和资源所有权；参见[插件开发指南](PLUGIN_DEVELOPMENT.md)。修复缺陷保留对应回归，不为无行为变化的文案添加业务测试。
 
@@ -79,7 +79,7 @@ uv pip check --python "$work/verify/bin/python"
 
 mkdir "$work/check"
 cp -R tests examples docs "$work/check"
-cp pyproject.toml Makefile README.md AGENTS.md LICENSE NOTICE "$work/check"
+cp pyproject.toml Makefile README.md AGENTS.md CHANGELOG.md LICENSE NOTICE "$work/check"
 installed=$("$work/verify/bin/python" -Ic 'import axc_agent_engine as a; print(a.__path__[0])')
 ln -s "$installed" "$work/check/axc_agent_engine"
 (
@@ -89,9 +89,10 @@ ln -s "$installed" "$work/check/axc_agent_engine"
   "$work/base/bin/python" -I examples/09_live_input/run.py
   "$work/base/bin/python" -I examples/09_live_input/run.py --cancel
   "$work/base/bin/python" -I examples/09_live_input/run.py --fork
-  "$work/base/bin/python" -I examples/10_task_runtime/run.py
 )
 ```
+
+示例 10 通过上面的完整测试使用受控模型执行，不是独立离线脚本；手工连接真实模型时，在 `$work/check` 中配置模型环境变量后使用 `python -m examples.10_task_runtime.run`，不要用 `-I` 隐去示例包的导入路径。
 
 分别将 `version` 设为 3.11、3.12、3.13，验证支持的版本。示例应核对终态及结果，不只检查进程退出码。真实模型调用需要宿主配置，离线回归不能替代宿主业务验收。
 

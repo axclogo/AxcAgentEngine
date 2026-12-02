@@ -6,24 +6,29 @@ import json
 import logging
 import time
 import uuid
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse, StreamingResponse
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
-from axc_agent_engine.adapters.api.deps import EngineState
+from axc_agent_engine.adapters.api.deps import HostState
 from axc_agent_engine.extensions.events import Event, EventType
+from axc_agent_engine.extensions.run_request import RunOptions
+from axc_agent_engine.extensions.schema import LLMMessage
 from axc_agent_engine.plugin_support.streams import managed_stream
 
 logger = logging.getLogger(__name__)
 
 
 class ChatMessage(BaseModel):
-	model_config = ConfigDict(extra="allow")
+	model_config = ConfigDict(extra="forbid")
 
-	role: str
+	role: Literal["system", "developer", "user", "assistant", "tool"]
 	content: str | list[dict[str, Any]]
+	tool_calls: list[dict[str, Any]] = Field(default_factory=list)
+	tool_call_id: str | None = None
+	name: str | None = None
 
 
 class ChatRequest(BaseModel):
@@ -35,7 +40,7 @@ class ChatRequest(BaseModel):
 	agent: str = ""
 	messages: list[ChatMessage]
 	stream: bool = False
-	session_id: str = ""
+	session_id: str | None = None
 	temperature: float | None = None
 	max_tokens: int | None = None
 	top_p: float | None = None
@@ -44,11 +49,11 @@ class ChatRequest(BaseModel):
 	frequency_penalty: float | None = None
 	seed: int | None = None
 	user: str | None = None
-	n: int | None = None
+	n: int | None = Field(default=None, ge=1, strict=True)
 	tools: list[dict[str, Any]] | None = None
 	tool_choice: str | dict[str, Any] | None = None
 	response_format: dict[str, Any] | None = None
-	stream_options: dict[str, Any] | None = None
+	stream_options: dict[str, StrictBool] | None = None
 
 
 SUPPORTED_CHAT_PARAMETERS = frozenset(
@@ -243,7 +248,7 @@ def _capabilities() -> dict[str, Any]:
 	}
 
 
-def create_chat_router(state: EngineState) -> APIRouter:
+def create_chat_router(state: HostState) -> APIRouter:
 	router = APIRouter(tags=["chat"])
 
 	@router.post("/v1/chat/completions")
@@ -254,11 +259,11 @@ def create_chat_router(state: EngineState) -> APIRouter:
 		unsupported = _CHAT_VALIDATOR.validate(request)
 		if unsupported:
 			return unsupported
-		agent = state.get_agent(agent_name)
+		agent = await state.find_agent(agent_name)
 		if not agent:
 			return _error_response(404, f"Agent '{agent_name}' 不存在", error_type="not_found_error")
-		messages = [m.model_dump() for m in request.messages]
-		if not any(m["role"] == "user" for m in messages):
+		messages = [LLMMessage(**m.model_dump()) for m in request.messages]
+		if not any(m.role == "user" for m in messages):
 			return _error_response(400, "messages 中没有 user 消息")
 		llm_opts = _CHAT_OPTIONS.llm_options(request)
 		if request.stream:
@@ -281,7 +286,7 @@ def create_chat_router(state: EngineState) -> APIRouter:
 
 async def _sync_response(
 	agent: Any,
-	messages: list[dict],
+	messages: list[LLMMessage],
 	request: ChatRequest,
 	llm_options: dict,
 ) -> dict | JSONResponse:
@@ -290,17 +295,19 @@ async def _sync_response(
 	content = ""
 	usage = _usage({})
 	finish_reason = "stop"
-	async for event in agent.stream_with_messages(messages, session_id=request.session_id, llm_options=llm_options):
-		if event.type == EventType.COST_UPDATE:
-			usage = _usage(event.metadata)
-		elif event.type == EventType.DONE:
-			content = event.content
-			if "usage" in event.metadata:
-				usage = _usage(event.metadata["usage"])
-		elif event.type == EventType.CANCELLED:
-			return _error_response(499, event.content, "cancelled_error", "run_cancelled")
-		elif event.type == EventType.ERROR:
-			return _error_response(500, event.content, "server_error")
+	source = agent.stream_run(messages, session_id=request.session_id, options=RunOptions(model_options=llm_options))
+	async with managed_stream(source):
+		async for event in source:
+			if event.type == EventType.COST_UPDATE:
+				usage = _usage(event.metadata)
+			elif event.type == EventType.DONE:
+				content = event.content
+				if "usage" in event.metadata:
+					usage = _usage(event.metadata["usage"])
+			elif event.type == EventType.CANCELLED:
+				return _error_response(499, event.content, "cancelled_error", "run_cancelled")
+			elif event.type == EventType.ERROR:
+				return _error_response(500, event.content, "server_error")
 	return _CHAT_PRESENTER.completion(request, content, usage, finish_reason)
 
 
@@ -380,11 +387,11 @@ class _OpenAIStream:
 		return [chunk]
 
 
-async def _stream_response(agent: Any, messages: list[dict], request: ChatRequest, llm_options: dict):
+async def _stream_response(agent: Any, messages: list[LLMMessage], request: ChatRequest, llm_options: dict):
 	"""Stream OpenAI-compatible chunks and own the underlying iterator. 输出兼容 OpenAI 的分片并管理底层迭代器。"""
 	presenter = _OpenAIStream(request)
 	yield _CHAT_PRESENTER.sse(presenter.chunk({"role": "assistant"}))
-	source = agent.stream_with_messages(messages, session_id=request.session_id, llm_options=llm_options)
+	source = agent.stream_run(messages, session_id=request.session_id, options=RunOptions(model_options=llm_options))
 	async with managed_stream(source):
 		async for event in source:
 			for chunk in presenter.chunks(event):

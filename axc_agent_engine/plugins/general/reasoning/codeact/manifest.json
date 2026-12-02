@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "id": "codeact",
+  "name": "CodeAct",
+  "description": "Act through executable Python, observe outputs and repair code. Focus: computations and file transformations rather than POR planning or EO acceptance. Suitable for data analysis, code work and reproducible calculations. 通过 Python 代码行动并依据输出修正，侧重计算与文件处理，适合数据分析和编程。",
+  "version": "0.1.0",
+  "entrypoints": {
+    "behavior": {
+      "id": "codeact",
+      "dependencies": [],
+      "provides": [],
+      "requires": [
+        "runtime.program_loop_factory"
+      ]
+    }
+  }
+}

@@ -4,22 +4,22 @@ from dataclasses import replace
 
 import pytest
 
-from axc_agent_engine.plugins.task_runtime.domain.binding import TaskBinding
-from axc_agent_engine.plugins.task_runtime.domain.effects import begin_effect
-from axc_agent_engine.plugins.task_runtime.domain.observations import finish_read, start_read
-from axc_agent_engine.plugins.task_runtime.domain.reconciliation import (
+from axc_agent_engine.plugins.runtime.task_runtime.domain.binding import TaskBinding
+from axc_agent_engine.plugins.runtime.task_runtime.domain.effects import begin_effect
+from axc_agent_engine.plugins.runtime.task_runtime.domain.observations import finish_read, start_read
+from axc_agent_engine.plugins.runtime.task_runtime.domain.reconciliation import (
 	apply_reconciliation,
 	unknown_writes,
 	validate_reconciliation,
 )
-from axc_agent_engine.plugins.task_runtime.errors import CorrectableTaskError, TaskError
-from axc_agent_engine.plugins.task_runtime.models import (
+from axc_agent_engine.plugins.runtime.task_runtime.errors import CorrectableTaskError, TaskError
+from axc_agent_engine.plugins.runtime.task_runtime.models import (
 	ExecutionPolicy,
 	ReconciliationApproval,
 	ReconciliationProposal,
 	SettlementStatus,
 )
-from axc_agent_engine.plugins.task_runtime.schema import canonical_json
+from axc_agent_engine.plugins.runtime.task_runtime.schema import canonical_json
 from tests.task_fixtures import contract
 
 
@@ -247,7 +247,7 @@ async def test_read_evidence_does_not_invalidate_task_versions_or_events(service
 
 async def test_read_evidence_survives_new_service_and_store_handle(service, tmp_path):
 	from axc_agent_engine.adapters.storage.sqlite_tasks import SQLiteTaskStore
-	from axc_agent_engine.plugins.task_runtime.domain.service import TaskService
+	from axc_agent_engine.plugins.runtime.task_runtime.domain.service import TaskService
 
 	binding, lease = await setup_tree(service)
 	effect = await block_child(service, lease)
@@ -262,10 +262,10 @@ async def test_read_evidence_survives_new_service_and_store_handle(service, tmp_
 
 
 async def test_cross_scope_task_is_invisible_to_reconciliation(service):
-	from axc_agent_engine.plugins.task_runtime.domain.requirements import RequirementService
-	from axc_agent_engine.plugins.task_runtime.domain.service import TaskService
+	from axc_agent_engine.plugins.runtime.task_runtime.domain.requirements import RequirementService
+	from axc_agent_engine.plugins.runtime.task_runtime.domain.service import TaskService
 
-	original = await RequirementService(service.store, service.scope_id).get("R1")
+	original = await RequirementService(service.store, service.scope_id).get_latest("R1")
 	await RequirementService(service.store, "foreign").create(original.model_copy(update={"scope_id": "foreign"}))
 	foreign = TaskService(service.store, "foreign")
 	await foreign.submit(contract("foreign-task").model_copy(update={"scope_id": "foreign"}), "foreign")
@@ -278,7 +278,7 @@ async def test_cross_scope_task_is_invisible_to_reconciliation(service):
 
 
 async def test_safe_retry_preserves_cancellation_and_known_writes(service):
-	from axc_agent_engine.plugins.task_runtime.domain.effects import finish_effect
+	from axc_agent_engine.plugins.runtime.task_runtime.domain.effects import finish_effect
 
 	binding, lease = await setup_tree(service)
 	known = await service.store.transact(service.scope_id, lambda tx: begin_effect(tx, lease, "known_write", {}))
@@ -294,7 +294,7 @@ async def test_safe_retry_preserves_cancellation_and_known_writes(service):
 
 
 async def test_root_run_is_claimed_once_and_expiry_does_not_restart_it(service):
-	from axc_agent_engine.plugins.task_runtime.domain.reconciliation_run import start_run
+	from axc_agent_engine.plugins.runtime.task_runtime.domain.reconciliation_run import start_run
 
 	await service.submit(contract(), "root")
 	lease = await service.claim("task", "worker", 1)

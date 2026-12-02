@@ -14,7 +14,7 @@ AxcAgentEngine 关注这些执行过程。你可以让 Agent 调用工具推进�
 
 ### 长任务有计划，也能根据结果调整
 
-一次提示很难预先列出所有情况。ReAct 适合逐步调用工具处理问题；POR 则把工作拆成计划，按依赖推进，观察结果后调整后续步骤。产品可以根据任务选择执行方式，也可以接入自己的循环。
+一次提示很难预先列出所有情况。用户可以在五种循环中选择：ReAct 逐步行动，POR 拆解计划，EO 评估并修正结果，CodeAct 通过代码执行工作，PTC 用程序组织批量工具调用。每个选项对应独立插件，引擎负责内部装配；产品也可以接入自己的循环。
 
 ### 工作进行中，用户仍然能掌握方向
 
@@ -41,7 +41,7 @@ AxcAgentEngine 关注这些执行过程。你可以让 Agent 调用工具推进�
 
 | 能力 | 内容 |
 | --- | --- |
-| 执行与规划 | ReAct、POR、自定义循环与实时进度 |
+| 执行与规划 | ReAct、POR、EO、CodeAct、PTC 五选一，自定义循环与实时进度 |
 | 运行控制 | 插话、取消、会话管理、检查点恢复与分叉 |
 | 插件扩展 | 统一清单、声明依赖、服务注入、独立生命周期 |
 | 工具与上下文 | 工具调用、MCP、知识、记忆、压缩与结构化输出 |
@@ -50,6 +50,8 @@ AxcAgentEngine 关注这些执行过程。你可以让 Agent 调用工具推进�
 
 ## 从一个可运行的例子开始
 
-先用[离线入门](docs/GETTING_STARTED.md)体验规划、插话与任务验收，再接入自己的模型和工具。已有应用可以直接查阅 [SDK 接入](docs/SDK.md)或 [HTTP API](docs/API.md)；扩展能力从[插件开发指南](docs/PLUGIN_DEVELOPMENT.md)和[插件目录](docs/PLUGINS.md)开始。
+先用[30 行快速开始](docs/GETTING_STARTED.md)完成对话与任务提交，再按[循序示例](examples/README.md)加入工具、审批、记忆和独立验收。已有应用可以直接查阅 [SDK 接入](docs/SDK.md)或 [HTTP API](docs/API.md)；扩展能力从[插件开发指南](docs/PLUGIN_DEVELOPMENT.md)和[插件目录](docs/PLUGINS.md)开始。
+
+[工作方式](docs/HOW_IT_WORKS.md) · [升级指南](docs/MIGRATION.md) · [接口覆盖](docs/API_COVERAGE.md)
 
 Python 3.11+ · [Apache-2.0](LICENSE) · [参与开发](docs/CONTRIBUTING.md)

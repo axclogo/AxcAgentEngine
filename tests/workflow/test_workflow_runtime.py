@@ -8,16 +8,17 @@ import pytest
 from axc_agent_engine.adapters.storage.checkpoints import InMemoryCheckpointStore
 from axc_agent_engine.extensions.agent import AgentDefinition, AgentResources, AgentScheduling
 from axc_agent_engine.extensions.checkpoint import Checkpoint
+from axc_agent_engine.extensions.errors import NotFoundError
 from axc_agent_engine.extensions.events import Event
 from axc_agent_engine.extensions.models import AgentModels
-from axc_agent_engine.plugins.workflow_runtime.workflow import (
+from axc_agent_engine.plugins.runtime.workflow_runtime.workflow import (
 	MemoryWorkflowRuntime,
 	WorkflowResumeRequest,
 	WorkflowRunRequest,
 	WorkflowStatus,
 	create_workflow_runtime,
 )
-from axc_agent_engine.plugins.workflow_runtime.workflow.state import (
+from axc_agent_engine.plugins.runtime.workflow_runtime.workflow.state import (
 	resume_snapshot_from_checkpoint,
 	session_id_from_checkpoint,
 )
@@ -56,13 +57,14 @@ async def test_memory_workflow_runtime_run_pause_missing_and_failed_resume():
 	assert await runtime.status("missing") == WorkflowStatus.MISSING
 
 	store = InMemoryCheckpointStore()
-	events = [
-		event
-		async for event in runtime.resume(
-			WorkflowResumeRequest(run_id="none", message="", handler=lambda plan: handler(), checkpoint_store=store)
-		)
-	]
-	assert events[-1].type.value == "error"
+	with pytest.raises(NotFoundError, match="none"):
+		[
+			event
+			async for event in runtime.resume(
+				WorkflowResumeRequest(run_id="none", message="", handler=lambda plan: handler(), checkpoint_store=store)
+			)
+		]
+	assert await runtime.status("none") == WorkflowStatus.FAILED
 
 
 async def test_agent_resume_stream_delegates_to_workflow_runtime():
@@ -83,13 +85,14 @@ async def test_agent_resume_stream_delegates_to_workflow_runtime():
 				yield event
 
 	store = InMemoryCheckpointStore()
-	await store.save(
+	await store.save_checkpoint(
 		Checkpoint(
 			run_id="delegated",
 			sequence=1,
 			kind="round",
 			status=CheckpointStatus.INTERRUPTED,
 			state={
+				"system_prompt": "",
 				"current_round": 1,
 				"strategy": "por",
 				"state_version": 1,
@@ -110,7 +113,7 @@ async def test_agent_resume_stream_delegates_to_workflow_runtime():
 	)
 
 	events = []
-	async for event in agent.resume_stream("delegated", run_options={"stream": False}):
+	async for event in agent.stream_resume_run("delegated", options=RunOptions(stream=False)):
 		events.append(event)
 
 	assert len(workflow.resume_requests) == 1
@@ -123,6 +126,7 @@ def test_workflow_state_helpers_read_checkpoint_envelope_only():
 		run_id="r",
 		kind="round",
 		state={
+			"system_prompt": "",
 			"cursor": {"current_round": 3},
 			"usage": {"input_tokens": 4, "output_tokens": 5},
 			"messages": [{"role": "user", "content": "x"}],
@@ -134,12 +138,21 @@ def test_workflow_state_helpers_read_checkpoint_envelope_only():
 	assert snapshot["current_round"] == 3
 	assert snapshot["input_tokens"] == 4
 
-	cp = Checkpoint(run_id="r", kind="round", state={}, metadata={"session_id": "m"})
+	cp = Checkpoint(
+		run_id="r",
+		kind="round",
+		state={
+			"system_prompt": "",
+		},
+		metadata={"session_id": "m"},
+	)
 	assert session_id_from_checkpoint(cp) == "m"
 	snapshot = resume_snapshot_from_checkpoint(cp)
 	assert snapshot["current_round"] == 0
 	assert snapshot["input_tokens"] == 0
-	cp = Checkpoint(run_id="r", kind="por", state={"payload": {"plan": {}}, "metadata": {"session_id": "p"}})
+	cp = Checkpoint(
+		run_id="r", kind="por", state={"system_prompt": "", "payload": {"plan": {}}, "metadata": {"session_id": "p"}}
+	)
 	with pytest.raises(ValueError, match="explicit strategy"):
 		resume_snapshot_from_checkpoint(cp)
 
@@ -223,12 +236,17 @@ async def test_burr_workflow_runtime_with_fake_burr(monkeypatch):
 			return Application(self.values, self.actions)
 
 	burr = types.ModuleType("burr")
+	telemetry = types.ModuleType("burr.telemetry")
+	telemetry.g_telemetry_enabled = True
+	telemetry.disable_telemetry = lambda: setattr(telemetry, "g_telemetry_enabled", False)
+	burr.telemetry = telemetry
 	core = types.ModuleType("burr.core")
 	core.State = State
 	core.ApplicationBuilder = ApplicationBuilder
 	core.action = action
 	core.expr = lambda value: value
 	monkeypatch.setitem(sys.modules, "burr", burr)
+	monkeypatch.setitem(sys.modules, "burr.telemetry", telemetry)
 	monkeypatch.setitem(sys.modules, "burr.core", core)
 
 	from axc_agent_engine.adapters.workflow.burr_runtime import BurrWorkflowRuntime
@@ -307,3 +325,6 @@ async def test_driver_releases_handlers_and_records_non_successful_exits(outcome
 		WorkflowStatus.PAUSED if outcome in {"cancel", "disconnect"} else WorkflowStatus.FAILED
 	)
 	assert closed == [True]
+
+
+from axc_agent_engine.extensions.run_request import RunOptions

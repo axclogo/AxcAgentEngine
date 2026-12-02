@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from axc_agent_engine.plugins.sessions.protocol import SessionInfo, SessionMessage
+from axc_agent_engine.plugins.general.coordination.sessions.host import SessionInfo, SessionMessage
 
 
 class FakeSessionService:

@@ -3,12 +3,11 @@
 from copy import deepcopy
 
 import pytest
-from pydantic import ValidationError
 
-from axc_agent_engine.plugins.task_runtime.domain.context_encoding import decode_context, encode_context
-from axc_agent_engine.plugins.task_runtime.errors import TaskError
-from axc_agent_engine.plugins.task_runtime.models import CandidateOutput
-from axc_agent_engine.plugins.task_runtime.schema import canonical_json, content_hash
+from axc_agent_engine.plugins.runtime.task_runtime.domain.context_encoding import decode_context, encode_context
+from axc_agent_engine.plugins.runtime.task_runtime.errors import InvalidTaskError, TaskError
+from axc_agent_engine.plugins.runtime.task_runtime.models import CandidateOutput
+from axc_agent_engine.plugins.runtime.task_runtime.schema import canonical_json, content_hash
 
 
 def test_requirement_versions_and_evidence_roundtrip_without_loss() -> None:
@@ -97,7 +96,7 @@ def test_invalid_or_oversized_text_expansion_fails(parts: object) -> None:
 
 
 def test_context_reference_cannot_be_submitted_as_artifact() -> None:
-	with pytest.raises(ValidationError):
+	with pytest.raises(InvalidTaskError):
 		CandidateOutput.model_validate_json(
 			canonical_json(
 				{

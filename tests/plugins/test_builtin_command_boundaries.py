@@ -7,7 +7,10 @@ from axc_agent_engine.extensions.execution import ExecutionContext, ExecutionSer
 from axc_agent_engine.extensions.risk import SHELL_RISK_CLASSIFIER, RiskAssessment
 from axc_agent_engine.extensions.schema import RiskLevel
 from axc_agent_engine.kernel import Scope
-from axc_agent_engine.plugins.builtin_tools.command_tools import BuiltinCommandTools, get_command_executor
+from axc_agent_engine.plugins.general.integration.builtin_tools.command_tools import (
+	BuiltinCommandTools,
+	get_command_executor,
+)
 
 
 def risk_context(classifier):

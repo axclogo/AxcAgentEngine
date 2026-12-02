@@ -3,21 +3,27 @@
 import asyncio
 
 import pytest
-from pydantic import ValidationError
 
-from axc_agent_engine.plugins.task_runtime.domain.binding import bind_task
-from axc_agent_engine.plugins.task_runtime.domain.execution import AgentTaskExecutor
-from axc_agent_engine.plugins.task_runtime.domain.observations import finish_read, start_read
-from axc_agent_engine.plugins.task_runtime.domain.reconciliation_run import RootReconciler, finish_run, start_run
-from axc_agent_engine.plugins.task_runtime.domain.reconciliation_tool import reconcile, reconciliation_binding
-from axc_agent_engine.plugins.task_runtime.errors import CorrectableTaskError, TaskError
-from axc_agent_engine.plugins.task_runtime.models import (
+from axc_agent_engine.extensions.run_request import RunOptions
+from axc_agent_engine.host import (
+	CorrectableTaskError,
 	ExecutionPolicy,
+	ExecutionTimeoutError,
 	ReconciliationApproval,
-	WorkspaceRecord,
+	TaskRunIdentity,
 	WorkspaceSpec,
 )
-from axc_agent_engine.plugins.task_runtime.resources import TaskRunIdentity
+from axc_agent_engine.plugins.runtime.task_runtime.domain.binding import bind_task
+from axc_agent_engine.plugins.runtime.task_runtime.domain.execution import AgentTaskExecutor
+from axc_agent_engine.plugins.runtime.task_runtime.domain.observations import finish_read, start_read
+from axc_agent_engine.plugins.runtime.task_runtime.domain.reconciliation_run import (
+	RootReconciler,
+	finish_run,
+	start_run,
+)
+from axc_agent_engine.plugins.runtime.task_runtime.domain.reconciliation_tool import reconcile, reconciliation_binding
+from axc_agent_engine.plugins.runtime.task_runtime.errors import InvalidTaskError, TaskError
+from axc_agent_engine.plugins.runtime.task_runtime.models import WorkspaceRecord
 from tests.task_fixtures import contract
 from tests.tasks.test_model_reconciliation import apply, block_child, observe, proposal, setup_tree
 
@@ -52,8 +58,8 @@ async def test_root_binding_is_read_only_and_fenced_after_no_conclusion(service)
 
 
 async def test_root_scope_cannot_be_extended_to_descendants(service):
-	from axc_agent_engine.plugins.task_runtime.domain.reconciliation import check_target
-	from axc_agent_engine.plugins.task_runtime.models import ReconciliationProposal
+	from axc_agent_engine.host import ReconciliationProposal
+	from axc_agent_engine.plugins.runtime.task_runtime.domain.reconciliation import check_target
 
 	binding, lease = await setup_tree(service)
 	await block_child(service, lease)
@@ -156,16 +162,16 @@ async def test_retry_budget_and_cancellation_remain_authoritative(service):
 
 def test_approval_receipts_require_consistent_request_identity():
 	for args in [{"status": "approved"}, {"status": "not_required", "request_id": "unexpected"}]:
-		with pytest.raises(ValidationError, match="request ID"):
+		with pytest.raises(InvalidTaskError, match="request ID"):
 			ReconciliationApproval(**args)
 
 
 def test_task_options_reject_wrong_type_and_identity_override():
 	identity = TaskRunIdentity("scope", "task", "task", "attempt", "run", "reconciliation")
-	with pytest.raises(TypeError, match="dictionary"):
+	with pytest.raises(InvalidTaskError, match="RunOptions"):
 		AgentTaskExecutor(lambda name: None, lambda value: None)._options(identity)
 	with pytest.raises(ValueError, match="identity"):
-		AgentTaskExecutor(lambda name: None, lambda value: {"run_id": "other"})._options(identity)
+		AgentTaskExecutor(lambda name: None, lambda value: RunOptions(run_id="other"))._options(identity)
 	with pytest.raises(TaskError, match="Agent not registered"):
 		AgentTaskExecutor(lambda name: None).require_agent("missing")
 
@@ -195,10 +201,30 @@ async def test_root_timeout_preserves_cleanup_failure_and_durable_error(service,
 				raise ValueError("timeout cleanup failed")
 
 	runner = RootReconciler(service, "reconciler", execute)
-	with pytest.raises(ValueError if cleanup_error else TimeoutError):
+	with pytest.raises(ValueError if cleanup_error else ExecutionTimeoutError):
 		await runner.run(record)
 	assert closed.is_set()
 	stored = await service.get("task")
-	assert stored.reconciliation_runs[-1].error == ("timeout cleanup failed" if cleanup_error else "TimeoutError")
+	assert stored.reconciliation_runs[-1].error == (
+		"timeout cleanup failed" if cleanup_error else "Task task reconciliation timed out"
+	)
 	assert not runner._runs
 	await runner.close()
+
+
+async def test_root_deadline_rejects_callback_that_returns_after_cancellation(service):
+	record = await blocked_root(service, ExecutionPolicy(execution_timeout_seconds=1))
+
+	async def execute(binding):
+		try:
+			await asyncio.Event().wait()
+		except asyncio.CancelledError:
+			return
+
+	runner = RootReconciler(service, "reconciler", execute)
+	with pytest.raises(ExecutionTimeoutError, match="reconciliation timed out"):
+		await runner.run(record)
+	stored = await service.get("task")
+	assert stored.status == "blocked" and stored.reconciliation_runs[-1].status == "no_conclusion"
+	assert stored.reconciliation_runs[-1].error == "Task task reconciliation timed out"
+	assert not runner._runs

@@ -370,5 +370,5 @@ class TestLLMConfig:
 		assert config.temperature == 0.7
 		assert config.max_tokens is None
 		assert config.timeout == 120
-		assert config.max_concurrent_requests == 0
-		assert config.requests_per_minute == 0
+		assert config.max_concurrent_requests is None
+		assert config.requests_per_minute is None

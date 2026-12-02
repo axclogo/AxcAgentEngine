@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "id": "app_project",
+  "name": "Application Projects",
+  "description": "Application Projects services; host-owned resources and explicit activation.",
+  "version": "1.0.0",
+  "entrypoints": {
+    "runtime": {
+      "id": "app_project.runtime",
+      "dependencies": [],
+      "provides": [
+        "app.projects.v1"
+      ],
+      "requires": []
+    }
+  }
+}

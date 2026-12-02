@@ -21,6 +21,7 @@ from axc_agent_engine.extensions.errors import (
 	ToolError,
 )
 from axc_agent_engine.extensions.events import EventType
+from axc_agent_engine.extensions.model_provider import LLMProvider
 from axc_agent_engine.extensions.run_context import (
 	call_context_factory,
 	context_run_id,
@@ -28,6 +29,7 @@ from axc_agent_engine.extensions.run_context import (
 	normalize_run_context,
 	sync_run_id,
 )
+from axc_agent_engine.extensions.run_request import RunOptions
 
 logger = logging.getLogger(__name__)
 
@@ -96,12 +98,10 @@ class EvalCaseExecutor:
 		input_tokens = 0
 		output_tokens = 0
 		try:
-			kwargs = {}
-			if run_options is not None:
-				kwargs["run_options"] = run_options
-			if metadata is not None:
-				kwargs["metadata"] = metadata
-			async for event in agent.stream(case.input, **kwargs):
+			controls, attribution = normalize_run_context(run_options, metadata)
+			identity = attribution.pop("run_id")
+			options = RunOptions(**{**controls, "run_id": identity}, metadata=attribution)
+			async for event in agent.stream_run(case.input, options=options):
 				if event.type == EventType.TOOL_CALL:
 					actual_tools.append(event.tool_name)
 				elif event.type == EventType.DONE:
@@ -140,7 +140,7 @@ class EvalScorer:
 		judge: LLMJudge | None = None,
 		custom_judge: Callable[[EvalCase, EvalResult], float] | None = None,
 	) -> None:
-		if custom_judge:
+		if custom_judge is not None:
 			result.score = custom_judge(case, result)
 		elif judge and case.expected_output:
 			score, reason = await judge.judge(case, result)
@@ -210,7 +210,7 @@ class EvalRunner:
 	async def run_cases(
 		self,
 		cases: list[EvalCase],
-		judge_llm: Any = None,
+		judge_llm: LLMProvider | None = None,
 		custom_judge: Callable[[EvalCase, EvalResult], float] | None = None,
 		run_id: str = "",
 		*,
@@ -224,7 +224,7 @@ class EvalRunner:
 			raise ValueError(f"Agent '{self._agent_name}' 未找到")
 		from axc_agent_engine.sidecar.eval.judge import LLMJudge
 
-		judge = LLMJudge(judge_llm) if judge_llm else None
+		judge = LLMJudge(judge_llm) if judge_llm is not None else None
 		base_run_options = dict_or_empty(context.run_options, "run_options")
 		base_metadata = dict_or_empty(context.metadata, "metadata")
 		sync_run_id(base_run_options, base_metadata)
@@ -251,21 +251,21 @@ class EvalRunner:
 			result = await self._run_single(agent, case, case_id, effective_options, effective_metadata)
 			await self._scorer.score(case, result, judge, custom_judge)
 			results.append(result)
-			if self._store:
+			if self._store is not None:
 				await self._store.save_result(run_id, result)
 		return results
 
 	async def run_dataset(
 		self,
 		dataset: EvalDataset,
-		judge_llm: Any = None,
+		judge_llm: LLMProvider | None = None,
 		custom_judge: Callable[[EvalCase, EvalResult], float] | None = None,
 		run_id: str = "",
 		*,
 		context: EvalRunContext | None = None,
 	) -> list[EvalResult]:
 		context = context if context is not None else EvalRunContext()
-		if self._store:
+		if self._store is not None:
 			for case in dataset.cases:
 				await self._store.save_case(dataset.suite_id, case)
 		return await self.run_cases(
@@ -279,14 +279,14 @@ class EvalRunner:
 	async def run_suite(
 		self,
 		suite_id: str,
-		judge_llm: Any = None,
+		judge_llm: LLMProvider | None = None,
 		custom_judge: Callable[[EvalCase, EvalResult], float] | None = None,
 		run_id: str = "",
 		*,
 		context: EvalRunContext | None = None,
 	) -> list[EvalResult]:
 		context = context if context is not None else EvalRunContext()
-		if not self._store:
+		if self._store is None:
 			raise ValueError("EvalStore is required to run a stored suite")
 		cases = await self._store.list_cases(suite_id)
 		return await self.run_cases(
@@ -316,7 +316,7 @@ class EvalRunner:
 		return EvalScorer().auto_score(case, result)
 
 	async def _apply_annotation(self, case: EvalCase, case_id: str) -> EvalCase:
-		if not self._annotation_store or case.expected_output:
+		if self._annotation_store is None or case.expected_output:
 			if not case.case_id:
 				case.case_id = case_id
 			return case

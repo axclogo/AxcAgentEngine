@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "id": "media_review",
+  "name": "Media Review",
+  "description": "Explicit optional media review service and Agent tools.",
+  "version": "1.0.0",
+  "entrypoints": {
+    "runtime": {
+      "id": "media_review.runtime",
+      "dependencies": [],
+      "provides": [
+        "media.review.v1"
+      ],
+      "requires": [
+        "media.processing.v1"
+      ]
+    },
+    "behavior": {
+      "id": "media_review",
+      "dependencies": [],
+      "provides": [],
+      "requires": [
+        "media.review.v1"
+      ]
+    }
+  }
+}

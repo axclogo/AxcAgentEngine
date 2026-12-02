@@ -54,11 +54,12 @@ api = [
 	"uvicorn>=0.30.0",
 ]
 mcp = ["mcp>=1.30,<2"]
+knowledge = ["axc-wensuo>=0.3.0,<0.4"]
 workflow = [
 	"burr>=0.40.2,<0.41",
 ]
 all = [
-	"axc-agent-engine[api,mcp,workflow]",
+	"axc-agent-engine[api,mcp,workflow,knowledge]",
 ]
 
 [project.urls]

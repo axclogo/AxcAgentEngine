@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from axc_agent_engine.extensions.run_request import RunOptions
 from axc_agent_engine.sidecar.simulation.action_parser import ActionParser
 from axc_agent_engine.sidecar.simulation.models import AgentAction, Observation, Scenario
 
@@ -14,8 +15,8 @@ class AgentPolicyAdapter:
 	"""Use an existing Agent-like object as a simulation AgentPolicy.
 	把现有类 Agent 对象作为仿真 AgentPolicy 使用。
 
-	        被包装对象只需要提供 async `chat(message, session_id="")` 方法。
-	        The wrapped object only needs an async `chat(message, session_id="")` method.
+	        被包装对象只需要提供 async `run(input, *, session_id=None, options=None)` 方法。
+	        The wrapped object only needs an async `run(input, *, session_id=None, options=None)` method.
 
 	        这让仿真内核不依赖具体 Agent 类。
 	        This keeps the simulation kernel independent from the concrete Agent class."""
@@ -24,7 +25,7 @@ class AgentPolicyAdapter:
 		self,
 		agent: Any,
 		parser: ActionParser | None = None,
-		session_id: str = "",
+		session_id: str | None = None,
 	) -> None:
 		self._agent = agent
 		self._parser = parser or ActionParser()
@@ -38,7 +39,13 @@ class AgentPolicyAdapter:
 		metadata: dict[str, Any],
 	) -> AgentAction:
 		prompt = build_action_prompt(observation, scenario)
-		raw = await self._agent.chat(prompt, session_id=self._session_id, run_options=run_options, metadata=metadata)
+		raw = await self._agent.run(
+			prompt,
+			session_id=self._session_id,
+			options=RunOptions(
+				**run_options, metadata={key: value for key, value in metadata.items() if key != "run_id"}
+			),
+		)
 		return self._parser.parse(raw, default_actor=observation.agent)
 
 

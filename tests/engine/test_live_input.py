@@ -15,12 +15,18 @@ import yaml
 
 from axc_agent_engine.adapters.storage.checkpoints import InMemoryCheckpointStore
 from axc_agent_engine.bundles.builtin import CompressPlugin, PORPlugin, ReActPlugin
+from axc_agent_engine.extensions.errors import (
+	HostActionRequiredError,
+	NotFoundError,
+	StateConflictError,
+)
 from axc_agent_engine.extensions.events import Event, EventType
-from axc_agent_engine.extensions.execution import ExecutionServices
 from axc_agent_engine.extensions.host import HostServices
 from axc_agent_engine.extensions.models import AgentModels
+from axc_agent_engine.extensions.run_request import RunOptions
 from axc_agent_engine.extensions.schema import LLMStreamChunk, ToolDefinition
-from axc_agent_engine.plugins.agent_runtime.registry import PluginRegistry
+from axc_agent_engine.plugins.runtime.agent_runtime.registry import PluginRegistry
+from tests.docs.models import ScriptedModel
 from tests.engine.test_strategy_plugins import CountPlugin
 from tests.host import host_engine
 from tests.models import scripted_text_model
@@ -32,14 +38,12 @@ EXAMPLES = Path(__file__).resolve().parents[2] / "examples"
 @asynccontextmanager
 async def host(tmp_path, plugins, model, store=None, extra=None, name="host"):
 	registry = PluginRegistry()
-	registry.register_many([ReActPlugin, PORPlugin, CompressPlugin, *([extra] if extra else [])])
+	registry.register_plugins([ReActPlugin, PORPlugin, CompressPlugin, *([extra] if extra else [])])
 	path = tmp_path / f"{name}.yaml"
 	path.write_text(yaml.safe_dump({"name": name, "plugins": plugins}))
-	engine = host_engine(
-		plugin_registry=registry, services=HostServices(execution=ExecutionServices(checkpoint_store=store))
-	)
+	engine = host_engine(plugin_registry=registry, services=HostServices(checkpoint_store=store))
 	try:
-		yield engine, engine.load_agent_template(str(path)).instantiate(models=AgentModels(default=model))
+		yield engine, await engine.load_agent_template(str(path)).instantiate(models=AgentModels(default=model))
 	finally:
 		await engine.close()
 
@@ -74,15 +78,17 @@ async def test_inflight_fifo_receipts_and_durable_retry(tmp_path, strategy, monk
 		config["por"]["mode"] = "auto"
 	store = InMemoryCheckpointStore()
 	async with host(tmp_path, config, model, store, extra) as (_, agent):
-		task = asyncio.create_task(collect(agent.stream("start", session_id="s", metadata={"run_id": "r"})))
+		task = asyncio.create_task(collect(agent.stream_run("start", session_id="s", options=RunOptions(run_id="r"))))
 		await asyncio.wait_for(model.started.wait(), 2)
-		assert await agent.send_message("r", "bad", session_id="other", message_id="wrong") == "closed"
-		assert await agent.send_message("missing", "bad", session_id="s", message_id="wrong") == "closed"
+		with pytest.raises(StateConflictError):
+			await agent.send_message("r", "bad", session_id="other", message_id="wrong")
+		with pytest.raises(NotFoundError):
+			await agent.send_message("missing", "bad", session_id="s", message_id="wrong")
 		for key in ["first", "second", "second"]:
 			assert await agent.send_message("r", key, session_id="s", message_id=key) == "accepted"
-		with pytest.raises(ValueError, match="different"):
+		with pytest.raises(StateConflictError, match="different"):
 			await agent.send_message("r", "different", session_id="s", message_id="first")
-		saved = await store.latest("r")
+		saved = await store.find_latest_checkpoint("r")
 		model.release.set()
 		events = await asyncio.wait_for(task, 2)
 		assert events[-1].metadata["processed_message_ids"] == ["first", "second"]
@@ -90,18 +96,20 @@ async def test_inflight_fifo_receipts_and_durable_retry(tmp_path, strategy, monk
 		assert events[-1].content == "second"
 		assert sum(e.type is EventType.DONE for e in events) == 1
 		assert await agent.send_message("r", "second", session_id="s", message_id="second") == "processed"
-		assert await agent.send_message("r", "late", session_id="s", message_id="late") == "closed"
-		assert await agent.send_message("r", "second", session_id="other", message_id="second") == "closed"
-		await store.save(replace(saved, run_id="restart"))
+		with pytest.raises(StateConflictError):
+			await agent.send_message("r", "late", session_id="s", message_id="late")
+		with pytest.raises(StateConflictError):
+			await agent.send_message("r", "second", session_id="other", message_id="second")
+		await store.save_checkpoint(replace(saved, run_id="restart"))
 	async with host(tmp_path, config, model, store, extra) as (_, agent):
-		assert (await collect(agent.resume_stream("restart")))[-1].content == "second"
+		assert (await collect(agent.stream_resume_run("restart")))[-1].content == "second"
 		assert await agent.send_message("restart", "second", session_id="s", message_id="second") == "processed"
 
 
 async def test_por_progress_precedes_completion_and_revises_only_remaining_steps(tmp_path):
 	model = runpy.run_path(str(EXAMPLES / "09_live_input/run.py"))["DemoModel"]()
 	async with host(tmp_path, {"por": {"enabled": True}}, model) as (_, agent):
-		stream = agent.stream("整理文档", session_id="docs", metadata={"run_id": "r"})
+		stream = agent.stream_run("整理文档", session_id="docs", options=RunOptions(run_id="r"))
 		async with asyncio.timeout(3):
 			seen = []
 			async for event in stream:
@@ -141,22 +149,23 @@ async def test_write_interrupted_before_result_requires_reconciliation(tmp_path,
 	)
 	store = InMemoryCheckpointStore()
 	config = {"count": {"enabled": True}}
-	async with host(tmp_path, config, object(), store, CountPlugin) as (engine, agent):
-		task = asyncio.create_task(collect(agent.stream("write", session_id="s", metadata={"run_id": "r"})))
+	async with host(tmp_path, config, ScriptedModel([]), store, CountPlugin) as (engine, agent):
+		task = asyncio.create_task(collect(agent.stream_run("write", session_id="s", options=RunOptions(run_id="r"))))
 		await asyncio.wait_for(written.wait(), 2)
 		await agent.send_message("r", "later", session_id="s", message_id="msg")
-		assert engine.cancel_run("r")
+		assert engine.cancel_run("r", reason="cancelled")
 		assert await agent.send_message("r", "later", session_id="s", message_id="msg") == "unprocessed"
-		assert await agent.send_message("r", "new", session_id="s", message_id="new") == "closed"
-		with pytest.raises(ValueError, match="different text"):
+		with pytest.raises(StateConflictError):
+			await agent.send_message("r", "new", session_id="s", message_id="new")
+		with pytest.raises(StateConflictError, match="different text"):
 			await agent.send_message("r", "changed", session_id="s", message_id="msg")
 		events = await asyncio.wait_for(task, 2)
 		assert events[-1].type == EventType.CANCELLED
 		assert events[-1].metadata["unprocessed_message_ids"] == ["msg"]
 		assert await agent.send_message("r", "later", session_id="s", message_id="msg") == "unprocessed"
-	async with host(tmp_path, config, object(), store, CountPlugin) as (_, agent):
-		with pytest.raises(ValueError, match="reconciliation.*invoice-1"):
-			await agent.resume("r")
+	async with host(tmp_path, config, ScriptedModel([]), store, CountPlugin) as (_, agent):
+		with pytest.raises(HostActionRequiredError, match="reconciliation.*invoice-1"):
+			await agent.resume_run("r")
 	assert calls == ["invoice-1"]
 
 
@@ -172,14 +181,15 @@ async def test_model_input_isolated_and_restored_from_compression_boundary(tmp_p
 	config = {"react": {"enabled": True}, "compress": {"enabled": True, "summary": {"after_rounds": 1}}}
 	async with host(tmp_path, config, model) as (_, agent):
 		await asyncio.gather(
-			collect(agent.stream("private-A", session_id="a")), collect(agent.stream("private-B", session_id="b"))
+			collect(agent.stream_run("private-A", session_id="a")),
+			collect(agent.stream_run("private-B", session_id="b")),
 		)
 		for session, expected, excluded in [
 			("a", "summary-A", "summary-B"),
 			("b", "summary-B", "summary-A"),
-			("", None, "summary-"),
+			(None, None, "summary-"),
 		]:
-			await collect(agent.stream("continue", session_id=session))
+			await collect(agent.stream_run("continue", session_id=session))
 			actual = str(model.requests[-1])
 			assert excluded not in actual
 			if expected:
@@ -187,8 +197,8 @@ async def test_model_input_isolated_and_restored_from_compression_boundary(tmp_p
 
 
 async def test_inbox_rolls_back_failed_saves_and_bounds_pending_input():
-	from axc_agent_engine.plugins.agent_runtime.runtime.inbox import RunInbox
-	from axc_agent_engine.plugins.session_runtime.messages import MessageStore
+	from axc_agent_engine.plugins.runtime.agent_runtime.runtime.inbox import RunInbox
+	from axc_agent_engine.plugins.runtime.session_runtime.messages import MessageStore
 
 	fail = True
 
@@ -235,15 +245,19 @@ async def test_during_terminal_hook_and_foreign_checkpoint(tmp_path, monkeypatch
 	store = InMemoryCheckpointStore()
 	config = {"react": {"enabled": True}}
 	async with host(tmp_path, config, model, store) as (_, agent):
-		task = asyncio.create_task(collect(agent.stream("one", metadata={"run_id": "r", "session_id": "spoof"})))
+		task = asyncio.create_task(
+			collect(agent.stream_run("one", options=RunOptions(run_id="r", metadata={"session_id": "spoof"})))
+		)
 		await asyncio.wait_for(started.wait(), 2)
-		assert await agent.send_message("r", "late", message_id="id", session_id="") == "closed"
-		assert await agent.send_message("r", "late", message_id="id", session_id="spoof") == "closed"
+		with pytest.raises(StateConflictError):
+			await agent.send_message("r", "late", message_id="id", session_id=None)
+		with pytest.raises(StateConflictError):
+			await agent.send_message("r", "late", message_id="id", session_id="spoof")
 		finish.set()
 		assert (await task)[-1].type == EventType.DONE
 	async with host(tmp_path, config, model, store, name="other") as (_, other):
-		with pytest.raises(ValueError, match="another agent"):
-			await other.resume("r")
+		with pytest.raises(StateConflictError, match="[Aa]gent"):
+			await other.resume_run("r")
 
 
 async def test_por_close_joins_inflight_step(tmp_path):
@@ -262,7 +276,7 @@ async def test_por_close_joins_inflight_step(tmp_path):
 
 	model, store = Model(), InMemoryCheckpointStore()
 	async with host(tmp_path, {"por": {"enabled": True}}, model, store) as (_, agent):
-		events = agent.stream("plan", session_id="s", metadata={"run_id": "r"})
+		events = agent.stream_run("plan", session_id="s", options=RunOptions(run_id="r"))
 		async with asyncio.timeout(3):
 			async for event in events:
 				if event.type == EventType.STEP_START:
@@ -271,14 +285,14 @@ async def test_por_close_joins_inflight_step(tmp_path):
 					await events.aclose()
 					break
 			await model.exited.wait()
-		assert (await store.latest("r")).status == "interrupted"
+		assert (await store.find_latest_checkpoint("r")).status == "interrupted"
 		assert await agent.send_message("r", "later", session_id="s", message_id="one") == "unprocessed"
 
 
 async def crash_after_receipt(folder, phase):
 	class DiskStore(InMemoryCheckpointStore):
-		async def save(self, checkpoint):
-			await super().save(checkpoint)
+		async def save_checkpoint(self, checkpoint):
+			await super().save_checkpoint(checkpoint)
 			temp = folder / "pending.json"
 			temp.write_text(json.dumps(checkpoint.to_dict()))
 			temp.replace(folder / "saved.json")
@@ -292,7 +306,9 @@ async def crash_after_receipt(folder, phase):
 
 	model = CrashModel()
 	async with host(folder, {"react": {"enabled": True}}, model, DiskStore()) as (_, agent):
-		task = asyncio.create_task(collect(agent.stream("original", session_id="s", metadata={"run_id": "crash"})))
+		task = asyncio.create_task(
+			collect(agent.stream_run("original", session_id="s", options=RunOptions(run_id="crash")))
+		)
 		await asyncio.wait_for(model.started.wait(), 3)
 		assert await agent.send_message("crash", "followup", session_id="s", message_id="m") == "accepted"
 		if phase == "accepted":
@@ -310,13 +326,13 @@ async def test_real_process_loss_at_input_boundary(tmp_path, phase):
 		subprocess.run, [sys.executable, "-m", __name__, str(tmp_path), phase], check=True, timeout=15
 	)
 	store = InMemoryCheckpointStore()
-	saved = Checkpoint(**json.loads((tmp_path / "saved.json").read_text()))
+	saved = Checkpoint.from_dict(json.loads((tmp_path / "saved.json").read_text()))
 	assert saved.state["inbox"]["consumed"] == int(phase == "processed")
-	await store.save(saved)
+	await store.save_checkpoint(saved)
 	model = PausedModel()
 	model.release.set()
 	async with host(tmp_path, {"react": {"enabled": True}}, model, store) as (_, agent):
-		assert (await collect(agent.resume_stream("crash")))[-1].content == "followup"
+		assert (await collect(agent.stream_resume_run("crash")))[-1].content == "followup"
 		assert await agent.send_message("crash", "followup", message_id="m", session_id="s") == "processed"
 		assert sum(m.get("content") == "followup" for m in model.requests[-1]) == 1
 
@@ -358,12 +374,12 @@ async def test_parallel_tool_batch_admits_input_before_next_model_call(tmp_path,
 	)
 	model, store = Model(), InMemoryCheckpointStore()
 	async with host(tmp_path, {"react": {"enabled": True}}, model, store) as (_, agent):
-		task = asyncio.create_task(collect(agent.stream("original", metadata={"run_id": "r"})))
+		task = asyncio.create_task(collect(agent.stream_run("original", options=RunOptions(run_id="r"))))
 		await asyncio.wait_for(both.wait(), 2)
-		assert await agent.send_message("r", "followup", session_id="", message_id="one") == "accepted"
+		assert await agent.send_message("r", "followup", session_id=None, message_id="one") == "accepted"
 		assert len(model.requests) == 1
-		with pytest.raises(ValueError, match="already"):
-			await collect(agent.stream("duplicate", metadata={"run_id": "r"}))
+		with pytest.raises(StateConflictError, match="already"):
+			await collect(agent.stream_run("duplicate", options=RunOptions(run_id="r")))
 		finish.set()
 		assert (await asyncio.wait_for(task, 2))[-1].content == "followup"
 		assert [m["role"] for m in model.requests[-1]][-3:] == ["tool", "tool", "user"]
@@ -399,25 +415,25 @@ async def test_por_durable_write_boundary(tmp_path, monkeypatch, interrupted):
 		PORPlugin, "get_tools", lambda _: [ToolDefinition(name="invoice", execute=invoice, display_name="测试工具")]
 	)
 	async with host(tmp_path, {"por": {"enabled": True}}, model, store) as (engine, agent):
-		task = asyncio.create_task(collect(agent.stream("write", metadata={"run_id": "r"})))
+		task = asyncio.create_task(collect(agent.stream_run("write", options=RunOptions(run_id="r"))))
 		await asyncio.wait_for(written.wait(), 2)
 		if interrupted:
-			pending = await store.latest("r")
+			pending = await store.find_latest_checkpoint("r")
 			assert not pending.forkable
-			with pytest.raises(ValueError, match="unsettled writes"):
+			with pytest.raises(StateConflictError, match="unsettled writes"):
 				await agent.fork_run("r", pending.id)
-			assert engine.cancel_run("r")
+			assert engine.cancel_run("r", reason="cancelled")
 			assert (await asyncio.wait_for(task, 2))[-1].type == EventType.CANCELLED
-			with pytest.raises(ValueError, match="reconciliation.*stable"):
-				await agent.resume("r")
+			with pytest.raises(HostActionRequiredError, match="reconciliation.*stable"):
+				await agent.resume_run("r")
 		else:
 			assert (await asyncio.wait_for(task, 2))[-1].type == EventType.DONE
-			checkpoints = await store.list("r")
+			checkpoints = await store.list_checkpoints("r")
 			assert any("stable" in p.state.get("unsettled_writes", {}) for p in checkpoints)
 			saved = next(p for p in checkpoints if p.state.get("phase") in {"step_done", "goal_done"})
 			assert not saved.state.get("unsettled_writes")
 			branch = await agent.fork_run("r", saved.id)
-			resumed = await collect(agent.resume_stream(branch.run_id))
+			resumed = await collect(agent.stream_resume_run(branch.run_id))
 			assert resumed[-1].type == EventType.DONE
 			assert all(e.step_id != 1 for e in resumed if e.type == EventType.STEP_START)
 		assert writes == ["stable"]
@@ -443,19 +459,23 @@ async def test_fast_parallel_por_step_reported_while_sibling_is_running(tmp_path
 	async with host(tmp_path, {"por": {"enabled": True}}, model, store) as (_, agent):
 		seen = []
 		async with asyncio.timeout(3):
-			async for event in agent.stream("plan", session_id="s", metadata={"run_id": "p"}):
+			async for event in agent.stream_run("plan", session_id="s", options=RunOptions(run_id="p")):
 				seen.append(event)
 				if event.type == EventType.STEP_COMPLETED and event.step_id == 2:
 					assert not model.release.is_set()
-					saved = await store.latest("p")
+					saved = await store.find_latest_checkpoint("p")
 					plan = saved.state["strategy_state"]["payload"]["plan"]
 					assert plan["steps"][0]["status"] != "done"
 					assert not saved.forkable
-					with pytest.raises(ValueError, match="not a forkable cut"):
+					with pytest.raises(StateConflictError, match="not a forkable cut"):
 						await agent.fork_run("p", saved.id)
-					created = next(cp for cp in await store.list("p") if cp.state["phase"] == "plan_created")
+					created = next(
+						cp for cp in await store.list_checkpoints("p") if cp.state["phase"] == "plan_created"
+					)
 					early = await agent.fork_run("p", created.id)
-					assert (await store.latest(early.run_id)).state["strategy_state"] == created.state["strategy_state"]
+					assert (await store.find_latest_checkpoint(early.run_id)).state["strategy_state"] == created.state[
+						"strategy_state"
+					]
 					assert await agent.send_message("p", "new scope", session_id="s", message_id="change") == "accepted"
 					model.release.set()
 		assert seen[-1].type == EventType.DONE
@@ -463,15 +483,17 @@ async def test_fast_parallel_por_step_reported_while_sibling_is_running(tmp_path
 		assert [e.step_id for e in seen if e.type == EventType.STEP_COMPLETED] == [2, 1, 3]
 
 		batch = next(
-			cp for cp in await store.list("p") if cp.forkable and cp.state.get("inbox", {}).get("consumed") == 0
+			cp
+			for cp in await store.list_checkpoints("p")
+			if cp.forkable and cp.state.get("inbox", {}).get("consumed") == 0
 		)
 		assert dict(batch.state["inbox"]["entries"]) == {"change": "new scope"}
 		branch = await agent.fork_run("p", batch.id)
-		events = await collect(agent.resume_stream(branch.run_id))
+		events = await collect(agent.stream_resume_run(branch.run_id))
 		assert events[-1].type == EventType.DONE
 		assert all(e.type != EventType.STEP_START for e in events)
 		assert "processed_message_ids" not in events[-1].metadata
-		assert "new scope" not in str((await store.latest(branch.run_id)).state["messages"])
+		assert "new scope" not in str((await store.find_latest_checkpoint(branch.run_id)).state["messages"])
 
 
 async def test_child_input_and_parent_cancellation_remain_separate(tmp_path):
@@ -482,16 +504,23 @@ async def test_child_input_and_parent_cancellation_remain_separate(tmp_path):
 		path = tmp_path / "child.yaml"
 		path.write_text(yaml.safe_dump({"name": "child", "plugins": config}))
 		blocked = PausedModel()
-		child = engine.load_agent_template(str(path)).instantiate(models=AgentModels(default=blocked))
-		parent_task = asyncio.create_task(collect(parent.stream("parent", session_id="s", metadata={"run_id": "p"})))
+		child = await engine.load_agent_template(str(path)).instantiate(models=AgentModels(default=blocked))
+		parent_task = asyncio.create_task(
+			collect(parent.stream_run("parent", session_id="s", options=RunOptions(run_id="p")))
+		)
 		await asyncio.wait_for(model.started.wait(), 2)
 		child_task = asyncio.create_task(
-			collect(child.stream("child", session_id="s", metadata={"run_id": "c", "parent_run_id": "p"}))
+			collect(
+				child.stream_run(
+					"child", session_id="s", options=RunOptions(run_id="c", metadata={"parent_run_id": "p"})
+				)
+			)
 		)
 		await asyncio.wait_for(blocked.started.wait(), 2)
-		assert await parent.send_message("c", "wrong", session_id="s", message_id="x") == "closed"
+		with pytest.raises(StateConflictError):
+			await parent.send_message("c", "wrong", session_id="s", message_id="x")
 		assert await child.send_message("c", "child only", session_id="s", message_id="x") == "accepted"
-		assert engine.cancel_run("p")
+		assert engine.cancel_run("p", reason="cancelled")
 		p, c = await asyncio.wait_for(asyncio.gather(parent_task, child_task), 2)
 		assert p[-1].type == c[-1].type == EventType.CANCELLED
 		assert "unprocessed_message_ids" not in p[-1].metadata
@@ -535,10 +564,10 @@ async def test_rejected_write_can_resume_without_reconciliation(tmp_path, has_ca
 			return Loop()
 
 	store = InMemoryCheckpointStore()
-	async with host(tmp_path, {"count": {"enabled": True}}, object(), store, Plugin) as (_, agent):
-		await collect(agent.stream("issue", metadata={"run_id": "r"}))
-		assert all("unsettled_writes" not in checkpoint.state for checkpoint in await store.list("r"))
-		assert await agent.resume("r") == "restored"
+	async with host(tmp_path, {"count": {"enabled": True}}, ScriptedModel([]), store, Plugin) as (_, agent):
+		await collect(agent.stream_run("issue", options=RunOptions(run_id="r")))
+		assert all("unsettled_writes" not in checkpoint.state for checkpoint in await store.list_checkpoints("r"))
+		assert await agent.resume_run("r") == "restored"
 		assert invocations == []
 
 
@@ -574,11 +603,11 @@ async def test_custom_model_hook_receives_all_queued_instructions_in_order(tmp_p
 	model.release.set()
 	async with host(tmp_path, {"count": {"enabled": True}}, model, extra=Driver) as (_, agent):
 		async with asyncio.timeout(3):
-			task = asyncio.create_task(collect(agent.stream("start", metadata={"run_id": "r"})))
+			task = asyncio.create_task(collect(agent.stream_run("start", options=RunOptions(run_id="r"))))
 			try:
 				await ready.wait()
 				for text in ["first", "second"]:
-					assert await agent.send_message("r", text, session_id="", message_id=text) == "accepted"
+					assert await agent.send_message("r", text, session_id=None, message_id=text) == "accepted"
 			finally:
 				proceed.set()
 				events = await task

@@ -2,9 +2,9 @@
 
 import pytest
 
-from axc_agent_engine.plugins.task_runtime.domain.requirements import RequirementService
-from axc_agent_engine.plugins.task_runtime.errors import TaskError
-from axc_agent_engine.plugins.task_runtime.models import (
+from axc_agent_engine.plugins.runtime.task_runtime.domain.requirements import RequirementService
+from axc_agent_engine.plugins.runtime.task_runtime.errors import TaskError
+from axc_agent_engine.plugins.runtime.task_runtime.models import (
 	Constraint,
 	ExecutionPolicy,
 	RequirementRef,
@@ -110,23 +110,23 @@ async def test_requirement_revision_cancels_descendants_and_preserves_unknown_ef
 	await service.claim("child", "worker", 1)
 	requirements = RequirementService(service.store, "project")
 	revision = RequirementRevision(scope_id="project", requirement_id="R1", revision=2, source_text="新版")
-	await requirements.revise(revision, 1)
+	await requirements.revise(revision, expected_revision=1)
 	assert (await service.get("task")).cancellation_requested
 	assert (await service.get("child")).cancellation_requested
 	with pytest.raises(TaskError, match="changed concurrently"):
-		await requirements.revise(revision, 1)
+		await requirements.revise(revision, expected_revision=1)
 	with pytest.raises(TaskError, match="increment"):
-		await requirements.revise(revision, 2)
-	assert (await requirements.get("R1")).revision == 2
+		await requirements.revise(revision, expected_revision=2)
+	assert (await requirements.get_latest("R1")).revision == 2
 
 
 async def test_child_inputs_are_limited_to_inherited_and_accepted_results(service):
 	from types import SimpleNamespace
 
-	from axc_agent_engine.plugins.task_runtime.domain.artifacts import artifact_reference
-	from axc_agent_engine.plugins.task_runtime.domain.binding import current_binding
-	from axc_agent_engine.plugins.task_runtime.domain.execution import AgentTaskExecutor
-	from axc_agent_engine.plugins.task_runtime.domain.runtime import TaskRuntime
+	from axc_agent_engine.plugins.runtime.task_runtime.domain.artifacts import artifact_reference
+	from axc_agent_engine.plugins.runtime.task_runtime.domain.binding import current_binding
+	from axc_agent_engine.plugins.runtime.task_runtime.domain.execution import AgentTaskExecutor
+	from axc_agent_engine.plugins.runtime.task_runtime.domain.runtime import TaskRuntime
 	from tests.tasks.test_runtime import resources
 
 	async def stream(*args, **kwargs):
@@ -140,19 +140,19 @@ async def test_child_inputs_are_limited_to_inherited_and_accepted_results(servic
 			}
 		)
 
-	runtime = TaskRuntime(resources(service.store), AgentTaskExecutor(lambda name: SimpleNamespace(stream=stream)))
-	await runtime.submit(contract("upstream"), "upstream")
-	upstream = await runtime.execute("upstream")
+	runtime = TaskRuntime(resources(service.store), AgentTaskExecutor(lambda name: SimpleNamespace(stream_run=stream)))
+	await runtime.submit_task(contract("upstream"), "upstream")
+	upstream = await runtime.execute_task("upstream")
 	ref = upstream.attempts[-1].result.artifacts[0]
 	await service.submit(contract(dependencies=("upstream",)), "root")
 	lease = await service.claim("task", "worker", 1)
 	child = contract(
 		"child", parent_task_id="task", parent_attempt_id=lease.attempt_id, dependencies=("upstream",), inputs=(ref,)
 	)
-	await runtime.submit(child, "child")
-	accepted = await runtime.execute("child")
+	await runtime.submit_task(child, "child")
+	accepted = await runtime.execute_task("child")
 	child_ref = accepted.attempts[-1].result.artifacts[0]
-	await runtime.submit(child.model_copy(update={"task_id": "next", "inputs": (child_ref,)}), "next")
+	await runtime.submit_task(child.model_copy(update={"task_id": "next", "inputs": (child_ref,)}), "next")
 	forged = artifact_reference(lease.model_copy(update={"task_id": "unrelated"}), b"secret", "text/plain")
 	with pytest.raises(TaskError, match="outside inherited authority"):
 		await service.submit(child.model_copy(update={"task_id": "escape", "inputs": (forged,)}), "escape")

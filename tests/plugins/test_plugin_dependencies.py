@@ -5,8 +5,8 @@ import pytest
 from axc_agent_engine.extensions import PluginContext
 from axc_agent_engine.extensions.base import BasePlugin
 from axc_agent_engine.extensions.errors import PluginInitError
-from axc_agent_engine.plugins.agent_runtime.loader import _validate_dependencies, load_plugins
-from axc_agent_engine.plugins.agent_runtime.registry import PluginRegistry
+from axc_agent_engine.plugins.runtime.agent_runtime.loader import _validate_dependencies, load_plugins
+from axc_agent_engine.plugins.runtime.agent_runtime.registry import PluginRegistry
 from tests.manifests import behavior_manifest
 
 
@@ -84,5 +84,8 @@ class TestPluginDependsOn:
 
 	def test_load_plugins_enabled_not_found(self):
 		ctx = PluginContext()
-		with pytest.raises(PluginInitError):
+		with pytest.raises(NotFoundError):
 			load_plugins({"nonexistent": {"enabled": True}}, ctx, PluginRegistry())
+
+
+from axc_agent_engine.extensions.errors import NotFoundError

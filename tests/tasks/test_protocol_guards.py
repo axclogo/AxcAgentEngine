@@ -2,18 +2,18 @@
 
 import pytest
 
-from axc_agent_engine.plugins.task_runtime.domain.artifacts import artifact_reference
-from axc_agent_engine.plugins.task_runtime.domain.context import ContextBuilder
-from axc_agent_engine.plugins.task_runtime.domain.requirements import RequirementService
-from axc_agent_engine.plugins.task_runtime.errors import TaskError
-from axc_agent_engine.plugins.task_runtime.models import (
+from axc_agent_engine.plugins.runtime.task_runtime.domain.artifacts import artifact_reference
+from axc_agent_engine.plugins.runtime.task_runtime.domain.context import ContextBuilder
+from axc_agent_engine.plugins.runtime.task_runtime.domain.requirements import RequirementService
+from axc_agent_engine.plugins.runtime.task_runtime.errors import TaskError
+from axc_agent_engine.plugins.runtime.task_runtime.models import (
 	TaskResult,
 	TaskSubmission,
 	VerificationRecord,
 	WorkspaceRecord,
 	WorkspaceSpec,
 )
-from axc_agent_engine.plugins.task_runtime.verification import result_hash
+from axc_agent_engine.plugins.runtime.task_runtime.verification import result_hash
 from tests.task_fixtures import contract
 from tests.tasks.test_runtime import resources
 from tests.tasks.test_store_service import candidate
@@ -160,7 +160,7 @@ async def test_acceptance_requires_every_check_from_its_registered_verifier(serv
 
 async def test_requirement_records_and_contracts_cannot_be_rewritten(service):
 	requirements = RequirementService(service.store, "project")
-	original = await requirements.get("R1")
+	original = await requirements.get_latest("R1")
 	with pytest.raises(TaskError, match="already exists"):
 		await requirements.create(original)
 	with pytest.raises(TaskError, match="Initial requirement"):

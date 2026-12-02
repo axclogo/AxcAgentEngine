@@ -3,11 +3,10 @@
 from types import SimpleNamespace
 
 import pytest
-from pydantic import ValidationError
 
-from axc_agent_engine.plugins.task_runtime.domain.binding import TaskBinding
-from axc_agent_engine.plugins.task_runtime.errors import TaskError
-from axc_agent_engine.plugins.task_runtime.models import ExecutionPolicy, SettlementStatus
+from axc_agent_engine.plugins.runtime.task_runtime.domain.binding import TaskBinding
+from axc_agent_engine.plugins.runtime.task_runtime.errors import InvalidTaskError, TaskError
+from axc_agent_engine.plugins.runtime.task_runtime.models import ExecutionPolicy, SettlementStatus
 from tests.tasks.test_authority import parent_and_child
 from tests.tasks.test_runtime import verify_count
 from tests.tasks.test_store_service import candidate
@@ -38,12 +37,12 @@ async def test_cancel_cannot_hide_reconciliation_for_rejected_known_write(servic
 
 
 async def test_revision_cannot_supersede_rejected_write_before_reconciliation(service):
-	from axc_agent_engine.plugins.task_runtime.domain.requirements import RequirementService
+	from axc_agent_engine.plugins.runtime.task_runtime.domain.requirements import RequirementService
 
 	await rejected_write(service)
 	requirements = RequirementService(service.store, "project")
-	revision = (await requirements.get("R1")).model_copy(update={"revision": 2})
-	await requirements.revise(revision, 1)
+	revision = (await requirements.get_latest("R1")).model_copy(update={"revision": 2})
+	await requirements.revise(revision, expected_revision=1)
 	record = await service.get("task")
 	assert record.status == "blocked"
 	assert (await service.resolve("task", record.state_version, "stop_with_known_effects")).status == "cancelled"
@@ -62,9 +61,9 @@ async def test_child_cannot_register_write_after_parent_failure(service):
 
 async def test_expired_parent_revokes_model_and_delegation_authority():
 	from axc_agent_engine.adapters.storage.memory_tasks import InMemoryTaskStore
-	from axc_agent_engine.plugins.task_runtime.domain.requirements import RequirementService
-	from axc_agent_engine.plugins.task_runtime.domain.service import TaskService
-	from axc_agent_engine.plugins.task_runtime.models import RequirementRevision
+	from axc_agent_engine.plugins.runtime.task_runtime.domain.requirements import RequirementService
+	from axc_agent_engine.plugins.runtime.task_runtime.domain.service import TaskService
+	from axc_agent_engine.plugins.runtime.task_runtime.models import RequirementRevision
 
 	now = [100.0]
 	store = InMemoryTaskStore(clock=lambda: now[0])
@@ -95,9 +94,8 @@ async def test_verification_revalidates_host_records_before_persisting(service):
 	request = SimpleNamespace(
 		record=record, check=record.contract.checks[0], requirements=record.attempts[-1].manifest.requirements
 	)
-	invalid = (await verify_count(request)).model_copy(update={"passed": "false"})
-	with pytest.raises(ValidationError):
-		await service.finish_verification(lease, (invalid,))
+	with pytest.raises(InvalidTaskError):
+		(await verify_count(request)).model_copy(update={"passed": "false"})
 	assert (await service.get("task")).status == "verifying"
 
 
@@ -117,12 +115,12 @@ async def test_parent_failure_cancels_descendants_and_requires_child_reconciliat
 
 
 async def test_candidate_cannot_export_an_unrelated_tasks_artifact(service):
-	from axc_agent_engine.plugins.task_runtime.domain.artifacts import artifact_reference
+	from axc_agent_engine.plugins.runtime.task_runtime.domain.artifacts import artifact_reference
 	from tests.tasks.test_protocol_guards import preparation
 
 	lease, manifest = await preparation(service)
 	await service.attach_context(lease, manifest)
-	from axc_agent_engine.plugins.task_runtime.models import TaskResult
+	from axc_agent_engine.plugins.runtime.task_runtime.models import TaskResult
 
 	ref = artifact_reference(lease.model_copy(update={"task_id": "unrelated"}), b"private data", "text/plain")
 	result = TaskResult(
@@ -139,16 +137,20 @@ async def test_candidate_cannot_export_an_unrelated_tasks_artifact(service):
 
 
 async def test_requirement_change_invalidates_transitive_consumers_of_accepted_results(service):
-	from axc_agent_engine.plugins.task_runtime.domain.requirements import RequirementService
-	from axc_agent_engine.plugins.task_runtime.domain.runtime import TaskRuntime
-	from axc_agent_engine.plugins.task_runtime.models import AcceptanceCheck, RequirementRef, RequirementRevision
+	from axc_agent_engine.plugins.runtime.task_runtime.domain.requirements import RequirementService
+	from axc_agent_engine.plugins.runtime.task_runtime.domain.runtime import TaskRuntime
+	from axc_agent_engine.plugins.runtime.task_runtime.models import (
+		AcceptanceCheck,
+		RequirementRef,
+		RequirementRevision,
+	)
 	from tests.task_fixtures import contract
 	from tests.tasks.test_runtime import resources
 	from tests.tasks.test_runtime_boundaries import executor
 
 	runtime = TaskRuntime(resources(service.store), executor())
-	await runtime.submit(contract("source"), "source")
-	assert (await runtime.execute("source")).status == "accepted"
+	await runtime.submit_task(contract("source"), "source")
+	assert (await runtime.execute_task("source")).status == "accepted"
 	requirements = RequirementService(service.store, "project")
 	await requirements.create(
 		RequirementRevision(scope_id="project", requirement_id="R2", revision=1, source_text="消费结果")
@@ -164,7 +166,9 @@ async def test_requirement_change_invalidates_transitive_consumers_of_accepted_r
 	await service.submit(
 		consumer.model_copy(update={"task_id": "downstream", "dependencies": ("consumer",)}), "downstream"
 	)
-	await requirements.revise((await requirements.get("R1")).model_copy(update={"revision": 2}), 1)
+	await requirements.revise(
+		(await requirements.get_latest("R1")).model_copy(update={"revision": 2}), expected_revision=1
+	)
 	assert (await service.get("source")).status == "accepted"
 	assert (await service.get("consumer")).status == "cancel_requested"
 	assert (await service.get("downstream")).status == "superseded"

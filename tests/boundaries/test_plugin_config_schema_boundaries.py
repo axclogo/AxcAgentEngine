@@ -6,8 +6,8 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
-from axc_agent_engine.bundles.builtin import AVAILABLE_BUILTIN_PLUGINS
-from axc_agent_engine.plugins.agent_runtime.registry import PluginRegistry
+from axc_agent_engine.bundles.builtin import BUILTIN_PLUGINS
+from axc_agent_engine.plugins.runtime.agent_runtime.registry import PluginRegistry
 
 ROOT = next(path for path in Path(__file__).resolve().parents if (path / "pyproject.toml").exists())
 PLUGIN_ROOT = ROOT / "axc_agent_engine" / "plugins"
@@ -18,7 +18,7 @@ def test_plugin_config_schemas_do_not_expose_model_selection():
 	"""Plugin YAML must not choose agent model/provider.
 	中文：插件 YAML 不能选择 Agent 模型或 provider。"""
 	registry = PluginRegistry()
-	registry.register_many(AVAILABLE_BUILTIN_PLUGINS.values())
+	registry.register_plugins(BUILTIN_PLUGINS.values())
 	offenders: list[str] = []
 	for plugin_name, schema in registry.list_plugin_config_schemas().items():
 		for path in _field_paths(schema.fields):

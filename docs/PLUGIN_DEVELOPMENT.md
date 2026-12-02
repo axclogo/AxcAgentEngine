@@ -10,7 +10,7 @@
 | 为 Agent 增加工具、上下文处理或运行钩子 | 继承 `BasePlugin` | 宿主注册类，Agent YAML 启用 |
 | 定义一次 Agent 运行的循环 | 继承 `ExecutionStrategyPlugin` | 同行为插件，使用 `runtime.strategy` 选择 |
 
-`runtime`、`behavior` 是清单中的入口名称。一个插件可以只提供其中一种，也可以在同一目录提供多个入口；例如 ReAct 的运行时服务和行为策略共用一个插件包。
+`runtime`、`behavior` 是清单中的入口名称。一个插件可以只提供其中一种，也可以在同一目录提供多个入口；例如 ReAct 的运行时服务和行为策略共用一个插件包。 这里的入口名称不是目录分类：位于 `general/reasoning/react` 的 ReAct 和 `general/governance/risk_guard` 的风险插件也有运行时入口，不能根据是否位于 `runtime/` 推断入口类型。
 
 `kernel/` 只管理注册、依赖、服务、事件和生命周期，不包含 Agent、任务、模型或工具业务。官方能力实现放在各自插件目录，公共扩展契约放在 `extensions/`，默认组合放在 `bundles/`。插件通过公开服务契约协作，不读取另一个插件的私有实现，也不在内部选择默认 bundle。
 
@@ -18,7 +18,7 @@
 
 ## 2. 目录与说明文件
 
-仓库内每个插件使用 `axc_agent_engine/plugins/<插件名>/`。外部插件在自己的 Python 包内采用相同结构，不需要修改引擎源码。下面的两个示例使用外部包 `demo_plugins`：
+仓库内实际插件使用 `axc_agent_engine/plugins/<分类路径>/<插件目录>/`，分类路径可为任意层级。外部插件在自己的 Python 包内采用相同结构，不需要修改引擎源码。下面的两个示例使用外部包 `demo_plugins`：
 
 ```text
 demo_plugins/
@@ -39,6 +39,10 @@ demo_plugins/
 ```
 
 必须有 `__init__.py`、`manifest.json`、`plugin.py`、英文 `README.md` 和中文 `README.zh-CN.md`。`__init__.py` 可以为空；`contracts.py`、配置 schema、工具实现等文件按实际职责添加，不要求每个插件都拆出一套相同文件。
+
+上述必需文件只适用于拥有清单的实际插件目录，分类目录只保留必要的 Python 命名空间，不放空 `manifest.json` 或 `plugin.py`。当前官方插件位于 `runtime/` 和 `general/` 的各职责分类；目录层级不表示父子插件、加载顺序或依赖关系，也不提供媒体/视频等尚不存在的插件。
+
+插件身份来自 `manifest.package_id` 与入口 `manifest.id`，不得从目录名称推导。移动至其他分类时，YAML 仍写原入口 ID（如 `plugins.por.mode`），清单依赖和服务 ID 也保持不变。开发扫描递归寻找 `manifest.json`，以最近清单目录归属源码和 README；不要写死 `plugins/*/manifest.json` 或假设固定深度。该扫描用于开发检查、文档和打包，不能在运行时自动 import 或注册发现的所有目录。宿主显式 `register_plugin` / `register_plugins`，运行时服务显式 mount 或由 bundle 选择。
 
 两份 README 应分别说明：插件用途、公开入口、清单依赖、最小配置、宿主需要提供的资源、资源由谁关闭，以及如何运行测试。维护同一份事实，不能让中英文说明给出不同接口。模型密钥、数据库连接和业务资源由宿主配置，不能写进清单。
 
@@ -253,34 +257,34 @@ plugins:
 以下宿主函数接收已经配置好的模型 `llm`。模型的创建、凭据和关闭由调用方负责；插件不会替宿主创建它们。
 
 ```python
-from axc_agent_engine.bundles.default import create_agent_host
-from axc_agent_engine.bundles.errors import RuntimeInitializationError
-from axc_agent_engine.extensions.model_provider import LLMProvider
-from axc_agent_engine.extensions.models import AgentModels
-from axc_agent_engine.plugins.agent_runtime.registry import PluginRegistry
-from axc_agent_engine.plugins.react.plugin import ReActPlugin
+from axc_agent_engine.host import create_host, RunOptions
+from axc_agent_engine.host import RuntimeInitializationError
+from axc_agent_engine.host import LLMProvider
+from axc_agent_engine.host import AgentModels
+from axc_agent_engine.host import PluginRegistry
+from axc_agent_engine.host import ReActPlugin
 from demo_plugins.echo.plugin import EchoPlugin
 from demo_plugins.label.plugin import plugin as label_plugin
 
 
 async def run_echo(llm: LLMProvider) -> str:
 	registry = PluginRegistry()
-	registry.register_many([ReActPlugin, EchoPlugin])
+	registry.register_plugins([ReActPlugin, EchoPlugin])
 	try:
-		host = create_agent_host(plugin_registry=registry, runtime_plugins=(label_plugin("ready: "),))
+		host = create_host(plugin_registry=registry, runtime_plugins=(label_plugin("ready: "),))
 	except RuntimeInitializationError as error:
 		await error.close()
 		raise
 	try:
-		agent = await host.load_agent_template("agent.yaml").instantiate_async(models=AgentModels(default=llm))
-		return await agent.chat("Call echo with text hello.", run_options={"stream": False})
+		agent = await host.load_agent_template("agent.yaml").instantiate(models=AgentModels(default=llm))
+		return await agent.run("Call echo with text hello.", options=RunOptions(stream=False))
 	finally:
 		await host.close()
 ```
 
-`create_agent_host()` 是选择官方运行时组合的显式入口，默认行为注册表为空。注册类不等于启用；YAML 必须填写 `enabled: true`，只能引用已经注册的行为入口 ID。YAML 不 import 代码。
+`create_host()` 是选择官方运行时组合的显式入口，默认行为注册表为空。注册类不等于启用；YAML 必须填写 `enabled: true`，只能引用已经注册的行为入口 ID。YAML 不 import 代码。
 
-每个 Agent 必须启用执行策略。只启用一个时自动选中；启用多个时用 `runtime.strategy` 指定已启用的入口。上例只启用 ReAct。完整模型配置和运行入口见 [SDK 指南](SDK.md)，外部插件工程见 [自定义插件示例](../examples/05_custom_plugin)。
+每个 Agent 必须选择执行策略。`runtime.strategy` 启用已注册的对应入口；不指定时，仅启用一个策略才可自动选中。上例只启用 ReAct。完整模型配置和运行入口见 [SDK 指南](SDK.md)，外部插件工程见 [自定义插件示例](../examples/05_custom_plugin)。
 
 ## 6. 插件 ID 依赖与接口依赖
 
@@ -329,7 +333,9 @@ payload = asdict(declaration)
 
 资源取得后立即登记清理，确保后续初始化失败也能释放。`close()` 应能处理部分初始化；清理失败保留重试，不把失败当成成功。Kernel 先停止后台工作，再关闭消费者，最后按依赖逆序释放提供者；被活跃消费者借用的服务不能提前卸载。长期消费者用子作用域持有服务，宿主通过根作用域查询一次不等于长期借用。
 
-初始化、工具绑定或策略绑定失败会回滚；正常关闭复用同一套 Kernel 生命周期。事件循环内需要等待回滚完成后立即重试时，使用 `await template.instantiate_async(...)`。同步实例化的后台回滚由宿主保留并在 `close()` 时等待。
+行为插件的 `close()` 每次清理限时 5 秒；到期抛 `ExecutionTimeoutError` 并由 Kernel 保留重试，即使插件吞掉取消并返回，也不会记录为关闭成功。插件自己的 `TimeoutError` 或取消清理异常保持原对象，并随清理错误组传播。
+
+初始化、工具绑定或策略绑定失败会回滚；正常关闭复用同一套 Kernel 生命周期。模板只有 `await template.instantiate(...)` 一个入口；失败返回前等待回滚。清理失败仍由宿主保留，可在资源恢复后重试 `close()`。
 
 直接传入的行为实例只支持已有行为的生命周期接管，不会重新运行 `initialize`。需要发布服务的行为插件必须通过注册表初始化；已经归属某个 Scope 的行为集合不能转交另一个 Scope。普通应用优先使用上述注册表与模板入口。
 
@@ -337,9 +343,24 @@ payload = asdict(declaration)
 
 `PluginContext.resources` 存放宿主提供的业务资源；`PluginContext.capabilities` 是声明式插件服务作用域。前者不替代清单中的插件接口依赖，后者不负责创建宿主数据库或凭据。
 
-宿主通过 `create_agent_host(resources=..., services=HostServices(...))` 注入资源。插件借用模型、存储、客户端时，不擅自关闭它们；只有明确由插件创建并拥有的资源才由插件清理。资源为 `None` 表示缺失，不能因为对象的布尔值为假就替换它。
+宿主通过 `create_host(resources=..., services=HostServices(...))` 注入资源。插件借用模型、存储、客户端时，不擅自关闭它们；只有明确由插件创建并拥有的资源才由插件清理。资源为 `None` 表示缺失，不能因为对象的布尔值为假就替换它；流接收器、状态工厂和工作流工厂也遵守此规则。
 
-显式传入 `HostServices(kernel=custom_kernel)` 时，bundle 使用其子 Kernel，不补齐缺失服务。原始 `AgentHost` / `Agent` 需要已装配的 Kernel / Scope，不在内部选择默认实现。
+`HostServices` 只接受宿主资源，不包含 `kernel` 或 `workflow_runtime_factory`。自定义基座在插件开发层通过 `bundles.default.runtime_scope(parent)` 创建隔离子基座，再取得 `AGENT_HOST_FACTORY`：
+
+```python
+from axc_agent_engine.bundles.default import runtime_scope
+from axc_agent_engine.extensions.runtime_services import AGENT_HOST_FACTORY
+
+with runtime_scope(parent) as child:
+	host = child.require(AGENT_HOST_FACTORY)(kernel=child, services=services, plugin_registry=registry)
+	child.mount_sync(extra_plugins)
+# Successful composition transfers the child to Host. 成功装配后子基座交由 Host 拥有。
+# Later: await host.close(); parent stays host-owned. 随后关闭 Host，父基座仍由调用者拥有。
+```
+
+`runtime_scope(parent)` 不补齐父基座缺失的服务；`runtime_scope(None)` 显式选择官方默认组合。该同步上下文只界定装配事务，成功退出不会关闭对象；调用方随后 `await host.close()`，或在未创建 Host 时 `await child.close()`。装配失败通过 `RuntimeInitializationError` 保留待清理子基座，调用 `await error.close()` 可重试；父服务不会被该清理销毁。原始 `Host` / `Agent` 仍要求已装配的 Kernel / Scope，不在内部选择默认实现。
+
+工作流通过 `plugins.runtime.workflow_runtime.workflow_runtime_plugin(factory)` 发布 `WORKFLOW_FACTORY`。把该描述符加入选定的运行插件组合，替换默认工作流提供者后再挂载；不得同时注册两个同接口提供者。每个 Agent 从服务取得工厂并创建自己的工作流实例。完整示例见[工作流插件](../axc_agent_engine/plugins/runtime/workflow_runtime/README.zh-CN.md)。
 
 ### 失败边界
 
@@ -384,7 +405,7 @@ bundle 同步装配失败时，普通异常通过 `RuntimeInitializationError` �
 
 ### 工具结果、参数和副作用
 
-工具必须返回 `ToolOutput`，并准确声明 `is_read_only`、capability、风险和超时。通用参数校验覆盖顶层必填项、类型、枚举、数字边界和字符串长度；递归 schema、格式、组合规则和额外字段限制由工具或无副作用的异步 `validate_arguments` 校验。不要误认为普通工具已获得完整 JSON Schema 校验。
+工具必须返回 `ToolOutput`，并准确声明 `is_read_only`、capability、风险和超时。注册时先用 JSON Schema 校验参数声明是否合法，错误的可选或嵌套声明也会立即失败。执行时的通用值校验只覆盖顶层必填项、布尔属性声明、类型、枚举、数字边界和字符串长度；递归值、格式、组合规则和额外字段限制由工具或无副作用的异步 `validate_arguments` 校验。声明合法不等于所有值规则都会自动执行；具体类型、期限与回执契约见 [工具运行插件](../axc_agent_engine/plugins/runtime/tool_runtime/README.zh-CN.md)。
 
 参数与资源的无副作用校验应在写入发生前完成。写工具可以使用 `context["tool_call_id"]` 作为外部幂等键；取消不会撤回已经产生的副作用。普通检查点记录工具已返回，与契约任务确认副作用已结算是不同边界。任务内错误返回或结果未知的写入必须遵循 [任务核对协议](TASK_RUNTIME.md#取消与副作用)，不能通过普通错误返回或 `tracks_effects=False` 绕过。
 
@@ -409,8 +430,8 @@ result = await auxiliary_text(plugin_ctx.utility_model, prompt, purpose="my_plug
 
 对现有插件提供资源时，还须满足它们自己的数据协议：
 
-- compress 的外部召回资源方法、返回格式和作用域要求见[插件说明](../axc_agent_engine/plugins/compress/README.zh-CN.md)。
-- memory 的模型提取格式、存储作用域和恢复约束见[插件说明](../axc_agent_engine/plugins/memory/README.zh-CN.md)。
+- compress 的外部召回资源方法、返回格式和作用域要求见[插件说明](../axc_agent_engine/plugins/general/context/compress/README.zh-CN.md)。
+- memory 的模型提取格式、存储作用域和恢复约束见[插件说明](../axc_agent_engine/plugins/general/context/memory/README.zh-CN.md)。
 - 契约任务使用任务插件公开的 `TASKS` 服务。插件不自行构造任务数据库、产物存储或验收注册表；不从不可信模型工具直接调用可信宿主入口。模型提交、核对和人工交互分别见 [任务运行时](TASK_RUNTIME.md)与[交互通道](PLUGIN_DECLARATIONS.md#人工交互通道)。
 
 ## 9. 自定义执行策略
@@ -429,7 +450,7 @@ result = await auxiliary_text(plugin_ctx.utility_model, prompt, purpose="my_plug
 | `await receive_messages()` | 在自定义决策边界接收待处理指令 |
 | `await save_state(kind, state, forkable=False)` | 保存可序列化策略进度，消息、游标与用量仍由执行器管理 |
 
-转发 `call_model()` 时使用 `async with aclosing(...)`。官方模型调用路径会在下一次请求前接收运行中插话；不经过此路径的循环应自行在决策边界调用 `receive_messages()`。恢复时默认输入从 `message` 和历史读取；需要在自身决策边界处理恢复输入的策略可设置 `defer_resume_input=True`。宿主投递、回执、恢复和跨进程路由见 [SDK 的运行中插话](SDK.md#运行中插话)。
+转发 `call_model()` 时使用 `async with aclosing(...)`。官方模型调用路径会在下一次请求前接收运行中插话；不经过此路径的循环应自行在决策边界调用 `receive_messages()`。恢复时默认输入从 `message` 和历史读取；需要在自身决策边界处理恢复输入的策略可设置 `defer_resume_input=True`。宿主投递、回执、恢复和跨进程路由见 [SDK 的运行中插话](SDK.md#运行与事件)。
 
 ### 状态版本与可分叉切点
 
@@ -477,3 +498,14 @@ python -m pytest -q tests/engine/test_example_strategies.py tests/engine/test_st
 分发包必须包含插件代码、`manifest.json`、两份 README 和运行时读取的资源。根据实际构建工具配置 package data；不要只在源码目录验证 `Path(__file__).with_name("manifest.json")` 可读。
 
 使用 `python -m build` 构建 sdist 和 wheel，再在干净环境安装 wheel，从源码目录外运行导入、清单解析和至少一个真实装配测试。涉及可选第三方依赖时，在宿主安装对应 extra 或插件自己的依赖；清单不会安装 Python 依赖，也不会自动启用插件。模型、API、任务和会话的完整宿主接入分别见 [SDK](SDK.md)、[API](API.md)、[任务运行时](TASK_RUNTIME.md)、[会话](SESSIONS.md)。
+
+
+## 插件宿主接口与静态可加载清单
+
+插件需要宿主实现资源或在 Agent 运行外操作能力时，唯一稳定入口是 `plugins/<分类路径>/<插件目录>/host.py`，用显式 `__all__` 列出必要协议、DTO 与服务。README/README.zh-CN 必须写明宿主职责、导入路径、返回值、异常和副作用；不可要求宿主从 `support/`、`service.py` 或提示词模块导入。实现可在私有模块中重构，不加兼容导入路径。主 `axc_agent_engine.host` 已公开的注册类及共享资源不在插件 host 重复导出。
+
+宿主入口不等于插件间服务接口。某类型出现在 `host.py.__all__`，不意味着另一个插件可以直接构造或调用该实现。插件间交互须使用明确发布的 `contracts.py` / `ports.py` 协议及服务 key，按 manifest 声明依赖并通过作用域取得实现；目录相邻、同一分类或共享宿主出口均不产生依赖授权。
+
+`ToolDeclaration.loadable` 明确是否允许按名字写入插件 load/defer，默认 False；`condition` 说明自动工具出现条件，默认空串。builtin_tools 的普通 17 项为 True，tool_search 为 False 且条件是 defer 非空。固定自动工具无需 loadable=True；MCP 动态发现仍由 `PluginDeclaration.dynamic_tools` 标识。宿主通过 PluginRegistry 的声明即可生成静态加载清单，不能硬编码排除 tool_search。
+
+本轮新增插件宿主模块和 sidecar 各应用包 `__all__` 一并冻结，见 [覆盖清单](API_COVERAGE.md#插件对宿主开放的能力)。提示词内容及前缀不属于协议；宿主应使用任务记录、会话数据及公开服务。

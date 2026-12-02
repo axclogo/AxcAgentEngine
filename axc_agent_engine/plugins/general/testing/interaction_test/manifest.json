@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "id": "interaction_test",
+  "name": "Interaction Testing",
+  "description": "Interaction Testing services; host-owned resources and explicit activation.",
+  "version": "1.0.0",
+  "entrypoints": {
+    "runtime": {
+      "id": "interaction_test.runtime",
+      "dependencies": [],
+      "provides": [
+        "testing.interaction.v1"
+      ],
+      "requires": []
+    }
+  }
+}

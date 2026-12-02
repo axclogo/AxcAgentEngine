@@ -10,23 +10,24 @@ import pytest
 from axc_agent_engine.adapters.storage.checkpoints import InMemoryCheckpointStore
 from axc_agent_engine.extensions import PluginContext
 from axc_agent_engine.extensions.agent import AgentDefinition, AgentResources
-from axc_agent_engine.extensions.checkpoint import Checkpoint, CheckpointStatus
 from axc_agent_engine.extensions.events import Event, EventType
 from axc_agent_engine.extensions.execution import ExecutionConfig, ExecutionContext, ExecutionServices
 from axc_agent_engine.extensions.models import AgentModels
-from axc_agent_engine.extensions.schema import LLMMessage, LLMResponse, LLMUsage, ToolDefinition
+from axc_agent_engine.extensions.run_request import RunOptions
+from axc_agent_engine.extensions.schema import LLMMessage, LLMResponse, ToolDefinition
 from axc_agent_engine.extensions.tool_output import ToolOutput
-from axc_agent_engine.plugins.agent_runtime.executor import Executor
-from axc_agent_engine.plugins.agent_runtime.plugin_manager import PluginManager
-from axc_agent_engine.plugins.model_runtime.caller import LLMCaller
-from axc_agent_engine.plugins.tool_runtime.tools.registry import ToolRegistry
-from axc_agent_engine.plugins.tracing.plugin import TracingPlugin
-from axc_agent_engine.plugins.workflow_runtime.workflow.state import resume_snapshot_from_checkpoint
+from axc_agent_engine.host import Checkpoint, CheckpointStatus, LLMUsage
+from axc_agent_engine.plugins.general.observability.tracing.plugin import TracingPlugin
+from axc_agent_engine.plugins.runtime.agent_runtime.executor import Executor
+from axc_agent_engine.plugins.runtime.agent_runtime.plugin_manager import PluginManager
+from axc_agent_engine.plugins.runtime.model_runtime.caller import LLMCaller
+from axc_agent_engine.plugins.runtime.tool_runtime.tools.registry import ToolRegistry
+from axc_agent_engine.plugins.runtime.workflow_runtime.workflow.state import resume_snapshot_from_checkpoint
 from tests.host import fixture_strategy, host_agent, host_executor
 
 
 def _provider(responses: list[dict]):
-	provider = MagicMock()
+	provider = MagicMock(model="checkpoint-model", tool_name_mapping=None)
 	call_count = [0]
 
 	async def chat(messages, tools=None, **kwargs):
@@ -55,7 +56,7 @@ async def _collect(executor: Executor) -> list:
 
 
 def _recording_provider(responses: list[dict], captured_messages: list[list[dict]]):
-	provider = MagicMock()
+	provider = MagicMock(model="checkpoint-model", tool_name_mapping=None)
 	call_count = [0]
 
 	async def chat(messages, tools=None, **kwargs):
@@ -91,7 +92,7 @@ async def test_executor_writes_start_round_and_done_checkpoints():
 	events = await _collect(executor)
 
 	assert events[-1].type == EventType.DONE
-	checkpoints = await store.list("run-simple")
+	checkpoints = await store.list_checkpoints("run-simple")
 	assert [item.kind for item in checkpoints] == ["execution", "round", "execution"]
 	assert checkpoints[0].status == CheckpointStatus.RUNNING
 	assert checkpoints[-1].status == CheckpointStatus.COMPLETED
@@ -101,7 +102,7 @@ async def test_executor_writes_start_round_and_done_checkpoints():
 
 async def test_executor_raises_when_checkpoint_store_save_fails():
 	class BrokenCheckpointStore(InMemoryCheckpointStore):
-		async def save(self, checkpoint):
+		async def save_checkpoint(self, checkpoint):
 			raise RuntimeError("checkpoint write failed")
 
 	store = BrokenCheckpointStore()
@@ -153,7 +154,7 @@ async def test_executor_writes_round_completed_checkpoint_after_tool_call():
 	events = await _collect(executor)
 
 	assert events[-1].type == EventType.DONE
-	checkpoints = await store.list("run-tool")
+	checkpoints = await store.list_checkpoints("run-tool")
 	round_completed = [
 		item for item in checkpoints if item.kind == "round" and item.status == CheckpointStatus.COMPLETED
 	]
@@ -176,7 +177,7 @@ async def test_executor_writes_failed_checkpoint_on_error_event():
 	events = await _collect(executor)
 
 	assert events[-1].type == EventType.ERROR
-	checkpoints = await store.list("run-error")
+	checkpoints = await store.list_checkpoints("run-error")
 	assert checkpoints[-1].status == CheckpointStatus.FAILED
 	assert "Exceeded max rounds" in checkpoints[-1].state["error"]
 
@@ -209,6 +210,7 @@ def test_executor_restores_checkpoint_state():
 		run_id="resume-run",
 		sequence=2,
 		state={
+			"system_prompt": "",
 			"strategy": "por",
 			"state_version": 1,
 			"cursor": {"current_round": 2},
@@ -246,6 +248,7 @@ async def test_executor_continues_from_restored_checkpoint_without_reinitializin
 		run_id="resume-run-stream",
 		sequence=3,
 		state={
+			"system_prompt": "",
 			"strategy": "por",
 			"state_version": 1,
 			"cursor": {"current_round": 2},
@@ -265,7 +268,7 @@ async def test_executor_continues_from_restored_checkpoint_without_reinitializin
 	assert ctx.state.current_round == 3
 	assert ctx.state.metadata["session_id"] == "session-a"
 	assert ctx.state.metadata["agent_name"] == "agent-a"
-	checkpoints = await store.list("resume-run-stream")
+	checkpoints = await store.list_checkpoints("resume-run-stream")
 	assert checkpoints[0].state["cursor"]["current_round"] == 2
 	assert "current_round" not in checkpoints[0].state
 	assert checkpoints[-1].status == CheckpointStatus.COMPLETED
@@ -288,7 +291,9 @@ async def test_executor_restores_por_checkpoint_and_runs_resume_branch(monkeypat
 			yield Event.done("resumed por")
 
 	monkeypatch.setattr(executor._loop, "_new_por_runner", lambda: Runner())
-	executor.load_resume_snapshot("por-run", {"state_version": 1, "strategy": "por", "strategy_state": {"step": 2}})
+	executor.load_resume_snapshot(
+		"por-run", {"system_prompt": "", "state_version": 1, "strategy": "por", "strategy_state": {"step": 2}}
+	)
 
 	events = [event async for event in executor.run_stream("continue")]
 
@@ -314,7 +319,9 @@ async def test_executor_por_first_generates_and_runs_plan(monkeypatch):
 			seen["run_message"] = user_message
 			yield Event.done("por done")
 
-	monkeypatch.setattr("axc_agent_engine.plugins.por.plugin.PlanningService.generate_plan", generate_plan)
+	monkeypatch.setattr(
+		"axc_agent_engine.plugins.general.reasoning.por.plugin.PlanningService.generate_plan", generate_plan
+	)
 	monkeypatch.setattr(executor._loop, "_new_por_runner", lambda: Runner())
 
 	events = [event async for event in executor.run_stream("make plan")]
@@ -330,7 +337,9 @@ async def test_executor_por_first_plan_error(monkeypatch):
 	async def failing_plan(llm, ctx, user_message):
 		raise RuntimeError("planner down")
 
-	monkeypatch.setattr("axc_agent_engine.plugins.por.plugin.PlanningService.generate_plan", failing_plan)
+	monkeypatch.setattr(
+		"axc_agent_engine.plugins.general.reasoning.por.plugin.PlanningService.generate_plan", failing_plan
+	)
 	error_events = [event async for event in executor.run_stream("bad")]
 	assert error_events[-1].type == EventType.ERROR
 	assert error_events[-1].content == "planner down"
@@ -361,7 +370,7 @@ async def test_executor_exception_path_writes_failed_checkpoint_and_lifecycle_er
 	with pytest.raises(RuntimeError, match="loop exploded"):
 		[event async for event in executor.run_stream("boom")]
 
-	checkpoints = await store.list("exception-run")
+	checkpoints = await store.list_checkpoints("exception-run")
 	assert checkpoints[-1].status == CheckpointStatus.FAILED
 	assert checkpoints[-1].state["phase"] == "exception"
 
@@ -378,7 +387,7 @@ def test_executor_init_messages_can_skip_user_message():
 async def test_agent_resume_stream_restores_latest_execution_checkpoint():
 	from axc_agent_engine.adapters.storage.in_memory import InMemoryMessagePersistence
 	from axc_agent_engine.extensions.schema import RuntimeConfig
-	from axc_agent_engine.plugins.session_runtime.manager import SessionManager
+	from axc_agent_engine.plugins.runtime.session_runtime.manager import SessionManager
 
 	captured_messages: list[list[dict]] = []
 	store = InMemoryCheckpointStore()
@@ -387,13 +396,14 @@ async def test_agent_resume_stream_restores_latest_execution_checkpoint():
 		{"role": "user", "content": "original"},
 		{"role": "assistant", "content": "partial"},
 	]
-	await store.save(
+	await store.save_checkpoint(
 		Checkpoint(
 			run_id="agent-resume",
 			sequence=2,
 			kind="round",
 			status=CheckpointStatus.INTERRUPTED,
 			state={
+				"system_prompt": "",
 				"strategy": "por",
 				"state_version": 1,
 				"cursor": {"current_round": 2},
@@ -415,7 +425,7 @@ async def test_agent_resume_stream_restores_latest_execution_checkpoint():
 	)
 
 	events = []
-	async for event in agent.resume_stream("agent-resume", run_options={"stream": False}):
+	async for event in agent.stream_resume_run("agent-resume", options=RunOptions(stream=False)):
 		events.append(event)
 
 	assert events[-1].type == EventType.DONE

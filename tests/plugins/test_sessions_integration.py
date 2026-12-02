@@ -8,14 +8,14 @@ from pathlib import Path
 import pytest
 import yaml
 
-from axc_agent_engine.extensions.errors import ConfigValueError
+from axc_agent_engine.extensions.errors import ConfigError
 from axc_agent_engine.extensions.events import EventType
 from axc_agent_engine.extensions.models import AgentModels
 from axc_agent_engine.extensions.schema import LLMMessage, LLMResponse, LLMStreamChunk, LLMUsage
 from axc_agent_engine.extensions.tool_names import ToolNameMappingConfig
-from axc_agent_engine.plugins.agent_runtime.registry import PluginRegistry
-from axc_agent_engine.plugins.react.plugin import ReActPlugin
-from axc_agent_engine.plugins.sessions import SessionsPlugin
+from axc_agent_engine.host import SessionsPlugin
+from axc_agent_engine.plugins.general.reasoning.react.plugin import ReActPlugin
+from axc_agent_engine.plugins.runtime.agent_runtime.registry import PluginRegistry
 from tests.host import host_engine
 from tests.plugins.sessions_fake import FakeSessionService
 
@@ -81,16 +81,21 @@ def _agent_yaml(tmp_path: Path, capabilities: list[str]) -> Path:
 async def test_agent_calls_session_list_end_to_end(tmp_path: Path) -> None:
 	provider = ScriptedProvider([_response(tool_calls=[_tool_call("session_list", {})]), _response("done")])
 	registry = PluginRegistry()
-	registry.register_many([ReActPlugin, SessionsPlugin])
+	registry.register_plugins([ReActPlugin, SessionsPlugin])
 	engine = host_engine(plugin_registry=registry)
 	try:
 		template = engine.load_agent_template(str(_agent_yaml(tmp_path, ["session_read"])))
-		agent = template.instantiate(
+		agent = await template.instantiate(
 			models=AgentModels(default=provider),
 			mounts={"sessions.service": FakeSessionService()},
 			metadata={"user_id": "u-1"},
 		)
-		events = [event async for event in agent.stream("列表", session_id="s1", metadata={"session_title": "写周报"})]
+		events = [
+			event
+			async for event in agent.stream_run(
+				"列表", session_id="s1", options=RunOptions(metadata={"session_title": "写周报"})
+			)
+		]
 		assert events[-1].type == EventType.DONE
 		tool_messages = [message for message in provider.calls[-1] if message.get("role") == "tool"]
 		assert any("s2" in str(message.get("content")) for message in tool_messages)
@@ -101,15 +106,15 @@ async def test_agent_calls_session_list_end_to_end(tmp_path: Path) -> None:
 async def test_capability_gate_denies_session_tool(tmp_path: Path) -> None:
 	provider = ScriptedProvider([_response(tool_calls=[_tool_call("session_list", {})]), _response("done")])
 	registry = PluginRegistry()
-	registry.register_many([ReActPlugin, SessionsPlugin])
+	registry.register_plugins([ReActPlugin, SessionsPlugin])
 	engine = host_engine(plugin_registry=registry)
 	try:
 		template = engine.load_agent_template(str(_agent_yaml(tmp_path, [])))
-		agent = template.instantiate(
+		agent = await template.instantiate(
 			models=AgentModels(default=provider),
 			mounts={"sessions.service": FakeSessionService()},
 		)
-		events = [event async for event in agent.stream("列表", session_id="s1")]
+		events = [event async for event in agent.stream_run("列表", session_id="s1")]
 		assert events[-1].type == EventType.DONE
 		tool_messages = [message for message in provider.calls[-1] if message.get("role") == "tool"]
 		assert any("not allowed" in str(message.get("content")) for message in tool_messages)
@@ -124,15 +129,15 @@ async def test_session_read_denied_reaches_model(tmp_path: Path) -> None:
 		[_response(tool_calls=[_tool_call("session_read", {"session_id": "s2"})]), _response("done")]
 	)
 	registry = PluginRegistry()
-	registry.register_many([ReActPlugin, SessionsPlugin])
+	registry.register_plugins([ReActPlugin, SessionsPlugin])
 	engine = host_engine(plugin_registry=registry)
 	try:
 		template = engine.load_agent_template(str(_agent_yaml(tmp_path, ["session_read"])))
-		agent = template.instantiate(
+		agent = await template.instantiate(
 			models=AgentModels(default=provider),
 			mounts={"sessions.service": service},
 		)
-		events = [event async for event in agent.stream("读一下", session_id="s1")]
+		events = [event async for event in agent.stream_run("读一下", session_id="s1")]
 		assert events[-1].type == EventType.DONE
 		tool_messages = [message for message in provider.calls[-1] if message.get("role") == "tool"]
 		assert any("拒绝授权" in str(message.get("content")) for message in tool_messages)
@@ -154,11 +159,14 @@ async def test_invalid_max_wakeups_fails_at_agent_load(tmp_path: Path, value) ->
 		encoding="utf-8",
 	)
 	registry = PluginRegistry()
-	registry.register_many([ReActPlugin, SessionsPlugin])
+	registry.register_plugins([ReActPlugin, SessionsPlugin])
 	engine = host_engine(plugin_registry=registry)
 	try:
 		template = engine.load_agent_template(str(path))
-		with pytest.raises(ConfigValueError):
-			template.instantiate(models=AgentModels(default=ScriptedProvider([])))
+		with pytest.raises(ConfigError):
+			await template.instantiate(models=AgentModels(default=ScriptedProvider([])))
 	finally:
 		await engine.close()
+
+
+from axc_agent_engine.extensions.run_request import RunOptions

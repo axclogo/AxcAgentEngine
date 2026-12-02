@@ -101,12 +101,12 @@ class TestExecutionContext:
 		assert ctx.state.total_input_tokens == 85
 
 	def test_check_cancelled(self):
-		from axc_agent_engine.extensions.errors import CancelledError
+		from axc_agent_engine.extensions.errors import ExecutionCancelledError
 
 		ctx = ExecutionContext()
 		ctx.check_cancelled()  # should not raise
 		ctx.cancel()
-		with pytest.raises(CancelledError):
+		with pytest.raises(ExecutionCancelledError):
 			ctx.check_cancelled()
 
 	def test_metadata_access(self):

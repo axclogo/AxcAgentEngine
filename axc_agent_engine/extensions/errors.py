@@ -52,12 +52,28 @@ class AxcError(Exception):
 	"""engine 基础异常。"""
 
 
-class ConfigError(AxcError):
+class InvalidArgumentError(AxcError, ValueError):
+	"""An argument violates the public contract. 参数违反公开接口约定。"""
+
+
+class NotFoundError(AxcError, LookupError):
+	"""The requested named object does not exist. 指定名称或标识的对象不存在。"""
+
+
+class StateConflictError(AxcError, RuntimeError):
+	"""The object's current state forbids the operation. 对象当前状态不允许此操作。"""
+
+
+class HostActionRequiredError(AxcError, RuntimeError):
+	"""The host must resolve an external outcome or resource failure. 宿主须核对外部结果或处理资源故障。"""
+
+
+class MissingServiceError(NotFoundError):
+	"""A required plugin service has not been mounted. 所需的插件服务尚未挂载。"""
+
+
+class ConfigError(InvalidArgumentError):
 	"""Invalid engine configuration. 配置错误。"""
-
-
-class ConfigValueError(ValueError):
-	"""Invalid configuration value. 配置值不符合要求。"""
 
 
 class SchemaError(ConfigError):
@@ -118,16 +134,8 @@ class ExecutionCancelledError(ExecutionError):
 	"""The caller cancelled execution. 执行被用户取消。"""
 
 
-# Aliases 别名
-CancelledError = ExecutionCancelledError
-
-
 class ExecutionTimeoutError(ExecutionError):
 	"""Execution timed out. 执行超时。"""
-
-
-# Aliases 别名
-TimeoutError = ExecutionTimeoutError
 
 
 class ToolError(AxcError):

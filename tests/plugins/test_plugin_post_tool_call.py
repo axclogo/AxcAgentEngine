@@ -6,8 +6,8 @@ from axc_agent_engine.extensions.base import BasePlugin
 from axc_agent_engine.extensions.execution import ExecutionConfig, ExecutionContext, ExecutionState
 from axc_agent_engine.extensions.schema import ToolDefinition
 from axc_agent_engine.extensions.tool_output import ToolOutput
-from axc_agent_engine.plugins.agent_runtime.plugin_manager import PluginManager
-from axc_agent_engine.plugins.tool_runtime.tools.registry import ToolRegistry
+from axc_agent_engine.plugins.runtime.agent_runtime.plugin_manager import PluginManager
+from axc_agent_engine.plugins.runtime.tool_runtime.tools.registry import ToolRegistry
 from tests.manifests import behavior_manifest
 from tests.tool_host import host_tool_calls as execute_tool_calls
 
@@ -182,7 +182,7 @@ class TestPluginPostToolCallToolOutput:
 class TestRepetitionGuardWithToolOutput:
 	@pytest.mark.asyncio
 	async def test_tracks_context_view(self):
-		from axc_agent_engine.plugins.repetition_guard.plugin import RepetitionGuardPlugin
+		from axc_agent_engine.plugins.general.governance.repetition_guard.plugin import RepetitionGuardPlugin
 
 		p = RepetitionGuardPlugin()
 		p.initialize({"rules": [{"type": "result_pattern", "pattern": "same result", "limit": 2}]}, None)
@@ -198,7 +198,7 @@ class TestTracingWithToolOutput:
 	@pytest.mark.asyncio
 	async def test_tracing_records_success(self):
 		from axc_agent_engine.extensions import PluginContext
-		from axc_agent_engine.plugins.tracing.plugin import TracingPlugin
+		from axc_agent_engine.plugins.general.observability.tracing.plugin import TracingPlugin
 
 		spans_captured = []
 		plugin_ctx = PluginContext()
@@ -227,7 +227,7 @@ class TestTracingWithToolOutput:
 class TestHooksWithToolOutput:
 	@pytest.mark.asyncio
 	async def test_hooks_log_action(self):
-		from axc_agent_engine.plugins.hooks.plugin import HooksPlugin
+		from axc_agent_engine.plugins.general.integration.hooks.plugin import HooksPlugin
 
 		p = HooksPlugin()
 		p.initialize({"rules": [{"event": "post_tool_call", "action": "log"}]}, None)

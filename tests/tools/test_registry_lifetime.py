@@ -4,7 +4,7 @@ import pytest
 
 from axc_agent_engine.extensions.schema import ToolDefinition
 from axc_agent_engine.extensions.tool_output import ToolOutput
-from axc_agent_engine.plugins.tool_runtime.tools.registry import ToolRegistry
+from axc_agent_engine.plugins.runtime.tool_runtime.tools.registry import ToolRegistry
 
 
 async def _run(arguments, context):
@@ -39,3 +39,75 @@ def test_read_only_overlay_has_no_knowledge_of_task_tool_names():
 			overlay.register_late(tool)
 	overlay.close()
 	assert owner.count == 2
+
+
+@pytest.mark.parametrize("late", [False, True])
+@pytest.mark.parametrize("name", ["", " ", None])
+def test_missing_name_rejected_without_changing_registry(late, name):
+	from axc_agent_engine.extensions.errors import SchemaError
+
+	registry = ToolRegistry()
+	registry.register(_tool("existing"))
+	before = registry.registration_log()
+	if late:
+		registry.freeze()
+	register = registry.register_late if late else registry.register
+	with pytest.raises(SchemaError, match="non-empty name"):
+		register(ToolDefinition(name=name, display_name="Invalid"))
+	assert [tool.name for tool in registry.get_all()] == ["existing"]
+	assert registry.schema_version == 1
+	assert registry.registration_log() == before
+
+
+@pytest.mark.parametrize("late", [False, True])
+def test_alias_failure_leaves_no_partial_registration(late):
+	from axc_agent_engine.extensions.tool_names import ToolNameMappingConfig, ToolNameMappingError
+
+	registry = ToolRegistry(ToolNameMappingConfig(collision="error"))
+	registry.register(_tool("a.b"))
+	before = registry.registration_log()
+	if late:
+		registry.freeze()
+	register = registry.register_late if late else registry.register
+	with pytest.raises(ToolNameMappingError, match="collision"):
+		register(_tool("a/b"))
+	assert [tool.name for tool in registry.get_all()] == ["a.b"]
+	assert registry.get("a/b") is None
+	assert registry.resolve_name("a_b") == "a.b"
+	assert registry.schema_version == 1
+	assert registry.registration_log() == before
+	register(_tool("other"))
+	assert registry.schema_version == 2
+
+
+@pytest.mark.parametrize("late", [False, True])
+@pytest.mark.parametrize(
+	"schema",
+	[
+		{"type": "object", "properties": {"optional": {"type": "str"}}},
+		{"type": "object", "properties": {"optional": {"type": ["string", "unknown"]}}},
+		{"type": "object", "properties": {"optional": {"type": []}}},
+		{"type": "object", "properties": {"config": {"type": "object", "properties": {"mode": {"type": "str"}}}}},
+		{"type": "object", "properties": {"optional": {"enum": 1}}},
+		{"type": "object", "required": "optional"},
+	],
+)
+def test_invalid_schema_does_not_publish_or_reserve_alias(late, schema):
+	from axc_agent_engine.extensions.errors import SchemaError
+	from axc_agent_engine.extensions.tool_names import ToolNameMappingConfig
+
+	registry = ToolRegistry(ToolNameMappingConfig(collision="error"))
+	registry.register(_tool("existing"))
+	before = registry.registration_log()
+	if late:
+		registry.freeze()
+	register = registry.register_late if late else registry.register
+	invalid = _tool("a.b")
+	invalid.parameters = schema
+	with pytest.raises(SchemaError, match="Invalid tool parameter schema"):
+		register(invalid)
+	assert [tool.name for tool in registry.get_all()] == ["existing"]
+	assert registry.schema_version == 1
+	assert registry.registration_log() == before
+	register(_tool("a/b"))
+	assert registry.resolve_name("a_b") == "a/b"

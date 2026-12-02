@@ -1,18 +1,17 @@
+from dataclasses import replace
+
 import pytest
 
 from axc_agent_engine.adapters.storage.artifact_store import InMemoryArtifactStore
 from axc_agent_engine.adapters.storage.audit import InMemoryAuditSink
 from axc_agent_engine.extensions import PluginContext
 from axc_agent_engine.extensions.execution import ExecutionContext, ExecutionServices
-from axc_agent_engine.plugins.graph.audit import GraphAuditRecorder
-from axc_agent_engine.plugins.graph.config import GraphConfig
-from axc_agent_engine.plugins.graph.plugin import GraphPlugin
-from axc_agent_engine.plugins.graph.policy import GraphPolicy
-from axc_agent_engine.plugins.graph.presenter import GraphPresenter
-from axc_agent_engine.plugins.graph.service import GraphService
-from axc_agent_engine.plugins.graph.source_loader import GraphSourceAccess, GraphSourceLoader
-from axc_agent_engine.plugins.graph.support import InMemoryGraphStore
-from axc_agent_engine.plugins.graph.tool_handlers import GraphToolHandlers
+from axc_agent_engine.host import GraphPlugin
+from axc_agent_engine.plugins.general.context.graph.audit import GraphAuditRecorder
+from axc_agent_engine.plugins.general.context.graph.host import GraphConfig, GraphService, InMemoryGraphStore
+from axc_agent_engine.plugins.general.context.graph.presenter import GraphPresenter
+from axc_agent_engine.plugins.general.context.graph.source_loader import GraphSourceAccess, GraphSourceLoader
+from axc_agent_engine.plugins.general.context.graph.tool_handlers import GraphToolHandlers
 
 
 def test_graph_store_upsert_and_search_relation():
@@ -177,7 +176,7 @@ async def test_graph_plugin_externalizes_large_export():
 	assert not result.is_error
 	assert result.content["externalized"] is True
 	assert result.artifacts
-	assert "Alice" in (await store.read(result.artifacts[0].id, 0, 1000)).content
+	assert "Alice" in (await store.read_artifact(result.artifacts[0].id, 0, 1000)).content
 
 
 @pytest.mark.asyncio
@@ -253,22 +252,8 @@ def test_graph_source_loader_limits_validation_and_store_errors(tmp_path):
 		}
 	)
 
-	class Store:
-		def __init__(self):
-			self.entities = []
-			self.relations = []
-
-		def upsert_entity(self, name, entity_type, aliases, **metadata):
-			entity = {"name": name}
-			self.entities.append(entity)
-			return entity
-
-		def upsert_relation(self, *args, **kwargs):
-			relation = {"id": kwargs.get("external_id", "")}
-			self.relations.append(relation)
-			return relation
-
-	store = Store()
+	store = InMemoryGraphStore()
+	service = GraphService(replace(config, sources=()), store)
 	errors = []
 	items = {
 		"entities": [
@@ -285,13 +270,11 @@ def test_graph_source_loader_limits_validation_and_store_errors(tmp_path):
 	}
 	loader = GraphSourceLoader(
 		config=config,
-		store=store,
-		policy=GraphPolicy({"person"}, set(), {"KNOWS"}, set()),
 		load_errors=errors,
 		sources=GraphSourceAccess(
 			read_source=lambda path: (items["entities"], items["relations"]),
-			entity_count=lambda: len(store.entities),
-			relation_count=lambda: len(store.relations),
+			upsert_entity=service.upsert_entity,
+			upsert_relation=service.upsert_relation,
 		),
 	)
 	with pytest.raises(ValueError, match="not allowed"):
@@ -314,13 +297,11 @@ def test_graph_source_loader_records_store_exceptions(tmp_path):
 
 	loader = GraphSourceLoader(
 		config=config,
-		store=Store(),
-		policy=GraphPolicy(set(), set(), set(), set()),
 		load_errors=errors,
 		sources=GraphSourceAccess(
 			read_source=lambda path: ([{"id": "e", "name": "E"}], [{"id": "r", "source": "A", "target": "B"}]),
-			entity_count=lambda: 0,
-			relation_count=lambda: 0,
+			upsert_entity=Store().upsert_entity,
+			upsert_relation=Store().upsert_relation,
 		),
 	)
 	with pytest.raises(RuntimeError, match="entity boom"):
@@ -345,7 +326,8 @@ async def test_graph_tool_handlers_error_and_crud_paths():
 		"name"
 	] == "Alice"
 
-	relation = await handlers.upsert_relation({"source": "Alice", "target": "Bob", "relation_type": "KNOWS"}, context)
+	assert (await handlers.upsert_relation({"source": "Alice", "target": "Bob"}, context)).is_error
+	relation = await handlers.upsert_relation({"source": "Alice", "target": "Alice", "relation_type": "KNOWS"}, context)
 	assert not relation.is_error
 	assert (await handlers.upsert_relation({"source": "Bob", "target": "Alice"}, context)).is_error
 	assert (await handlers.upsert_relation({"source": "", "target": ""}, context)).is_error

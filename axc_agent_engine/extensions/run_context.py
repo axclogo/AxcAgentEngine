@@ -62,7 +62,7 @@ def context_run_id(context: dict[str, Any]) -> str:
 
 
 def call_context_factory(factory: ContextFactory | None, name: str, *args: Any) -> dict[str, Any]:
-	if not factory:
+	if factory is None:
 		return {}
 	value = factory(*args)
 	if not isinstance(value, dict):

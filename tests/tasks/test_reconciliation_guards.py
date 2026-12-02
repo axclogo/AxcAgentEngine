@@ -2,17 +2,17 @@
 
 import pytest
 
-from axc_agent_engine.plugins.task_runtime.domain.binding import TaskBinding
-from axc_agent_engine.plugins.task_runtime.domain.requirements import RequirementService
-from axc_agent_engine.plugins.task_runtime.errors import TaskError
-from axc_agent_engine.plugins.task_runtime.models import Constraint, SettlementStatus
+from axc_agent_engine.plugins.runtime.task_runtime.domain.binding import TaskBinding
+from axc_agent_engine.plugins.runtime.task_runtime.domain.requirements import RequirementService
+from axc_agent_engine.plugins.runtime.task_runtime.errors import TaskError
+from axc_agent_engine.plugins.runtime.task_runtime.models import Constraint, SettlementStatus
 from tests.task_fixtures import contract
 from tests.tasks.test_authority import parent_and_child
 
 
 async def test_revision_supersedes_ready_but_retains_unknown_and_requested_cancellation(service):
 	requirements = RequirementService(service.store, "project")
-	original = await requirements.get("R1")
+	original = await requirements.get_latest("R1")
 	for name in ("ready", "unknown", "cancelled", "terminal"):
 		await service.submit(contract(name), name)
 	for name in ("unknown", "cancelled"):
@@ -22,7 +22,7 @@ async def test_revision_supersedes_ready_but_retains_unknown_and_requested_cance
 		else:
 			await service.cancel(name, 2, "stop")
 	await service.cancel("terminal", 1, "never started")
-	await requirements.revise(original.model_copy(update={"revision": 2}), 1)
+	await requirements.revise(original.model_copy(update={"revision": 2}), expected_revision=1)
 	assert (await service.get("ready")).status == "superseded"
 	assert (await service.get("unknown")).status == "blocked"
 	assert (await service.get("unknown")).cancellation_requested
@@ -32,11 +32,13 @@ async def test_revision_supersedes_ready_but_retains_unknown_and_requested_cance
 
 async def test_unresolved_or_duplicate_constraints_prevent_dispatch(service):
 	requirements = RequirementService(service.store, "project")
-	original = await requirements.get("R1")
+	original = await requirements.get_latest("R1")
 	c = Constraint(constraint_id="C", text="guard")
 	with pytest.raises(TaskError, match="Duplicate"):
 		await service.submit(contract(constraints=(c, c)), "duplicate")
-	await requirements.revise(original.model_copy(update={"revision": 2, "unresolved": ("which database?",)}), 1)
+	await requirements.revise(
+		original.model_copy(update={"revision": 2, "unresolved": ("which database?",)}), expected_revision=1
+	)
 	ref = contract().requirements[0].model_copy(update={"revision": 2})
 	with pytest.raises(TaskError, match="Resolve requirement"):
 		await service.submit(contract().model_copy(update={"requirements": (ref,)}), "unresolved")

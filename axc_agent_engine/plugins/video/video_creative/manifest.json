@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "id": "video_creative",
+  "name": "Video Creative",
+  "description": "Explicit optional video project service and Agent tools.",
+  "version": "1.0.0",
+  "entrypoints": {
+    "behavior": {
+      "id": "video_creative",
+      "dependencies": [],
+      "provides": [],
+      "requires": [
+        "runtime.auxiliary_model"
+      ]
+    }
+  }
+}

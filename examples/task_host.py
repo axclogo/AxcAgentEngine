@@ -2,25 +2,25 @@
 
 from collections.abc import Callable
 
-from axc_agent_engine.adapters.storage.memory_tasks import InMemoryTaskStore
-from axc_agent_engine.adapters.storage.task_artifacts import InMemoryTaskArtifactStore
-from axc_agent_engine.bundles.default import create_agent_host
-from axc_agent_engine.plugins.agent_runtime.host import AgentHost
-from axc_agent_engine.plugins.agent_runtime.registry import PluginRegistry
-from axc_agent_engine.plugins.task_runtime.contracts import TASKS
-from axc_agent_engine.plugins.task_runtime.models import (
+from axc_agent_engine.host import (
 	AcceptanceCheck,
+	Host,
+	InMemoryTaskArtifactStore,
+	InMemoryTaskStore,
+	PluginRegistry,
 	RequirementRef,
 	RequirementRevision,
 	TaskContract,
+	TaskResources,
 	TaskSubmission,
+	VerificationInput,
 	VerificationRecord,
+	VerifierRegistry,
+	create_host,
+	result_hash,
+	task_runtime_plugin,
 )
-from axc_agent_engine.plugins.task_runtime.plugin import task_runtime_plugin
-from axc_agent_engine.plugins.task_runtime.resources import TaskResources
-from axc_agent_engine.plugins.task_runtime.verification import VerificationInput, VerifierRegistry, result_hash
-from axc_agent_engine.sidecar.multi_agent import SessionTurn
-from axc_agent_engine.sidecar.multi_agent.scheduler.supervisor import SupervisorCommand
+from axc_agent_engine.sidecar.multi_agent import SessionTurn, SupervisorCommand
 
 
 async def verify_discussion(request: VerificationInput) -> VerificationRecord:
@@ -40,15 +40,15 @@ async def verify_discussion(request: VerificationInput) -> VerificationRecord:
 
 async def discussion_host(
 	registry: PluginRegistry, topic: str, supervisor: str = ""
-) -> tuple[AgentHost, Callable[[SessionTurn], TaskSubmission]]:
+) -> tuple[Host, Callable[[SessionTurn], TaskSubmission]]:
 	verifiers = VerifierRegistry()
-	verifiers.register(
+	verifiers.register_verifier(
 		"discussion_format",
 		verify_discussion,
 		description="Check discussion response format only; this does not verify engineering delivery",
 		rule_schema={"type": "object", "additionalProperties": False},
 	)
-	engine = create_agent_host(
+	host = create_host(
 		plugin_registry=registry,
 		runtime_plugins=(
 			task_runtime_plugin(
@@ -56,7 +56,7 @@ async def discussion_host(
 			),
 		),
 	)
-	await engine.capabilities.require(TASKS).requirements.create(
+	await host.tasks.requirements.create(
 		RequirementRevision(
 			scope_id="discussion",
 			requirement_id="topic",
@@ -83,4 +83,4 @@ async def discussion_host(
 		)
 		return TaskSubmission(contract=contract, idempotency_key=task_id)
 
-	return engine, contract_factory
+	return host, contract_factory

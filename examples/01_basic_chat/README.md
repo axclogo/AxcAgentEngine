@@ -1,9 +1,16 @@
-# Basic Chat
+# 最小对话
 
-最简示例：创建 Engine → 加载 Agent → 对话。在仓库根目录安装当前源码后运行：
+[示例学习顺序](../README.md) · [方法契约](../../docs/SDK.md)
 
-```bash
-export AXC_LLM_BASE_URL="https://api.openai.com/v1"
-export AXC_LLM_API_KEY="sk-xxx"
-python -m examples.01_basic_chat.run
-```
+## 本例新增了什么
+
+创建 Host、注册 ReAct、异步加载 Agent，然后取得一次完整文本回答。
+
+## 运行
+
+从仓库根目录执行 `python -m examples.01_basic_chat.run`。
+模型资源由调用者创建并拥有；传入 `main(models=AgentModels(...))` 时，示例只关闭 Host，不关闭调用者模型。未传 models 时从环境创建模型，结束时显式关闭。示例11的 run_case 同样借用模型；示例09自带受控模型。
+
+## 验证
+
+`python -m pytest tests/docs -q --no-cov` 实际运行本示例及相关分支。受控模型只决定文本和工具请求，Host、插件、会话、任务、存储与清理使用真实实现；测试核对返回值、终态和可观察记录。此验证不代表真实模型推理质量或生产业务验收。

@@ -3,9 +3,10 @@
 import pytest
 
 from axc_agent_engine.adapters.storage.task_artifacts import FileTaskArtifactStore, InMemoryTaskArtifactStore
-from axc_agent_engine.plugins.task_runtime.domain.artifacts import artifact_reference
-from axc_agent_engine.plugins.task_runtime.errors import TaskError
-from axc_agent_engine.plugins.task_runtime.models import TaskLease
+from axc_agent_engine.extensions.errors import HostActionRequiredError
+from axc_agent_engine.plugins.runtime.task_runtime.domain.artifacts import artifact_reference
+from axc_agent_engine.plugins.runtime.task_runtime.errors import TaskError
+from axc_agent_engine.plugins.runtime.task_runtime.models import TaskLease
 
 
 @pytest.fixture(params=["memory", "file"])
@@ -33,7 +34,7 @@ async def test_memory_capacity_does_not_evict_live_artifacts():
 	lease = TaskLease(scope_id="scope", task_id="task", attempt_id="attempt", worker_id="worker", fence=1)
 	first = artifact_reference(lease, b"1234", "text/plain")
 	await store.put(first, b"1234")
-	with pytest.raises(OSError):
+	with pytest.raises(HostActionRequiredError, match="capacity"):
 		await store.put(artifact_reference(lease, b"5", "text/plain"), b"5")
 	assert await store.read(first) == b"1234"
 
@@ -41,7 +42,7 @@ async def test_memory_capacity_does_not_evict_live_artifacts():
 async def test_host_paths_capacity_and_declared_sizes_are_validated(tmp_path):
 	import hashlib
 
-	from axc_agent_engine.plugins.task_runtime.schema import content_hash
+	from axc_agent_engine.plugins.runtime.task_runtime.schema import content_hash
 
 	with pytest.raises(ValueError):
 		InMemoryTaskArtifactStore(max_bytes=0)

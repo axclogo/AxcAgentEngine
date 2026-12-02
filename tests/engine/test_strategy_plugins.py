@@ -10,12 +10,11 @@ from axc_agent_engine.extensions.checkpoint import CheckpointStatus
 from axc_agent_engine.extensions.config_schema import config_schema
 from axc_agent_engine.extensions.errors import PluginInitError
 from axc_agent_engine.extensions.events import Event, EventType
-from axc_agent_engine.extensions.execution import ExecutionServices
 from axc_agent_engine.extensions.host import HostServices
 from axc_agent_engine.extensions.models import AgentModels
-from axc_agent_engine.extensions.run_request import RunRequest
+from axc_agent_engine.extensions.run_request import RunOptions, RunRequest
 from axc_agent_engine.extensions.strategy import ExecutionStrategyPlugin
-from axc_agent_engine.plugins.agent_runtime.registry import PluginRegistry
+from axc_agent_engine.plugins.runtime.agent_runtime.registry import PluginRegistry
 from tests.host import host_engine
 from tests.manifests import behavior_manifest
 from tests.planning.test_routing_integration import PLAN_CONTENT, RoutingProvider
@@ -44,11 +43,8 @@ class CountPlugin(ExecutionStrategyPlugin):
 
 def template(tmp_path, plugins, strategy="", store=None, *, audit=None):
 	registry = PluginRegistry()
-	registry.register_many([ReActPlugin, PORPlugin, CountPlugin])
-	engine = host_engine(
-		plugin_registry=registry,
-		services=HostServices(execution=ExecutionServices(checkpoint_store=store, audit_sink=audit)),
-	)
+	registry.register_plugins([ReActPlugin, PORPlugin, CountPlugin])
+	engine = host_engine(plugin_registry=registry, services=HostServices(checkpoint_store=store, audit_sink=audit))
 	path = tmp_path / "agent.yaml"
 	path.write_text(yaml.safe_dump({"name": "test", "plugins": plugins, "runtime": {"strategy": strategy}}))
 	return engine, engine.load_agent_template(str(path))
@@ -58,28 +54,28 @@ async def test_third_party_loop_isolated_and_resumes_in_new_agent(tmp_path, mock
 	store = InMemoryCheckpointStore()
 	config = {"count": {"enabled": True}}
 	engine, spec = template(tmp_path, config, store=store)
-	agent = spec.instantiate(models=AgentModels(default=mock_llm))
+	agent = await spec.instantiate(models=AgentModels(default=mock_llm))
 	try:
-		assert await asyncio.gather(agent.chat("one", session_id="x"), agent.chat("two", session_id="y")) == [
+		assert await asyncio.gather(agent.run("one", session_id="x"), agent.run("two", session_id="y")) == [
 			"one",
 			"two",
 		]
-		events = [e async for e in agent.stream("pause", session_id="s", metadata={"run_id": "r"})]
+		events = [e async for e in agent.stream_run("pause", session_id="s", options=RunOptions(run_id="r"))]
 		assert events[-1].type == EventType.CANCELLED
 	finally:
 		await engine.close()
 	engine, spec = template(tmp_path, config, store=store)
 	try:
-		agent = spec.instantiate(models=AgentModels(default=mock_llm))
-		assert await agent.resume("r") == "resumed pause"
-		checkpoints = await store.list("r")
+		agent = await spec.instantiate(models=AgentModels(default=mock_llm))
+		assert await agent.resume_run("r") == "resumed pause"
+		checkpoints = await store.list_checkpoints("r")
 		assert len({cp.sequence for cp in checkpoints}) == len(checkpoints)
 		assert checkpoints[-1].state["strategy"] == "count"
 		mock_llm.chat.assert_not_awaited()
 		other_engine, other = template(tmp_path, {"react": {"enabled": True}}, store=store)
 		try:
 			with pytest.raises(ValueError, match="requires strategy count"):
-				await other.instantiate(models=AgentModels(default=mock_llm)).resume("r")
+				await (await other.instantiate(models=AgentModels(default=mock_llm))).resume_run("r")
 		finally:
 			await other_engine.close()
 	finally:
@@ -89,15 +85,15 @@ async def test_third_party_loop_isolated_and_resumes_in_new_agent(tmp_path, mock
 @pytest.mark.parametrize(
 	"strategy,plugins,match",
 	[
-		("count", {}, "registered and enabled"),
+		("count", {"count": {"enabled": False}}, "disabled"),
 		("", {"por": {"enabled": True}, "react": {"enabled": True}}, "Multiple"),
 		("", {"por": {"enabled": False}}, "disabled"),
 	],
 )
-def test_invalid_selection_fails_at_instantiation(tmp_path, mock_llm, strategy, plugins, match):
+async def test_invalid_selection_fails_at_instantiation(tmp_path, mock_llm, strategy, plugins, match):
 	_, spec = template(tmp_path, plugins, strategy)
 	with pytest.raises(PluginInitError, match=match):
-		spec.instantiate(models=AgentModels(default=mock_llm))
+		await spec.instantiate(models=AgentModels(default=mock_llm))
 
 
 @pytest.mark.parametrize("strategy", ["react", "por"])
@@ -108,17 +104,17 @@ async def test_explicit_official_driver(tmp_path, strategy):
 	responses = [{"content": PLAN_CONTENT}, {"content": "step"}, {"content": "summary"}]
 	provider = RoutingProvider(responses)
 	try:
-		agent = spec.instantiate(models=AgentModels(default=provider))
-		events = [event async for event in agent.stream("hi", metadata={"run_id": "r"})]
+		agent = await spec.instantiate(models=AgentModels(default=provider))
+		events = [event async for event in agent.stream_run("hi", options=RunOptions(run_id="r"))]
 		assert [e.content for e in events if e.type == EventType.DONE] == [
 			PLAN_CONTENT if strategy == "react" else "summary"
 		]
 		assert len(provider.requests) == (1 if strategy == "react" else 3)
 		if strategy == "por":
-			finished_step = next(cp for cp in await store.list("r") if cp.state["phase"] == "goal_done")
-			await store.save(replace(finished_step, run_id="replay"))
+			finished_step = next(cp for cp in await store.list_checkpoints("r") if cp.state["phase"] == "goal_done")
+			await store.save_checkpoint(replace(finished_step, run_id="replay"))
 			provider.responses.append({"content": "resumed summary"})
-			events = [e async for e in agent.resume_stream("replay")]
+			events = [e async for e in agent.stream_resume_run("replay")]
 			assert events[-1].content == "resumed summary"
 			assert all(e.type != EventType.STEP_START for e in events)
 	finally:
@@ -128,8 +124,8 @@ async def test_explicit_official_driver(tmp_path, strategy):
 async def test_official_por_implements_named_loop_arguments(tmp_path, mock_llm):
 	engine, spec = template(tmp_path, {"por": {"enabled": True}})
 	try:
-		agent = spec.instantiate(models=AgentModels(default=mock_llm))
-		ctx = agent._execution_context(RunRequest.create(user_message="test", stream=False))
+		agent = await spec.instantiate(models=AgentModels(default=mock_llm))
+		ctx = agent._execution_context(RunRequest.create(input="test", stream=False))
 		executor = agent._create_executor(ctx)
 		events = [event async for event in executor._loop.run(message="test", state={})]
 		assert events[-1].type == EventType.ERROR
@@ -142,17 +138,17 @@ async def test_failed_hook_releases_run_control(tmp_path, mock_llm, monkeypatch,
 	store = InMemoryCheckpointStore()
 	engine, spec = template(tmp_path, {"count": {"enabled": True}}, store=store)
 	try:
-		agent = spec.instantiate(models=AgentModels(default=mock_llm))
+		agent = await spec.instantiate(models=AgentModels(default=mock_llm))
 
 		async def fail(*args):
 			raise ValueError("hook failed")
 
 		monkeypatch.setattr(CountPlugin, hook, fail)
 		with pytest.raises(ValueError, match="hook failed"):
-			async for event in agent.stream("message", metadata={"run_id": "failed-hook"}):
+			async for event in agent.stream_run("message", options=RunOptions(run_id="failed-hook")):
 				assert event.type != EventType.DONE
 		assert agent._services.run_control.token("failed-hook") is None
-		assert (await store.latest("failed-hook")).status == CheckpointStatus.FAILED
+		assert (await store.find_latest_checkpoint("failed-hook")).status == CheckpointStatus.FAILED
 	finally:
 		await engine.close()
 
@@ -178,9 +174,9 @@ async def test_strategy_checkpoint_cannot_replace_engine_fields(tmp_path, mock_l
 	monkeypatch.setattr(CountPlugin, "create_loop", lambda plugin, runtime: Writer(runtime))
 	engine, spec = template(tmp_path, {"count": {"enabled": True}})
 	try:
-		agent = spec.instantiate(models=AgentModels(default=mock_llm))
+		agent = await spec.instantiate(models=AgentModels(default=mock_llm))
 		with pytest.raises(ValueError, match=match):
-			await agent.chat("keep my history")
+			await agent.run("keep my history")
 	finally:
 		await engine.close()
 
@@ -202,12 +198,12 @@ async def test_loop_must_finish_and_closes_at_first_terminal(tmp_path, mock_llm,
 	monkeypatch.setattr(CountPlugin, "create_loop", lambda plugin, runtime: Driver())
 	engine, spec = template(tmp_path, {"count": {"enabled": True}})
 	try:
-		agent = spec.instantiate(models=AgentModels(default=mock_llm))
+		agent = await spec.instantiate(models=AgentModels(default=mock_llm))
 		if finish:
-			assert await agent.chat("go") == "finished"
+			assert await agent.run("go") == "finished"
 		else:
 			with pytest.raises(RuntimeError, match="without a terminal event"):
-				await agent.chat("go")
+				await agent.run("go")
 		assert closed == ["go"]
 	finally:
 		await engine.close()
@@ -246,18 +242,18 @@ async def test_strategy_runtime_applies_tool_policy_and_preserves_terminal_metad
 	)
 	engine, spec = template(tmp_path, {"count": {"enabled": True}}, store=store, audit=audit)
 	try:
-		agent = spec.instantiate(models=AgentModels(default=mock_llm))
-		events = [event async for event in agent.stream("hi", metadata={"run_id": "tool-policy"})]
+		agent = await spec.instantiate(models=AgentModels(default=mock_llm))
+		events = [event async for event in agent.stream_run("hi", options=RunOptions(run_id="tool-policy"))]
 		assert events[-1].type == EventType.DONE
 		assert "file_read" in events[-1].content
 		assert events[-1].metadata["custom"] == "value"
-		replay = [e async for e in agent.resume_stream("tool-policy")]
+		replay = [e async for e in agent.stream_resume_run("tool-policy")]
 		assert len(replay) == 1 and replay[0].metadata == events[-1].metadata
 		assert events[-1].metadata["usage"]["total_tokens"] == 0
 		assert not called
 		assert_tool_denied(await audit.list_events(), "test-call")
-		assert agent.inspect()["tools"][0]["capability_allowed"] is False
-		assert (await store.latest("tool-policy")).state["messages"][-1]["tool_call_id"] == "test-call"
+		assert agent.inspect().tools[0].capability_allowed is False
+		assert (await store.find_latest_checkpoint("tool-policy")).state["messages"][-1]["tool_call_id"] == "test-call"
 	finally:
 		await engine.close()
 
@@ -295,19 +291,20 @@ async def test_external_contract_checks_and_early_stream_close(tmp_path, mock_ll
 
 	monkeypatch.setattr(CountPlugin, "create_loop", lambda plugin, runtime: Driver(runtime))
 	try:
-		agent = spec.instantiate(models=AgentModels(default=mock_llm))
+		agent = await spec.instantiate(models=AgentModels(default=mock_llm))
 		await assert_isolated_runs(agent, {"one": "one", "two": "two"})
 		await assert_cancellable_run(engine, agent, "block", ready)
-		stream = agent.stream("close", session_id="s", metadata={"run_id": "closing"})
+		stream = agent.stream_run("close", session_id="s", options=RunOptions(run_id="closing"))
 		await assert_stream_closes(stream, released)
-		assert (await store.latest("closing")).status == CheckpointStatus.INTERRUPTED
-		assert not engine.cancel_run("closing")
-		stream = agent.stream("persist", session_id="s")
+		assert (await store.find_latest_checkpoint("closing")).status == CheckpointStatus.INTERRUPTED
+		with pytest.raises(NotFoundError):
+			engine.cancel_run("closing", reason="cancelled")
+		stream = agent.stream_run("persist", session_id="s")
 		await anext(stream)
 		assert (await anext(stream)).type == EventType.DONE
 		assert (await agent.get_session("s")).messages[-1]["content"] == "persist"
 		await stream.aclose()
-		await assert_stream_contract(agent.stream("again", session_id="s"), content="again")
+		await assert_stream_contract(agent.stream_run("again", session_id="s"), content="again")
 	finally:
 		await engine.close()
 
@@ -332,14 +329,14 @@ async def test_external_runtime_enforces_run_budgets(tmp_path, mock_llm, monkeyp
 	monkeypatch.setattr(CountPlugin, "create_loop", lambda plugin, runtime: Driver(runtime))
 	engine, spec = template(tmp_path, {"count": {"enabled": True}})
 	try:
-		agent = spec.instantiate(models=AgentModels(default=mock_llm), overrides={"runtime.max_rounds": 1})
+		agent = await spec.instantiate(models=AgentModels(default=mock_llm), overrides={"runtime.max_rounds": 1})
 		if scenario == "cancel":
 			from axc_agent_engine.plugin_support.testing import assert_stream_contract
 
-			await assert_stream_contract(agent.stream("hi"), EventType.CANCELLED, "cancelled by host")
+			await assert_stream_contract(agent.stream_run("hi"), EventType.CANCELLED, "cancelled by host")
 		else:
 			with pytest.raises(MaxRoundsError if scenario == "round_budget" else ExecutionTimeoutError):
-				await agent.chat("hi")
+				await agent.run("hi")
 	finally:
 		await engine.close()
 
@@ -367,9 +364,9 @@ async def test_contract_detects_invalid_streams(items, expected, error):
 async def test_resume_requires_checkpoint_before_model_call(tmp_path, mock_llm):
 	engine, spec = template(tmp_path, {"react": {"enabled": True}})
 	try:
-		agent = spec.instantiate(models=AgentModels(default=mock_llm))
-		events = [event async for event in agent.resume_stream("missing")]
-		assert events[-1].type == EventType.ERROR
+		agent = await spec.instantiate(models=AgentModels(default=mock_llm))
+		with pytest.raises(MissingServiceError):
+			[event async for event in agent.stream_resume_run("missing")]
 		mock_llm.chat.assert_not_awaited()
 	finally:
 		await engine.close()
@@ -395,14 +392,14 @@ async def test_closing_official_stream_releases_active_model_call(tmp_path, stra
 		settings["mode"] = "auto"
 	engine, spec = template(tmp_path, {strategy: settings})
 	try:
-		agent = spec.instantiate(models=AgentModels(default=BlockingProvider([])))
-		await assert_stream_closes(agent.stream("close"), released)
+		agent = await spec.instantiate(models=AgentModels(default=BlockingProvider([])))
+		await assert_stream_closes(agent.stream_run("close"), released)
 	finally:
 		await engine.close()
 
 
 async def test_resume_reports_cancellation_to_text_caller(tmp_path, mock_llm, monkeypatch):
-	from axc_agent_engine.extensions.errors import CancelledError
+	from axc_agent_engine.extensions.errors import ExecutionCancelledError
 
 	store = InMemoryCheckpointStore()
 	engine, spec = template(tmp_path, {"count": {"enabled": True}}, store=store)
@@ -413,13 +410,13 @@ async def test_resume_reports_cancellation_to_text_caller(tmp_path, mock_llm, mo
 			yield Event.cancelled("cancelled during resume")
 
 	try:
-		agent = spec.instantiate(models=AgentModels(default=mock_llm))
-		with pytest.raises(CancelledError, match="paused"):
-			await agent.chat("pause", metadata={"run_id": "r"})
+		agent = await spec.instantiate(models=AgentModels(default=mock_llm))
+		with pytest.raises(ExecutionCancelledError, match="paused"):
+			await agent.run("pause", options=RunOptions(run_id="r"))
 		monkeypatch.setattr(CountPlugin, "create_loop", lambda *args: CancelOnResume())
-		with pytest.raises(CancelledError, match="cancelled during resume"):
-			await agent.resume("r")
-		assert (await store.latest("r")).status == CheckpointStatus.INTERRUPTED
+		with pytest.raises(ExecutionCancelledError, match="cancelled during resume"):
+			await agent.resume_run("r")
+		assert (await store.find_latest_checkpoint("r")).status == CheckpointStatus.INTERRUPTED
 	finally:
 		await engine.close()
 
@@ -432,27 +429,21 @@ async def test_inspection_of_deferred_tool_never_executes_custom_policy(tmp_path
 			raise AssertionError("Inspection should not evaluate a fabricated request")
 
 	registry = PluginRegistry()
-	registry.register(CountPlugin)
-	engine = host_engine(
-		plugin_registry=registry, services=HostServices(execution=ExecutionServices(policy_evaluator=Policy()))
-	)
+	registry.register_plugin(CountPlugin)
+	engine = host_engine(plugin_registry=registry, services=HostServices(policy_evaluator=Policy()))
 	path = tmp_path / "agent.yaml"
 	path.write_text("name: inspector\nplugins: {count: {enabled: true}}")
 	tool = ToolDefinition(name="fetch", capability="network", deferred=True, display_name="测试工具")
 	monkeypatch.setattr(CountPlugin, "get_tools", lambda _: [tool])
 	try:
-		agent = engine.load_agent_template(str(path)).instantiate(models=AgentModels(default=mock_llm))
+		agent = await engine.load_agent_template(str(path)).instantiate(models=AgentModels(default=mock_llm))
 		description = agent.inspect()
-		assert description["policy"] == "Policy"
-		assert description["tools"] == [
-			{
-				"name": "fetch",
-				"capability": "network",
-				"deferred": True,
-				"risk_level": tool.risk_level,
-				"capability_allowed": None,
-			}
-		]
+		assert description.policy == "Policy"
+		assert len(description.tools) == 1
+		actual = description.tools[0]
+		assert actual.name == "fetch" and actual.capability == "network" and actual.deferred
+		assert actual.risk_level == tool.risk_level and actual.capability_allowed is None
+
 	finally:
 		await engine.close()
 
@@ -472,12 +463,12 @@ async def test_total_timeout_closes_blocked_custom_loop(tmp_path, mock_llm, monk
 	store = InMemoryCheckpointStore()
 	engine, spec = template(tmp_path, {"count": {"enabled": True}}, store=store)
 	try:
-		agent = spec.instantiate(models=AgentModels(default=mock_llm), overrides={"runtime.total_timeout": 1})
+		agent = await spec.instantiate(models=AgentModels(default=mock_llm), overrides={"runtime.total_timeout": 1})
 		async with asyncio.timeout(4):
-			events = [e async for e in agent.stream("wait", metadata={"run_id": "timeout"})]
+			events = [e async for e in agent.stream_run("wait", options=RunOptions(run_id="timeout"))]
 		assert [e.type for e in events] == [EventType.STREAM_DELTA, EventType.ERROR]
 		assert "总执行超时" in events[-1].content and closed.is_set()
-		assert (await store.latest("timeout")).status == CheckpointStatus.FAILED
+		assert (await store.find_latest_checkpoint("timeout")).status == CheckpointStatus.FAILED
 	finally:
 		await engine.close()
 
@@ -517,11 +508,14 @@ async def test_custom_loop_respects_host_tool_limits(tmp_path, mock_llm, monkeyp
 	)
 	engine, spec = template(tmp_path, {"count": {"enabled": True}})
 	try:
-		agent = spec.instantiate(
+		agent = await spec.instantiate(
 			models=AgentModels(default=mock_llm),
 			overrides={"runtime.parallel_tool_calls": parallel, "runtime.max_parallel_tool_calls": limit},
 		)
-		assert await agent.chat("tools") == "done"
+		assert await agent.run("tools") == "done"
 		assert peak == peak_expected and active == 0
 	finally:
 		await engine.close()
+
+
+from axc_agent_engine.extensions.errors import MissingServiceError, NotFoundError

@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "id": "game_studio",
+  "name": "Game Studio Tools",
+  "description": "Headless development tools using existing Agent strategies.",
+  "version": "1.0.0",
+  "entrypoints": {
+    "behavior": {
+      "id": "game_studio",
+      "dependencies": [],
+      "provides": [],
+      "requires": [
+        "app.projects.v1",
+        "app.runtime.v1",
+        "testing.interaction.v1",
+        "game.godot.v1",
+        "app.releases.v1"
+      ]
+    }
+  }
+}

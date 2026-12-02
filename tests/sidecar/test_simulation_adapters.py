@@ -2,24 +2,24 @@
 
 from __future__ import annotations
 
-from axc_agent_engine.sidecar.multi_agent.simulation_session import SimulationAgents, SimulationSession
+import pytest
+
+from axc_agent_engine.sidecar.multi_agent import SimulationAgents, SimulationSession
 from axc_agent_engine.sidecar.simulation import (
 	ActionParseError,
 	ActionParser,
 	ActionType,
 	AgentAction,
 	AgentProfile,
+	GeneratedSimulationReport,
+	LLMSimulationReportGenerator,
 	Scenario,
 	SimulationReport,
 	WorldState,
+	apply_generated_report,
 	get_simulation_mode_adapter,
 )
-from axc_agent_engine.sidecar.simulation.report import (
-	GeneratedSimulationReport,
-	LLMSimulationReportGenerator,
-	_parse_generated_report,
-	apply_generated_report,
-)
+from axc_agent_engine.sidecar.simulation.report import _parse_generated_report
 
 
 class FakeAgent:
@@ -30,16 +30,9 @@ class FakeAgent:
 		self.prompts: list[str] = []
 		self.calls: list[dict] = []
 
-	async def chat(
-		self,
-		message: str,
-		session_id: str = "",
-		llm_options: dict | None = None,
-		run_options: dict | None = None,
-		metadata: dict | None = None,
-	) -> str:
+	async def run(self, message, *, session_id=None, options=None) -> str:
 		self.prompts.append(message)
-		self.calls.append({"run_options": run_options, "metadata": metadata})
+		self.calls.append({"options": options})
 		return self._responses.pop(0)
 
 
@@ -172,29 +165,35 @@ def test_simulation_mode_adapter_supports_interview():
 	assert "一问一答推进访谈" in scenario.rules
 
 
-def test_generated_report_parser_handles_empty_invalid_and_fences():
-	assert _parse_generated_report("", fallback="base").summary == "base"
-	assert _parse_generated_report("not json", fallback="base").summary == "base"
-	assert _parse_generated_report("[1, 2]", fallback="base").summary == "base"
+@pytest.mark.parametrize("content", ["", "not json", "[1, 2]", '{"summary":"s","risks":"bad"}'])
+def test_generated_report_parser_rejects_invalid_reports(content):
+	with pytest.raises((ValueError, TypeError)):
+		_parse_generated_report(content)
+
+
+def test_generated_report_parser_accepts_fences():
 	report = _parse_generated_report(
-		'```json\n{"summary":"s","key_findings":[" a ",""],"risks":"bad","recommendations":[3]}\n```',
-		fallback="base",
+		'```json\n{"summary":"s","key_findings":[" a ",""],"risks":[],"recommendations":["act"]}\n```',
 	)
 	assert report.summary == "s"
 	assert report.key_findings == ["a"]
-	assert report.risks == []
-	assert report.recommendations == ["3"]
+	assert report.recommendations == ["act"]
 
 
 async def test_llm_report_generator_no_model_and_failure_paths():
 	report = SimulationReport(scenario_id="r", title="Report", final_state=WorldState(), timeline=[], summary="base")
-	assert (await LLMSimulationReportGenerator(None).generate(report)).summary == report.summary
+	with pytest.raises(ValueError, match="requires a utility model"):
+		LLMSimulationReportGenerator(None)
+	error = RuntimeError("down")
 
 	class BrokenModel:
 		async def ask(self, prompt):
-			raise RuntimeError("down")
+			raise error
 
-	assert (await LLMSimulationReportGenerator(BrokenModel()).generate(report)).summary == report.summary
+	with pytest.raises(RuntimeError) as raised:
+		await LLMSimulationReportGenerator(BrokenModel()).generate(report)
+	assert raised.value is error
+	assert report.summary == "base"
 
 
 def test_apply_generated_report_overwrites_summary_and_metrics():

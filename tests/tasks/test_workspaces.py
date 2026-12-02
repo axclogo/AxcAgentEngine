@@ -7,14 +7,14 @@ from pathlib import Path
 
 import pytest
 
-from axc_agent_engine.adapters.storage.git_workspaces import GitWorktreeProvider
-from axc_agent_engine.extensions.policy import PolicyRequest
-from axc_agent_engine.plugins.task_runtime.contracts import TASKS
-from axc_agent_engine.plugins.task_runtime.domain.binding import TaskBinding, bind_task
-from axc_agent_engine.plugins.task_runtime.domain.policy import task_policy
-from axc_agent_engine.plugins.task_runtime.errors import TaskError
-from axc_agent_engine.plugins.task_runtime.models import WorkspaceSpec
-from axc_agent_engine.plugins.task_runtime.plugin import task_runtime_plugin
+from axc_agent_engine.extensions.errors import HostActionRequiredError
+from axc_agent_engine.host import GitWorktreeProvider, PolicyRequest
+from axc_agent_engine.plugins.runtime.task_runtime.contracts import TASKS
+from axc_agent_engine.plugins.runtime.task_runtime.domain.binding import TaskBinding, bind_task
+from axc_agent_engine.plugins.runtime.task_runtime.domain.policy import task_policy
+from axc_agent_engine.plugins.runtime.task_runtime.errors import TaskError
+from axc_agent_engine.plugins.runtime.task_runtime.models import WorkspaceSpec
+from axc_agent_engine.plugins.runtime.task_runtime.plugin import task_runtime_plugin
 from tests.host import host_engine
 from tests.task_fixtures import candidate_response, contract, submitted_event
 
@@ -123,7 +123,7 @@ async def test_integration_applies_immutable_patch_and_reports_conflicts(service
 	patch = await provider.snapshot(source)
 	await provider.integrate(target, (patch,))
 	assert Path(target.root, "src/main.txt").read_text() == "accepted change\n"
-	with pytest.raises(RuntimeError, match="Git workspace operation failed"):
+	with pytest.raises(HostActionRequiredError, match="Git workspace .* operation failed"):
 		await provider.integrate(target, (patch,))
 	await provider.release(source)
 	await provider.release(target)
@@ -154,10 +154,10 @@ def write_model():
 
 
 async def test_engine_writes_only_isolated_workspace_and_verifies_exported_patch(service, workspace_setup, tmp_path):
-	from axc_agent_engine.bundles.builtin import BuiltinToolsPlugin
 	from axc_agent_engine.extensions.models import AgentModels
-	from axc_agent_engine.plugins.agent_runtime.registry import PluginRegistry
-	from axc_agent_engine.plugins.task_runtime.verification import VerifierRegistry
+	from axc_agent_engine.host import BuiltinToolsPlugin
+	from axc_agent_engine.plugins.runtime.agent_runtime.registry import PluginRegistry
+	from axc_agent_engine.plugins.runtime.task_runtime.verification import VerifierRegistry
 	from tests.tasks.test_runtime import resources, verify_count
 
 	repository, provider, spec = workspace_setup
@@ -168,14 +168,14 @@ async def test_engine_writes_only_isolated_workspace_and_verifies_exported_patch
 		patch = await request.artifacts.read(request.record.attempts[-1].result.artifacts[-1])
 		return check.model_copy(update={"passed": check.passed and b"+verified edit" in patch})
 
-	verifiers.register(
+	verifiers.register_verifier(
 		"test_verifier",
 		verify,
 		description="Verify the fixture contract independently",
 		rule_schema={"type": "object", "additionalProperties": False},
 	)
 	registry = PluginRegistry()
-	registry.register(BuiltinToolsPlugin)
+	registry.register_plugin(BuiltinToolsPlugin)
 	engine = host_engine(
 		runtime_plugins=(
 			task_runtime_plugin(replace(resources(service.store), workspaces=provider, verifiers=verifiers)),
@@ -192,9 +192,9 @@ plugins:
     load: [file_write]
 """)
 	model = write_model()
-	engine.load_agent_template(str(path)).instantiate(models=AgentModels(default=model))
-	await engine.capabilities.require(TASKS).submit(contract().model_copy(update={"workspace": spec}), "root")
-	result = await engine.capabilities.require(TASKS).execute("task")
+	await engine.load_agent_template(str(path)).instantiate(models=AgentModels(default=model))
+	await engine.capabilities.require(TASKS).submit_task(contract().model_copy(update={"workspace": spec}), "root")
+	result = await engine.capabilities.require(TASKS).execute_task("task")
 	assert result.status == "accepted"
 	assert result.attempts[-1].workspace.base_revision == spec.base_revision
 	assert result.attempts[-1].effects[0].status == "known"
@@ -206,9 +206,9 @@ plugins:
 async def test_runtime_integrates_only_accepted_dependency_patches(service, workspace_setup):
 	from types import SimpleNamespace
 
-	from axc_agent_engine.plugins.task_runtime.domain.binding import current_binding
-	from axc_agent_engine.plugins.task_runtime.domain.execution import AgentTaskExecutor
-	from axc_agent_engine.plugins.task_runtime.domain.runtime import TaskRuntime
+	from axc_agent_engine.plugins.runtime.task_runtime.domain.binding import current_binding
+	from axc_agent_engine.plugins.runtime.task_runtime.domain.execution import AgentTaskExecutor
+	from axc_agent_engine.plugins.runtime.task_runtime.domain.runtime import TaskRuntime
 	from tests.tasks.test_runtime import resources, response
 
 	repository, provider, spec = workspace_setup
@@ -227,14 +227,14 @@ async def test_runtime_integrates_only_accepted_dependency_patches(service, work
 
 	runtime = TaskRuntime(
 		replace(resources(service.store), workspaces=provider),
-		AgentTaskExecutor(lambda name: SimpleNamespace(stream=stream)),
+		AgentTaskExecutor(lambda name: SimpleNamespace(stream_run=stream)),
 	)
-	await runtime.submit(contract("producer", workspace=spec), "producer")
-	await runtime.submit(
+	await runtime.submit_task(contract("producer", workspace=spec), "producer")
+	await runtime.submit_task(
 		contract(workspace=spec.model_copy(update={"apply_dependency_patches": True}), dependencies=("producer",)),
 		"root",
 	)
-	result = await runtime.execute("task")
+	result = await runtime.execute_task("task")
 	assert result.status == "accepted"
 	patch = await runtime.resources.artifacts.read(result.attempts[-1].result.artifacts[-1])
 	assert b"+integrated patch" in patch
@@ -263,7 +263,7 @@ async def test_workspace_provider_rejects_invalid_bases_and_forged_handles(servi
 
 
 async def test_task_capabilities_intersect_with_host_workspace_policy(service, workspace_setup):
-	from axc_agent_engine.plugins.task_runtime.models import Constraint
+	from axc_agent_engine.plugins.runtime.task_runtime.models import Constraint
 
 	_, provider, spec = workspace_setup
 	item = contract(
@@ -285,7 +285,7 @@ async def test_task_capabilities_intersect_with_host_workspace_policy(service, w
 	await provider.release(handle)
 
 
-async def test_cancelled_git_operation_kills_and_reaps_owned_process(tmp_path, monkeypatch):
+async def test_cancelled_git_operation_uses_shared_process_reaper(tmp_path, monkeypatch):
 	from unittest.mock import AsyncMock, Mock
 
 	entered = asyncio.Event()
@@ -297,6 +297,8 @@ async def test_cancelled_git_operation_kills_and_reaps_owned_process(tmp_path, m
 	process = Mock(returncode=None)
 	process.communicate = AsyncMock(side_effect=blocked)
 	monkeypatch.setattr(asyncio, "create_subprocess_exec", AsyncMock(return_value=process))
+	reaper = AsyncMock()
+	monkeypatch.setattr("axc_agent_engine.adapters.storage.git_workspaces.terminate_process", reaper)
 	operation = asyncio.create_task(GitWorktreeProvider._git(tmp_path, ["status"]))
 	await entered.wait()
 	process.communicate.side_effect = None
@@ -304,5 +306,33 @@ async def test_cancelled_git_operation_kills_and_reaps_owned_process(tmp_path, m
 	operation.cancel()
 	with pytest.raises(asyncio.CancelledError):
 		await operation
-	process.kill.assert_called_once()
+	reaper.assert_awaited_once_with(process)
 	assert process.communicate.await_count == 2
+
+
+@pytest.mark.parametrize("existing", ["directory", "worktree"])
+async def test_prepare_does_not_reclaim_preexisting_attempt_directory(service, workspace_setup, existing):
+	repository, provider, spec = workspace_setup
+	item = contract(workspace=spec)
+	await service.submit(item, "first")
+	lease = await service.claim("task", "worker", 1)
+	handle = await provider.prepare(item, lease)
+	root = Path(handle.root)
+	if existing == "directory":
+		await provider.release(handle)
+		root.mkdir()
+	marker = root / "host-owned.txt"
+	marker.write_text("keep existing resource")
+	try:
+		with pytest.raises(HostActionRequiredError, match="Cannot create task workspace"):
+			await provider.prepare(item, lease)
+		assert marker.read_text() == "keep existing resource"
+		assert git(repository, "worktree", "list", "--porcelain").count("worktree ") == (
+			2 if existing == "worktree" else 1
+		)
+	finally:
+		if existing == "worktree":
+			await provider.release(handle)
+		else:
+			marker.unlink()
+			root.rmdir()

@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import os
 
+from axc_agent_engine.adapters.commands._workspace import WorkspaceCommandExecutor
 from axc_agent_engine.adapters.commands.code import PowerShellSandboxExecutor, PythonSandboxExecutor
 from axc_agent_engine.adapters.commands.local import LocalSubprocessExecutor
 from axc_agent_engine.adapters.commands.policy import DefaultCommandPolicy, PolicyCommandExecutor
-from axc_agent_engine.adapters.commands.workspace import WorkspaceCommandExecutor
 from axc_agent_engine.extensions.commands import CommandExecutor, CommandPolicy
 
 

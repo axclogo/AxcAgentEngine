@@ -7,12 +7,11 @@ import pytest
 
 from axc_agent_engine.extensions.base import BasePlugin
 from axc_agent_engine.extensions.events import EventType
-from axc_agent_engine.extensions.execution import ExecutionServices
 from axc_agent_engine.extensions.host import HostServices
 from axc_agent_engine.extensions.model_calls import auxiliary_text, bind_model_services
 from axc_agent_engine.extensions.schema import LLMMessage, LLMResponse, LLMUsage
-from axc_agent_engine.plugins.agent_runtime.plugin_manager import PluginManager
-from axc_agent_engine.plugins.model_runtime.calls import model_run
+from axc_agent_engine.plugins.runtime.agent_runtime.plugin_manager import PluginManager
+from axc_agent_engine.plugins.runtime.model_runtime.calls import model_run
 from tests.engine.test_architecture_regressions import configured
 from tests.runtime_host import runtime_context
 
@@ -61,9 +60,9 @@ async def test_auxiliary_budget_and_cancellation_guard_precede_provider(cancelle
 	ctx.runtime.context_token_budget = 1
 	if cancelled:
 		ctx.cancel("stopped")
-	from axc_agent_engine.extensions.errors import CancelledError
+	from axc_agent_engine.extensions.errors import ExecutionCancelledError
 
-	with model_run(ctx, PluginManager([])), pytest.raises(CancelledError if cancelled else ValueError):
+	with model_run(ctx, PluginManager([])), pytest.raises(ExecutionCancelledError if cancelled else ValueError):
 		await auxiliary_text(model, "long summary request", purpose="summary")
 	model.chat.assert_not_awaited()
 
@@ -92,15 +91,18 @@ async def test_execution_end_auxiliary_usage_is_in_terminal_and_checkpoint(tmp_p
 	from axc_agent_engine.adapters.storage.checkpoints import InMemoryCheckpointStore
 
 	store = InMemoryCheckpointStore()
-	engine, agent, _ = configured(tmp_path, services=HostServices(execution=ExecutionServices(checkpoint_store=store)))
+	engine, agent, _ = await configured(tmp_path, services=HostServices(checkpoint_store=store))
 	model = provider()
 
 	async def ending(ctx, *args):
 		await auxiliary_text(model, "remember", purpose="memory")
 
 	agent._plugin_manager.plugins[-1].on_execution_end = ending
-	events = [event async for event in agent.stream("go", metadata={"run_id": "accounted"})]
+	events = [event async for event in agent.stream_run("go", options=RunOptions(run_id="accounted"))]
 	assert events[-1].metadata["usage"]["input_tokens"] == 7
 	assert any(event.type == EventType.COST_UPDATE and event.metadata.get("purpose") == "memory" for event in events)
-	assert (await store.latest("accounted")).state["usage"]["input_tokens"] == 7
+	assert (await store.find_latest_checkpoint("accounted")).state["usage"]["input_tokens"] == 7
 	await engine.close()
+
+
+from axc_agent_engine.extensions.run_request import RunOptions

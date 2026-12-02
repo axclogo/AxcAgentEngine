@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from axc_agent_engine.extensions.errors import ProviderContractError
 from axc_agent_engine.extensions.schema import LLMResponse
 
 GENERATE_PERSONA_PROMPT = """请根据以下信息生成一个角色设定：
@@ -42,6 +43,8 @@ async def generate_persona(topic: str, role_hint: str, llm_client: Any) -> dict:
 	resp = await llm_client.chat(messages)
 	if not isinstance(resp, LLMResponse):
 		raise TypeError(f"LLMProvider.chat 必须返回 LLMResponse，实际得到 {type(resp).__name__}")
+	if not isinstance(resp.message.content, str):
+		raise ProviderContractError("Expected a text model response")
 	return _parse_persona_response(resp.message.content)
 
 

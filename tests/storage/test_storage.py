@@ -12,6 +12,7 @@ from axc_agent_engine.adapters.storage.in_memory import (
 	InMemorySpanStore,
 	InMemoryVectorStore,
 )
+from axc_agent_engine.host import ExecutionTimeoutError, InvalidArgumentError, StateConflictError
 from axc_agent_engine.utils.math_utils import cosine_similarity as _cosine_similarity
 
 
@@ -19,28 +20,28 @@ class TestInMemoryKVStore:
 	@pytest.mark.asyncio
 	async def test_set_and_get(self):
 		store = InMemoryKVStore()
-		await store.set("key1", {"value": "hello"})
-		result = await store.get("key1")
+		await store.set_value("key1", {"value": "hello"})
+		result = await store.find_value("key1")
 		assert result == {"value": "hello"}
 
 	@pytest.mark.asyncio
 	async def test_get_nonexistent(self):
 		store = InMemoryKVStore()
-		assert await store.get("nope") is None
+		assert await store.find_value("nope") is None
 
 	@pytest.mark.asyncio
 	async def test_delete(self):
 		store = InMemoryKVStore()
-		await store.set("key1", {"v": 1})
-		await store.delete("key1")
-		assert await store.get("key1") is None
+		await store.set_value("key1", {"v": 1})
+		await store.delete_value("key1")
+		assert await store.find_value("key1") is None
 
 	@pytest.mark.asyncio
 	async def test_list_keys(self):
 		store = InMemoryKVStore()
-		await store.set("prefix:a", {"v": 1})
-		await store.set("prefix:b", {"v": 2})
-		await store.set("other:c", {"v": 3})
+		await store.set_value("prefix:a", {"v": 1})
+		await store.set_value("prefix:b", {"v": 2})
+		await store.set_value("other:c", {"v": 3})
 		keys = await store.list_keys("prefix:")
 		assert len(keys) == 2
 		assert "prefix:a" in keys
@@ -49,35 +50,35 @@ class TestInMemoryKVStore:
 	async def test_max_size_eviction(self):
 		store = InMemoryKVStore(max_size=3)
 		for i in range(5):
-			await store.set(f"key{i}", {"v": i})
+			await store.set_value(f"key{i}", {"v": i})
 		# Only last 3 should remain
-		assert await store.get("key0") is None
-		assert await store.get("key1") is None
-		assert await store.get("key2") is not None
-		assert await store.get("key4") is not None
+		assert await store.find_value("key0") is None
+		assert await store.find_value("key1") is None
+		assert await store.find_value("key2") is not None
+		assert await store.find_value("key4") is not None
 
 	@pytest.mark.asyncio
 	async def test_ttl_expiry(self):
-		store = InMemoryKVStore(ttl=1)
-		await store.set("key1", {"v": 1})
+		store = InMemoryKVStore(ttl_seconds=1)
+		await store.set_value("key1", {"v": 1})
 		# Immediately should be available
-		assert await store.get("key1") is not None
+		assert await store.find_value("key1") is not None
 		# Simulate time passing by manipulating internal state
 		store._data["key1"] = ({"v": 1}, time.time() - 2)
-		assert await store.get("key1") is None
+		assert await store.find_value("key1") is None
 
 	@pytest.mark.asyncio
 	async def test_lru_ordering(self):
 		store = InMemoryKVStore(max_size=3)
-		await store.set("a", {"v": 1})
-		await store.set("b", {"v": 2})
-		await store.set("c", {"v": 3})
+		await store.set_value("a", {"v": 1})
+		await store.set_value("b", {"v": 2})
+		await store.set_value("c", {"v": 3})
 		# Access 'a' to make it recent
-		await store.get("a")
+		await store.find_value("a")
 		# Add new item, should evict 'b' (least recently used)
-		await store.set("d", {"v": 4})
-		assert await store.get("a") is not None
-		assert await store.get("b") is None
+		await store.set_value("d", {"v": 4})
+		assert await store.find_value("a") is not None
+		assert await store.find_value("b") is None
 
 
 class TestInMemoryMessagePersistence:
@@ -198,14 +199,11 @@ class TestInMemoryVectorStore:
 		assert len(results) <= 3
 
 	@pytest.mark.asyncio
-	async def test_add_ignores_unpaired_text_embedding_metadata_rows(self):
+	async def test_add_rejects_unpaired_rows_before_mutation(self):
 		store = InMemoryVectorStore()
-
-		ids = await store.add(["kept", "dropped"], [[1.0]], [{"source": "only-one-meta"}, {"ignored": True}])
-		results = await store.search([1.0], top_k=10)
-
-		assert len(ids) == 1
-		assert [item["text"] for item in results] == ["kept"]
+		with pytest.raises(InvalidArgumentError, match="equal lengths"):
+			await store.add(["kept", "dropped"], [[1.0]], [{"source": "only-one-meta"}, {"ignored": True}])
+		assert await store.search([1.0], top_k=10) == []
 
 	@pytest.mark.asyncio
 	async def test_search_filters_zero_or_negative_similarity(self):
@@ -280,14 +278,14 @@ class TestInMemoryMessageBus:
 	async def test_request_timeout_cleans_reply_channel(self):
 		bus = InMemoryMessageBus()
 
-		with pytest.raises(asyncio.TimeoutError):
+		with pytest.raises(ExecutionTimeoutError):
 			await bus.request("missing", {"value": 42}, timeout=0.01)
 
 		assert bus._channels == {}
 
 	@pytest.mark.asyncio
 	async def test_subscribe_removes_queue_on_close(self):
-		bus = InMemoryMessageBus(max_idle_rounds=1)
+		bus = InMemoryMessageBus(idle_timeout_seconds=60)
 
 		async def subscriber():
 			async for _ in bus.subscribe("close-me"):
@@ -320,5 +318,6 @@ class TestInMemoryMessageBus:
 				await request
 			with pytest.raises(RuntimeError, match="closed"):
 				await bus.request("rpc", {})
-			assert await consume() == []
+			with pytest.raises(StateConflictError, match="closed"):
+				await consume()
 		assert bus._channels == {}

@@ -3,9 +3,9 @@
 import pytest
 
 from axc_agent_engine.extensions.context import PluginContext
-from axc_agent_engine.plugins.swarm.plugin import SwarmPlugin
-from axc_agent_engine.plugins.task_runtime.domain.execution_scope import task_execution_scope
-from axc_agent_engine.plugins.task_runtime.errors import TaskError
+from axc_agent_engine.plugins.general.coordination.swarm.plugin import SwarmPlugin
+from axc_agent_engine.plugins.runtime.task_runtime.domain.execution_scope import task_execution_scope
+from axc_agent_engine.plugins.runtime.task_runtime.errors import TaskError
 from tests.plugins.test_collaboration_plugin import plugin_runtime, proposal
 from tests.task_fixtures import task_scope
 

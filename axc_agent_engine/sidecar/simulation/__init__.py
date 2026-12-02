@@ -2,7 +2,7 @@
 结构化仿真内核。"""
 
 from axc_agent_engine.sidecar.simulation.action_parser import ActionParseError, ActionParser
-from axc_agent_engine.sidecar.simulation.adapters import AgentPolicyAdapter, build_action_prompt
+from axc_agent_engine.sidecar.simulation.adapters import AgentPolicyAdapter
 from axc_agent_engine.sidecar.simulation.defaults import (
 	AllActorsSelector,
 	DefaultEnvironment,
@@ -11,6 +11,14 @@ from axc_agent_engine.sidecar.simulation.defaults import (
 	MaxStepsStopCondition,
 	RoundRobinActorSelector,
 	ScriptedPolicy,
+)
+from axc_agent_engine.sidecar.simulation.interfaces import (
+	ActorSelector,
+	AgentPolicy,
+	Environment,
+	Evaluator,
+	ObservationBuilder,
+	StopCondition,
 )
 from axc_agent_engine.sidecar.simulation.models import (
 	ActionType,
@@ -49,17 +57,22 @@ __all__ = [
 	"ActionParseError",
 	"ActionParser",
 	"ActionType",
+	"ActorSelector",
 	"AgentAction",
+	"AgentPolicy",
 	"AgentPolicyAdapter",
 	"AgentProfile",
 	"AllActorsSelector",
 	"DefaultEnvironment",
 	"DefaultEvaluator",
 	"DefaultObservationBuilder",
+	"Environment",
+	"Evaluator",
 	"GeneratedSimulationReport",
 	"LLMSimulationReportGenerator",
 	"MaxStepsStopCondition",
 	"Observation",
+	"ObservationBuilder",
 	"RoundRobinActorSelector",
 	"Scenario",
 	"Scorecard",
@@ -75,8 +88,8 @@ __all__ = [
 	"SimulationStep",
 	"SimulationWorld",
 	"StateDelta",
+	"StopCondition",
 	"WorldState",
 	"apply_generated_report",
-	"build_action_prompt",
 	"get_simulation_mode_adapter",
 ]

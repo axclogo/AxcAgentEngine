@@ -7,7 +7,7 @@ from axc_agent_engine.extensions.interaction import InteractionChannel
 
 def interaction_channel() -> InteractionChannel:
 	channel = InteractionChannel()
-	channel.bind("test-run")
+	channel._bind_run("test-run")
 	return channel
 
 

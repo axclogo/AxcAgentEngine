@@ -2,7 +2,7 @@
 
 import pytest
 
-from axc_agent_engine.plugins.hooks import plugin as hooks
+from axc_agent_engine.plugins.general.integration.hooks import plugin as hooks
 
 
 @pytest.mark.parametrize("condition", ["bad(", "eval('x')", "arguments.get(key='x')"])

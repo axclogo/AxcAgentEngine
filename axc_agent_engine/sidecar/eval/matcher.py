@@ -9,7 +9,6 @@ from dataclasses import dataclass
 from difflib import SequenceMatcher
 from typing import TYPE_CHECKING, Any
 
-from axc_agent_engine.extensions.errors import LLMError
 from axc_agent_engine.sidecar.eval.store import AnnotationReply
 
 if TYPE_CHECKING:
@@ -49,8 +48,8 @@ class AnnotationMatcher:
 		return matches[0] if matches else None
 
 	async def match_all(self, query: str, top_k: int = 5, threshold: float | None = None) -> list[AnnotationMatch]:
-		"""Return ranked matches using exact, vector, then lexical fallback scoring.
-		使用精确、向量、词法降级评分返回排序后的匹配。"""
+		"""Return exact matches, otherwise use the configured vector or lexical scorer.
+		先匹配精确文本，再使用配置的向量或词法评分。"""
 		if not query.strip():
 			return []
 		replies = await self._store.list_replies()
@@ -85,14 +84,11 @@ class AnnotationMatcher:
 		query: str,
 		candidates: list[tuple[AnnotationReply, str]],
 	) -> list[AnnotationMatch]:
-		if not self._embedding_provider:
+		if self._embedding_provider is None:
 			return []
-		try:
-			vectors = await self._embedding_provider.embed([query, *[text for _, text in candidates]])
-		except (LLMError, OSError, RuntimeError, ValueError):
-			return []
+		vectors = await self._embedding_provider.embed([query, *[text for _, text in candidates]])
 		if len(vectors) != len(candidates) + 1:
-			return []
+			raise ValueError("Embedding provider must return one vector for each input text")
 		query_vec = vectors[0]
 		matches = [
 			AnnotationMatch(reply=reply, score=_cosine(query_vec, vector), method="vector", matched_text=text)

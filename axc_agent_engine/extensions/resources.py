@@ -4,20 +4,22 @@ from __future__ import annotations
 
 from typing import Any
 
+from axc_agent_engine.extensions.errors import AxcError, InvalidArgumentError, NotFoundError, StateConflictError
 
-class ResourceError(Exception):
+
+class ResourceError(AxcError):
 	"""Base error for resource registry failures. 资源注册错误基类。"""
 
 
-class ResourceNotFoundError(ResourceError):
+class ResourceNotFoundError(ResourceError, NotFoundError):
 	"""Raised when a required resource is missing. 缺少必要资源。"""
 
 
-class ResourceTypeError(ResourceError):
+class ResourceTypeError(ResourceError, InvalidArgumentError):
 	"""Raised when a resource does not match the requested type. 资源与请求的类型不匹配。"""
 
 
-class DuplicateResourceError(ResourceError):
+class DuplicateResourceError(ResourceError, StateConflictError):
 	"""Raised when registering a duplicate resource without replace=True. 重复注册资源且未显式允许替换。"""
 
 

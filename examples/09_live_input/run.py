@@ -5,15 +5,19 @@ import asyncio
 import json
 from pathlib import Path
 
-from axc_agent_engine.adapters.storage.checkpoints import InMemoryCheckpointStore
-from axc_agent_engine.bundles.builtin import PORPlugin
-from axc_agent_engine.bundles.default import create_agent_host
-from axc_agent_engine.extensions.events import EventType
-from axc_agent_engine.extensions.execution import ExecutionServices
-from axc_agent_engine.extensions.host import HostServices
-from axc_agent_engine.extensions.models import AgentModels
-from axc_agent_engine.extensions.schema import LLMMessage, LLMResponse, LLMStreamChunk
-from axc_agent_engine.plugins.agent_runtime.registry import PluginRegistry
+from axc_agent_engine.host import (
+	AgentModels,
+	EventType,
+	HostServices,
+	InMemoryCheckpointStore,
+	LLMMessage,
+	LLMResponse,
+	LLMStreamChunk,
+	PluginRegistry,
+	PORPlugin,
+	RunOptions,
+	create_host,
+)
 
 
 class DemoModel:
@@ -58,27 +62,26 @@ class DemoModel:
 
 async def main(cancel=False, fork=False):
 	registry = PluginRegistry()
-	registry.register(PORPlugin)
+	registry.register_plugin(PORPlugin)
 	store = InMemoryCheckpointStore()
-	engine = create_agent_host(
-		plugin_registry=registry, services=HostServices(execution=ExecutionServices(checkpoint_store=store))
-	)
+	host = create_host(plugin_registry=registry, services=HostServices(checkpoint_store=store))
 	model = DemoModel()
 	try:
-		agent = engine.load_agent_template(str(Path(__file__).with_name("agent.yaml"))).instantiate(
+		agent = await host.load_agent_template(str(Path(__file__).with_name("agent.yaml"))).instantiate(
 			models=AgentModels(default=model)
 		)
 		terminal = None
-		async for event in agent.stream("整理文档", session_id="docs", metadata={"run_id": "demo"}):
+		async for event in agent.stream_run("整理文档", session_id="docs", options=RunOptions(run_id="demo")):
 			if event.type == EventType.ERROR:
 				raise RuntimeError(event.content)
 			if event.type in {EventType.DONE, EventType.CANCELLED}:
 				terminal = event.type
 			if event.type == EventType.STEP_START and not model.release.is_set():
 				print(event.type.value, event.content)
-				print(await agent.send_message("demo", "剩下的只整理中文", session_id="docs", message_id="only-zh"))
+				receipt = await agent.send_message("demo", "剩下的只整理中文", session_id="docs", message_id="only-zh")
+				print(receipt.value)
 				if cancel:
-					engine.cancel_run("demo")
+					host.cancel_run("demo", reason="Example cancellation requested")
 				else:
 					model.release.set()
 			if event.type == EventType.CANCELLED:
@@ -91,15 +94,15 @@ async def main(cancel=False, fork=False):
 			model.release.set()
 			await fork_example(agent, store)
 	finally:
-		await engine.close()
+		await host.close()
 
 
 async def fork_example(agent, store):
-	cut = next(cp for cp in await store.list("demo") if cp.forkable and cp.state["phase"] == "plan_created")
+	cut = next(cp for cp in await store.list_checkpoints("demo") if cp.forkable and cp.state["phase"] == "plan_created")
 	child = await agent.fork_run("demo", cut.id)
 	print("fork", child.session_id, child.run_id)
 	completed = False
-	async for event in agent.resume_stream(child.run_id, "改为检查英文文档"):
+	async for event in agent.stream_resume_run(child.run_id, "改为检查英文文档"):
 		if event.type == EventType.ERROR:
 			raise RuntimeError(event.content)
 		if event.type == EventType.DONE:

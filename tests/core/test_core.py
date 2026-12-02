@@ -11,11 +11,11 @@ from axc_agent_engine.extensions.errors import ProviderError, RetryableProviderE
 from axc_agent_engine.extensions.events import EventType
 from axc_agent_engine.extensions.execution import ExecutionConfig, ExecutionContext
 from axc_agent_engine.extensions.schema import LLMMessage, LLMResponse, LLMUsage
-from axc_agent_engine.extensions.session import Session
-from axc_agent_engine.plugins.agent_runtime.plugin_manager import PluginManager
-from axc_agent_engine.plugins.model_runtime.caller import LLMCaller
-from axc_agent_engine.plugins.session_runtime.manager import SessionManager
-from axc_agent_engine.plugins.session_runtime.messages import MessageStore
+from axc_agent_engine.host import Session
+from axc_agent_engine.plugins.runtime.agent_runtime.plugin_manager import PluginManager
+from axc_agent_engine.plugins.runtime.model_runtime.caller import LLMCaller
+from axc_agent_engine.plugins.runtime.session_runtime.manager import SessionManager
+from axc_agent_engine.plugins.runtime.session_runtime.messages import MessageStore
 from tests.host import host_executor
 
 
@@ -173,7 +173,8 @@ class TestSessionManager:
 		sm = SessionManager("agent", ttl=1)
 		times = [100.0, 100.0, 102.0, 102.0]
 		monkeypatch.setattr(
-			"axc_agent_engine.plugins.session_runtime.manager.time.time", lambda: times.pop(0) if times else 102.0
+			"axc_agent_engine.plugins.runtime.session_runtime.manager.time.time",
+			lambda: times.pop(0) if times else 102.0,
 		)
 		await sm.get_or_create("s1")
 		await sm.get_or_create("s2")

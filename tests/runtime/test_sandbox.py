@@ -10,9 +10,9 @@ from axc_agent_engine.adapters.commands.code import PowerShellSandboxExecutor, P
 from axc_agent_engine.adapters.commands.local import LocalSubprocessExecutor
 from axc_agent_engine.adapters.commands.policy import DefaultCommandPolicy, PolicyCommandExecutor
 from axc_agent_engine.adapters.commands.provider import LocalSandboxProvider
-from axc_agent_engine.adapters.commands.workspace import WorkspaceCommandExecutor
-from axc_agent_engine.extensions.commands import CommandExecutor, CommandResult, CommandSpec
+from axc_agent_engine.extensions.commands import CommandResult, CommandSpec
 from axc_agent_engine.extensions.schema import RiskLevel
+from axc_agent_engine.host import CommandExecutor, WorkspaceCommandExecutor
 from axc_agent_engine.plugin_support.command_utils import build_env, decode_output, subprocess_preexec_fn, write_text
 
 

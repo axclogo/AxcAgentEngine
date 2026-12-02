@@ -4,8 +4,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from axc_agent_engine.extensions.errors import InvalidArgumentError
 
-class ToolNameMappingError(ValueError):
+
+class ToolNameMappingError(InvalidArgumentError):
 	"""Raised when a tool name cannot be mapped safely. 无法安全映射工具名称。"""
 
 

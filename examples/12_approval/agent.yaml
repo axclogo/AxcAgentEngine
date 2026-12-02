@@ -1,0 +1,11 @@
+name: approval-demo
+runtime:
+  strategy: react
+  allowed_capabilities: [human_approval, time]
+plugins:
+  react: {enabled: true}
+  builtin_tools: {enabled: true, load: [get_time]}
+  human_in_the_loop:
+    enabled: true
+    risk_threshold: safe
+    auto_approve: [ask_human]

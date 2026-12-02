@@ -9,7 +9,7 @@ from axc_agent_engine.extensions.runtime_ports import MessageStorePort, ModelCal
 from axc_agent_engine.extensions.runtime_services import MODEL_TURN
 from axc_agent_engine.extensions.strategy import ReActTurnResult
 from axc_agent_engine.kernel import Kernel
-from axc_agent_engine.plugins.agent_runtime.strategy_runtime import BoundStrategyRuntime
+from axc_agent_engine.plugins.runtime.agent_runtime.strategy_runtime import BoundStrategyRuntime
 from tests.kernel.helpers import make_plugin
 
 

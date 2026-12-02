@@ -12,10 +12,10 @@ from axc_agent_engine.sidecar.simulation import (
 	ScriptedPolicy,
 	SimulationEvent,
 	SimulationEventType,
+	SimulationRunContext,
 	SimulationRunner,
 	WorldState,
 )
-from axc_agent_engine.sidecar.simulation.runner import SimulationRunContext
 
 
 async def test_simulation_runner_applies_state_delta():

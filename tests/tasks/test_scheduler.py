@@ -5,9 +5,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from axc_agent_engine.plugins.task_runtime.domain.execution import AgentTaskExecutor
-from axc_agent_engine.plugins.task_runtime.domain.runtime import TaskRuntime
-from axc_agent_engine.plugins.task_runtime.models import TaskStatus
+from axc_agent_engine.host import TaskWaitTimeoutError
+from axc_agent_engine.plugins.runtime.task_runtime.domain.execution import AgentTaskExecutor
+from axc_agent_engine.plugins.runtime.task_runtime.domain.runtime import TaskRuntime
+from axc_agent_engine.plugins.runtime.task_runtime.models import TaskStatus
 from tests.task_fixtures import contract, submitted_event
 from tests.tasks.test_runtime import resources, response
 
@@ -16,18 +17,18 @@ async def test_submit_before_worker_start_and_competing_workers_execute_once(ser
 	calls = []
 
 	async def stream(*args, **kwargs):
-		calls.append(kwargs["metadata"]["task_id"])
+		calls.append(kwargs["options"].metadata["task_id"])
 		await asyncio.sleep(0.02)
 		yield await submitted_event(response())
 
-	executor = AgentTaskExecutor(lambda name: SimpleNamespace(stream=stream))
+	executor = AgentTaskExecutor(lambda name: SimpleNamespace(stream_run=stream))
 	first = TaskRuntime(resources(service.store), executor)
 	second = TaskRuntime(resources(service.store), executor)
-	await first.submit(contract(), "key")
+	await first.submit_task(contract(), "key")
 	assert calls == []
-	workers = [asyncio.create_task(runtime.serve(0.01)) for runtime in (first, second)]
+	workers = [asyncio.create_task(runtime.run_workers(poll_interval_seconds=0.01)) for runtime in (first, second)]
 	try:
-		result = await first.wait("task", 3)
+		result = await first.wait_task("task", timeout_seconds=3)
 		assert result.status == TaskStatus.ACCEPTED
 		assert calls == ["task"]
 	finally:
@@ -36,7 +37,7 @@ async def test_submit_before_worker_start_and_competing_workers_execute_once(ser
 		await asyncio.gather(*workers)
 
 
-async def test_wait_timeout_returns_truth_without_cancelling_execution(service):
+async def test_wait_timeout_is_explicit_without_cancelling_execution(service):
 	entered, release = asyncio.Event(), asyncio.Event()
 
 	async def stream(*args, **kwargs):
@@ -44,18 +45,20 @@ async def test_wait_timeout_returns_truth_without_cancelling_execution(service):
 		await release.wait()
 		yield await submitted_event(response())
 
-	runtime = TaskRuntime(resources(service.store), AgentTaskExecutor(lambda name: SimpleNamespace(stream=stream)))
-	await runtime.submit(contract(), "key")
-	worker = asyncio.create_task(runtime.execute("task"))
+	runtime = TaskRuntime(resources(service.store), AgentTaskExecutor(lambda name: SimpleNamespace(stream_run=stream)))
+	await runtime.submit_task(contract(), "key")
+	worker = asyncio.create_task(runtime.execute_task("task"))
 	try:
 		await asyncio.wait_for(entered.wait(), 3)
-		result = await runtime.wait("task", 0.02)
+		with pytest.raises(TaskWaitTimeoutError, match="task"):
+			await runtime.wait_task("task", timeout_seconds=0.02)
+		result = await runtime.get_task("task")
 		assert entered.is_set()
 		assert result.status == TaskStatus.RUNNING
 		assert result.cancellation_requested is False
 		release.set()
 		assert (await worker).status == TaskStatus.ACCEPTED
-		assert (await runtime.wait("task", 3)).status == TaskStatus.ACCEPTED
+		assert (await runtime.wait_task("task", timeout_seconds=3)).status == TaskStatus.ACCEPTED
 	finally:
 		release.set()
 		await runtime.close()
@@ -67,9 +70,9 @@ async def test_scheduler_exposes_fatal_failure_and_persists_unknown_state(servic
 		raise RuntimeError("provider broken")
 		yield await submitted_event(response())
 
-	runtime = TaskRuntime(resources(service.store), AgentTaskExecutor(lambda name: SimpleNamespace(stream=stream)))
-	await runtime.submit(contract(), "key")
+	runtime = TaskRuntime(resources(service.store), AgentTaskExecutor(lambda name: SimpleNamespace(stream_run=stream)))
+	await runtime.submit_task(contract(), "key")
 	with pytest.raises(RuntimeError, match="provider broken"):
-		await asyncio.wait_for(runtime.serve(0.01), 3)
-	assert (await runtime.get("task")).status == TaskStatus.BLOCKED
+		await asyncio.wait_for(runtime.run_workers(poll_interval_seconds=0.01), 3)
+	assert (await runtime.get_task("task")).status == TaskStatus.BLOCKED
 	await runtime.close()

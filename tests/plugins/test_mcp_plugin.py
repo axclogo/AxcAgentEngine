@@ -5,12 +5,19 @@ from __future__ import annotations
 import asyncio
 import sys
 
+import pytest
+
 from axc_agent_engine.adapters.storage.artifact_store import InMemoryArtifactStore
 from axc_agent_engine.extensions import PluginContext
-from axc_agent_engine.plugins.mcp.plugin import MCPPlugin
-from axc_agent_engine.plugins.mcp.support import MCPConnection
-from axc_agent_engine.plugins.mcp.support.normalization import normalize_call_result
-from axc_agent_engine.plugins.tool_runtime.tools.registry import ToolRegistry
+from axc_agent_engine.host import MCPPlugin
+from axc_agent_engine.plugins.general.integration.mcp._support.normalization import normalize_call_result
+from axc_agent_engine.plugins.general.integration.mcp.host import (
+	MCPApplicationError,
+	MCPConnection,
+	MCPConnectionConfig,
+	MCPTool,
+)
+from axc_agent_engine.plugins.runtime.tool_runtime.tools.registry import ToolRegistry
 
 SERVER_CODE = r"""
 import json
@@ -32,7 +39,9 @@ for line in sys.stdin:
     elif method == "tools/call":
         name = req.get("params", {}).get("name", "")
         text = req.get("params", {}).get("arguments", {}).get("text", "")
-        if name == "large":
+        if text == "reject":
+            result = {"isError": True, "content": [{"type": "text", "text": "lookup rejected"}]}
+        elif name == "large":
             result = {"content": [{"type": "text", "text": "x" * 200}]}
         else:
             result = {"content": [{"type": "text", "text": name + ":" + text}]}
@@ -43,15 +52,19 @@ for line in sys.stdin:
 
 
 async def test_mcp_connection_lists_and_calls_stdio_tool():
-	conn = MCPConnection({"name": "local", "command": sys.executable, "args": ["-c", SERVER_CODE]})
+	config = MCPConnectionConfig(name="local", transport="stdio", command=sys.executable, args=["-c", SERVER_CODE])
+	conn = MCPConnection(config)
 	try:
 		await conn.connect()
 		tools = await conn.list_tools()
 		result = await conn.call_tool("echo", {"text": "ok"})
+		with pytest.raises(MCPApplicationError, match="lookup rejected"):
+			await conn.call_tool("echo", {"text": "reject"})
+		assert await conn.call_tool("echo", {"text": "after rejection"}) == "echo:after rejection"
 	finally:
 		await conn.close()
 
-	assert tools[0].name == "echo"
+	assert isinstance(tools[0], MCPTool) and tools[0].name == "echo"
 	assert result == "echo:ok"
 
 
@@ -194,12 +207,12 @@ async def test_mcp_large_result_externalized():
 
 	assert result.artifacts
 	assert result.content["externalized"] is True
-	assert (await store.read(result.artifacts[0].id, limit=3)).content == "xxx"
+	assert (await store.read_artifact(result.artifacts[0].id, limit=3)).content == "xxx"
 
 
 async def test_mcp_large_result_externalize_failure_returns_tool_error():
 	class FailingStore:
-		async def put_text(self, content, metadata=None, *, kind="text", run_id="", durable=False, expires_at=None):
+		async def write_text(self, content, metadata=None, *, kind="text", lifetime=None):
 			raise RuntimeError("store down")
 
 	ctx = PluginContext()

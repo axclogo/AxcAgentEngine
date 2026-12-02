@@ -9,16 +9,16 @@ from axc_agent_engine.extensions.events import Event, EventType
 from axc_agent_engine.extensions.execution import ExecutionConfig, ExecutionContext
 from axc_agent_engine.extensions.schema import LLMMessage, LLMResponse, ToolDefinition
 from axc_agent_engine.extensions.tool_output import ToolOutput
-from axc_agent_engine.plugins.agent_runtime.execution_run import StreamLLMBridge
-from axc_agent_engine.plugins.agent_runtime.plugin_manager import PluginManager
-from axc_agent_engine.plugins.agent_runtime.strategy_runtime import BoundStrategyRuntime
-from axc_agent_engine.plugins.model_runtime.caller import LLMCaller
-from axc_agent_engine.plugins.por.planning.events import por_visible_event
-from axc_agent_engine.plugins.react.kernel import ReActKernel
-from axc_agent_engine.plugins.react.plugin import ReActLoop
-from axc_agent_engine.plugins.react.turn import ReActTurnResult, ReActTurnRunner, ToolCallFlow
-from axc_agent_engine.plugins.session_runtime.messages import MessageStore
-from axc_agent_engine.plugins.tool_runtime.tools.registry import ToolRegistry
+from axc_agent_engine.plugins.general.reasoning.por.planning.events import por_visible_event
+from axc_agent_engine.plugins.general.reasoning.react.kernel import ReActKernel
+from axc_agent_engine.plugins.general.reasoning.react.plugin import ReActLoop
+from axc_agent_engine.plugins.general.reasoning.react.turn import ReActTurnResult, ReActTurnRunner, ToolCallFlow
+from axc_agent_engine.plugins.runtime.agent_runtime.execution_run import StreamLLMBridge
+from axc_agent_engine.plugins.runtime.agent_runtime.plugin_manager import PluginManager
+from axc_agent_engine.plugins.runtime.agent_runtime.strategy_runtime import BoundStrategyRuntime
+from axc_agent_engine.plugins.runtime.model_runtime.caller import LLMCaller
+from axc_agent_engine.plugins.runtime.session_runtime.messages import MessageStore
+from axc_agent_engine.plugins.runtime.tool_runtime.tools.registry import ToolRegistry
 from tests.manifests import behavior_manifest
 from tests.runtime_host import runtime_context
 

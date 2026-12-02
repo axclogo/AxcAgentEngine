@@ -5,10 +5,12 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 from typing import Any
 
+from axc_agent_engine.adapters.llm.config import _validate_limits
 from axc_agent_engine.extensions.model_provider import LLMProvider
 from axc_agent_engine.extensions.schema import LLMResponse, LLMStreamChunk
 from axc_agent_engine.extensions.tool_names import ToolNameMappingConfig
 from axc_agent_engine.plugin_support.concurrency import RateLimiter
+from axc_agent_engine.plugin_support.streams import managed_stream
 
 
 class RateLimitedProvider:
@@ -17,12 +19,13 @@ class RateLimitedProvider:
 	def __init__(
 		self,
 		inner: LLMProvider,
-		max_concurrent: int = 0,
-		requests_per_minute: int = 0,
-		queue_timeout: float = 0.0,
+		max_concurrent: int | None = None,
+		requests_per_minute: int | None = None,
+		queue_timeout: float | None = None,
 	) -> None:
+		_validate_limits(max_concurrent, requests_per_minute, queue_timeout)
 		self._inner = inner
-		self._limiter = RateLimiter(max_concurrent, requests_per_minute, queue_timeout)
+		self._limiter = RateLimiter(max_concurrent or 0, requests_per_minute or 0, queue_timeout or 0.0)
 
 	@property
 	def model(self) -> str:
@@ -42,8 +45,8 @@ class RateLimitedProvider:
 		tools: list[dict] | None = None,
 		**kwargs: Any,
 	) -> AsyncIterator[LLMStreamChunk]:
-		async with self._limiter.slot():
-			async for chunk in self._inner.stream(messages, tools, **kwargs):
+		async with self._limiter.slot(), managed_stream(self._inner.stream(messages, tools, **kwargs)) as source:
+			async for chunk in source:
 				yield chunk
 
 	async def ask(self, prompt: str, **kwargs: Any) -> str:

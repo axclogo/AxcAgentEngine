@@ -4,11 +4,13 @@ import asyncio
 import sqlite3
 import time
 from collections.abc import Callable
+from contextlib import closing
 from pathlib import Path
 from typing import TypeVar
 
-from axc_agent_engine.plugins.task_runtime.domain.storage import RecordTransaction
-from axc_agent_engine.plugins.task_runtime.ports import TaskTransaction
+from axc_agent_engine.extensions.errors import HostActionRequiredError, InvalidArgumentError
+from axc_agent_engine.plugins.runtime.task_runtime.domain.storage import RecordTransaction
+from axc_agent_engine.plugins.runtime.task_runtime.ports import TaskTransaction
 
 T = TypeVar("T")
 
@@ -53,17 +55,19 @@ class SQLiteTaskStore:
 	"""The host explicitly initializes a persistent database. 宿主显式初始化持久数据库。"""
 
 	def __init__(self, path: str | Path) -> None:
-		if str(path) == ":memory:":
-			raise ValueError("SQLiteTaskStore requires a persistent file")
-		self.path = Path(path).resolve()
+		if not str(path).strip() or str(path) == ":memory:":
+			raise InvalidArgumentError("SQLiteTaskStore requires a persistent file path")
+		try:
+			self.path = Path(path).resolve()
+		except OSError as exc:
+			raise InvalidArgumentError(f"Cannot resolve task database path: {path}") from exc
 
 	async def initialize(self) -> None:
 		await asyncio.to_thread(self._initialize)
 
 	def _initialize(self) -> None:
-		connection = sqlite3.connect(self.path)
 		try:
-			with connection:
+			with closing(sqlite3.connect(self.path)) as connection, connection:
 				connection.execute("PRAGMA journal_mode = WAL")
 				connection.execute(
 					"CREATE TABLE IF NOT EXISTS task_records ("
@@ -73,8 +77,8 @@ class SQLiteTaskStore:
 					"CREATE INDEX IF NOT EXISTS task_status ON task_records "
 					"(scope, json_extract(value, '$.status'), key) WHERE key >= 'task/' AND key < 'task0'"
 				)
-		finally:
-			connection.close()
+		except sqlite3.Error as exc:
+			raise HostActionRequiredError(f"Cannot initialize task database {self.path}: {exc}") from exc
 
 	async def transact(self, scope_id: str, operation: Callable[[TaskTransaction], T]) -> T:
 		return await asyncio.to_thread(self._transact, scope_id, operation)
@@ -83,13 +87,15 @@ class SQLiteTaskStore:
 		return await asyncio.to_thread(self._transact, scope_id, operation, True)
 
 	def _transact(self, scope_id: str, operation: Callable[[TaskTransaction], T], readonly: bool = False) -> T:
-		connection = sqlite3.connect(self.path.as_uri() + "?mode=rw", uri=True, timeout=5.0)
 		try:
-			with connection:
+			with (
+				closing(sqlite3.connect(self.path.as_uri() + "?mode=rw", uri=True, timeout=5.0)) as connection,
+				connection,
+			):
 				if readonly:
 					connection.execute("PRAGMA query_only = ON")
 				connection.execute("BEGIN" if readonly else "BEGIN IMMEDIATE")
 				transaction = RecordTransaction(_SQLiteTable(connection, scope_id), scope_id, time.time())
 				return operation(transaction)
-		finally:
-			connection.close()
+		except sqlite3.Error as exc:
+			raise HostActionRequiredError(f"Cannot access task database {self.path}: {exc}") from exc

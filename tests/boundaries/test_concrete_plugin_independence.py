@@ -42,7 +42,7 @@ def test_removed_routing_configuration_cannot_silently_select_a_strategy():
 
 def test_tool_and_task_artifact_types_are_explicitly_distinct():
 	from axc_agent_engine.extensions.tool_output import ToolArtifactRef
-	from axc_agent_engine.plugins.task_runtime.models import ArtifactRef
+	from axc_agent_engine.plugins.runtime.task_runtime.models import ArtifactRef
 
 	assert ToolArtifactRef is not ArtifactRef
 
@@ -50,7 +50,7 @@ def test_tool_and_task_artifact_types_are_explicitly_distinct():
 def test_exclusive_host_operation_must_be_declared():
 	from axc_agent_engine.extensions.base import BasePlugin
 	from axc_agent_engine.extensions.errors import PluginInitError
-	from axc_agent_engine.plugins.agent_runtime.registry import PluginRegistry
+	from axc_agent_engine.plugins.runtime.agent_runtime.registry import PluginRegistry
 
 	class Invalid(BasePlugin):
 		manifest = behavior_manifest("invalid")
@@ -58,4 +58,4 @@ def test_exclusive_host_operation_must_be_declared():
 		config_schema: ClassVar = {"type": "object"}
 
 	with pytest.raises(PluginInitError, match="exclusive_host_operations"):
-		PluginRegistry().register(Invalid)
+		PluginRegistry().register_plugin(Invalid)

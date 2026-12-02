@@ -6,8 +6,8 @@ pytestmark = pytest.mark.usefixtures("auxiliary_services")
 
 from axc_agent_engine.extensions import PluginContext
 from axc_agent_engine.extensions.resources import ResourceRegistry
-from axc_agent_engine.plugins.knowledge.plugin import KnowledgePlugin
-from axc_agent_engine.plugins.knowledge.support import KnowledgeDocument, RetrievalResult
+from axc_agent_engine.host import KnowledgePlugin
+from axc_agent_engine.plugins.general.context.knowledge.host import KnowledgeDocument, RetrievalResult
 
 
 class Embeddings:

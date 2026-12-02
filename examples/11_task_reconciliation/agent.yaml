@@ -1,0 +1,9 @@
+name: worker
+runtime:
+  max_rounds: 8
+  total_timeout: 120
+  allowed_capabilities: [probe_write, task_reconcile, agent_call]
+plugins:
+  react: {enabled: true}
+  collaboration: {enabled: true}
+  disconnect_probe: {enabled: true}

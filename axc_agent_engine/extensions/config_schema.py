@@ -7,7 +7,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-from axc_agent_engine.extensions.errors import ConfigValueError
+from axc_agent_engine.extensions.errors import ConfigError
 
 PluginConfigFieldType = Literal["string", "integer", "number", "boolean", "object", "array"]
 
@@ -88,7 +88,7 @@ def validate_plugin_config(plugin_name: str, config: dict[str, Any], schema: Plu
 	"""Strictly validate plugin YAML against declared schema.
 	中文：按插件声明 Schema 严格校验 YAML 配置。"""
 	if not isinstance(config, dict):
-		raise ConfigValueError(f"Plugin {plugin_name} config must be an object")
+		raise ConfigError(f"Plugin {plugin_name} config must be an object")
 	_validate_object(config, schema.fields, f"plugins.{plugin_name}")
 
 
@@ -135,10 +135,10 @@ def _validate_value(value: Any, field: PluginConfigField, path: str) -> None:
 		_require_type(value, str, path, "string")
 	elif field.type == "integer":
 		if isinstance(value, bool) or not isinstance(value, int):
-			raise ConfigValueError(f"Config field {path} must be an integer")
+			raise ConfigError(f"Config field {path} must be an integer")
 	elif field.type == "number":
 		if isinstance(value, bool) or not isinstance(value, (int, float)):
-			raise ConfigValueError(f"Config field {path} must be a number")
+			raise ConfigError(f"Config field {path} must be a number")
 	elif field.type == "boolean":
 		_require_type(value, bool, path, "boolean")
 	elif field.type == "object":
@@ -147,7 +147,7 @@ def _validate_value(value: Any, field: PluginConfigField, path: str) -> None:
 			_validate_object(value, field.children, path)
 	elif field.type == "array":
 		if not isinstance(value, list):
-			raise ConfigValueError(f"Config field {path} must be an array")
+			raise ConfigError(f"Config field {path} must be an array")
 		if field.item_schema:
 			for idx, item in enumerate(value):
 				_validate_value(item, field.item_schema, f"{path}[{idx}]")
@@ -155,4 +155,4 @@ def _validate_value(value: Any, field: PluginConfigField, path: str) -> None:
 
 def _require_type(value: Any, expected: type, path: str, label: str) -> None:
 	if not isinstance(value, expected):
-		raise ConfigValueError(f"Config field {path} must be a {label}")
+		raise ConfigError(f"Config field {path} must be a {label}")

@@ -71,7 +71,7 @@ async def test_concurrent_extensions_do_not_leak_and_cancel_restores_binding():
 
 
 def test_task_binding_cannot_displace_an_unrelated_execution_authority():
-	from axc_agent_engine.plugins.task_runtime.domain.binding import bind_task, current_binding
+	from axc_agent_engine.plugins.runtime.task_runtime.domain.binding import bind_task, current_binding
 
 	class CustomAuthority(ExecutionHooks):
 		pass
@@ -103,8 +103,8 @@ def test_generic_receipts_are_protected_without_task_extension(mutation):
 def test_unknown_checkpoint_authority_requires_its_extension():
 	from types import SimpleNamespace
 
-	checkpoint = SimpleNamespace(state={"resume_authority": "external.custom_authority"})
-	with pytest.raises(ValueError, match="owning execution extension"):
+	checkpoint = SimpleNamespace(run_id="run", state={"resume_authority": "external.custom_authority"})
+	with pytest.raises(StateConflictError, match="owning execution extension"):
 		current_execution_hooks().validate_resume(checkpoint)
 
 
@@ -133,8 +133,8 @@ def test_non_json_receipt_is_rejected_before_storing(number):
 
 
 def test_task_receipt_corruption_preserves_domain_error_code():
-	from axc_agent_engine.plugins.task_runtime.domain.execution_hooks import TaskExecutionHooks
-	from axc_agent_engine.plugins.task_runtime.errors import TaskError, TaskErrorCode
+	from axc_agent_engine.plugins.runtime.task_runtime.domain.execution_hooks import TaskExecutionHooks
+	from axc_agent_engine.plugins.runtime.task_runtime.errors import TaskError, TaskErrorCode
 
 	ctx = ExecutionContext()
 	remember_receipts(ctx, "source", {"record": {"value": "authoritative"}})
@@ -158,9 +158,9 @@ def test_task_contract_import_and_ordinary_por_do_not_load_task_implementation()
 	code = """
 import asyncio
 import sys
-from axc_agent_engine.plugins.task_runtime.contracts import TASKS
-assert not any(name.startswith('axc_agent_engine.plugins.task_runtime.domain') for name in sys.modules)
-from axc_agent_engine.plugins.por.plugin import PORLoop
+from axc_agent_engine.plugins.runtime.task_runtime.contracts import TASKS
+assert not any(name.startswith('axc_agent_engine.plugins.runtime.task_runtime.domain') for name in sys.modules)
+from axc_agent_engine.plugins.general.reasoning.por.plugin import PORLoop
 from axc_agent_engine.extensions.events import Event
 from axc_agent_engine.extensions.execution import ExecutionContext, ExecutionServices
 from axc_agent_engine.extensions.runtime_services import REACT_LOOP_FACTORY
@@ -177,9 +177,12 @@ async def run():
     loop = PORLoop(runtime, 'auto', 1)
     events = [event async for event in loop.run('hello', None)]
     assert events[-1].content == 'ordinary response'
-    assert not any(name.startswith('axc_agent_engine.plugins.task_runtime.domain') for name in sys.modules)
+    assert not any(name.startswith('axc_agent_engine.plugins.runtime.task_runtime.domain') for name in sys.modules)
 
 asyncio.run(run())
 """
 	result = subprocess.run([sys.executable, "-c", code], check=False, capture_output=True, text=True, timeout=20)
 	assert result.returncode == 0, result.stderr
+
+
+from axc_agent_engine.extensions.errors import StateConflictError

@@ -9,42 +9,44 @@ if TYPE_CHECKING:
 	from fastapi import FastAPI
 
 from axc_agent_engine._version import __version__
-from axc_agent_engine.extensions.agent_ports import AgentHostPort
+from axc_agent_engine.extensions.agent_ports import Host
 from axc_agent_engine.extensions.models import AgentModels
 
 logger = logging.getLogger(__name__)
 
 
-def create_app(engine: AgentHostPort, models: AgentModels, agents_dir: str = "") -> FastAPI:
+def create_app(host: Host, models: AgentModels, agents_dir: str | None = None) -> FastAPI:
 	"""Create the FastAPI application.
 	创建 FastAPI 应用"""
 	from fastapi import FastAPI
 	from fastapi.responses import JSONResponse
 	from starlette.requests import Request
 
-	from axc_agent_engine.adapters.api.deps import EngineState
+	from axc_agent_engine.adapters.api.deps import HostState
 	from axc_agent_engine.adapters.api.routes.chat import create_chat_router
 	from axc_agent_engine.adapters.api.routes.health import router as health_router
 	from axc_agent_engine.extensions.errors import (
 		AxcError,
-		CancelledError,
-		ConfigError,
+		ExecutionCancelledError,
+		ExecutionTimeoutError,
+		InvalidArgumentError,
+		NotFoundError,
 		ProviderError,
-		SchemaError,
-		TimeoutError,
+		StateConflictError,
 		ToolError,
 	)
 
 	app = FastAPI(title="AxcAgentEngine", version=__version__)
-	state = EngineState(engine=engine, agents_dir=agents_dir, models=models)
-	app.state.engine_state = state
+	state = HostState(host=host, agents_dir=agents_dir, models=models)
+	app.state.host_state = state
 
 	_ERROR_STATUS_MAP: dict[type, int] = {
 		ProviderError: 502,
-		TimeoutError: 504,
-		ConfigError: 400,
-		CancelledError: 499,
-		SchemaError: 400,
+		InvalidArgumentError: 400,
+		NotFoundError: 404,
+		StateConflictError: 409,
+		ExecutionTimeoutError: 504,
+		ExecutionCancelledError: 499,
 		ToolError: 500,
 	}
 

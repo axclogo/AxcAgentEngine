@@ -15,7 +15,7 @@ from axc_agent_engine.extensions import PluginContext
 from axc_agent_engine.extensions.execution import ExecutionConfig, ExecutionContext, ExecutionServices, ExecutionState
 from axc_agent_engine.extensions.schema import ToolDefinition
 from axc_agent_engine.extensions.tool_output import ToolOutput
-from axc_agent_engine.plugins.tool_runtime.tools.registry import ToolRegistry
+from axc_agent_engine.plugins.runtime.tool_runtime.tools.registry import ToolRegistry
 
 
 @pytest.fixture
@@ -74,10 +74,10 @@ def mock_llm():
 def plugin_ctx(mock_llm):
 	from axc_agent_engine.adapters.storage.memory_tasks import InMemoryTaskStore
 	from axc_agent_engine.adapters.storage.task_artifacts import InMemoryTaskArtifactStore
-	from axc_agent_engine.plugins.task_runtime.domain.execution import AgentTaskExecutor
-	from axc_agent_engine.plugins.task_runtime.domain.runtime import TaskRuntime
-	from axc_agent_engine.plugins.task_runtime.resources import TaskResources
-	from axc_agent_engine.plugins.task_runtime.verification import VerifierRegistry
+	from axc_agent_engine.plugins.runtime.task_runtime.domain.execution import AgentTaskExecutor
+	from axc_agent_engine.plugins.runtime.task_runtime.domain.runtime import TaskRuntime
+	from axc_agent_engine.plugins.runtime.task_runtime.resources import TaskResources
+	from axc_agent_engine.plugins.runtime.task_runtime.verification import VerifierRegistry
 	from tests.task_fixtures import task_scope
 
 	runtime = TaskRuntime(

@@ -1,6 +1,6 @@
 import pytest
 
-from axc_agent_engine.plugins.mcp.support import MCPConnection
+from axc_agent_engine.plugins.general.integration.mcp.host import MCPConnection
 
 
 def test_rejects_removed_transport():
@@ -17,7 +17,7 @@ async def test_real_official_transports_handle_calls_timeout_cancellation_and_cl
 	import uvicorn
 	from mcp.server.fastmcp import FastMCP
 
-	from axc_agent_engine.plugins.mcp.support.models import MCPTransportError
+	from axc_agent_engine.plugins.general.integration.mcp.host import MCPTransportError
 
 	server = FastMCP("release")
 	entered = asyncio.Event()

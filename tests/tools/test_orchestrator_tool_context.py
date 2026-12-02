@@ -5,9 +5,9 @@ import pytest
 from axc_agent_engine.extensions.execution import ExecutionConfig, ExecutionContext, ExecutionState
 from axc_agent_engine.extensions.schema import ToolDefinition
 from axc_agent_engine.extensions.tool_output import ToolOutput
-from axc_agent_engine.plugins.agent_runtime.plugin_manager import PluginManager
-from axc_agent_engine.plugins.tool_runtime.tools.batches import partition_tool_calls
-from axc_agent_engine.plugins.tool_runtime.tools.registry import ToolRegistry
+from axc_agent_engine.plugins.runtime.agent_runtime.plugin_manager import PluginManager
+from axc_agent_engine.plugins.runtime.tool_runtime.tools.batches import partition_tool_calls
+from axc_agent_engine.plugins.runtime.tool_runtime.tools.registry import ToolRegistry
 from tests.manifests import behavior_manifest
 from tests.tool_host import host_tool_calls as execute_tool_calls
 
@@ -136,7 +136,7 @@ class TestExecuteToolCalls:
 	@pytest.mark.asyncio
 	async def test_plugin_rejection_preserves_reason(self):
 		from axc_agent_engine.extensions.base import BasePlugin
-		from axc_agent_engine.plugins.agent_runtime.plugin_manager import PreToolCallDecision
+		from axc_agent_engine.plugins.runtime.agent_runtime.plugin_manager import PreToolCallDecision
 
 		class RejectPlugin(BasePlugin):
 			manifest = behavior_manifest("reject_guard")
@@ -291,7 +291,7 @@ def test_runtime_rejects_invalid_tool_concurrency(limit):
 async def test_failed_tool_batch_joins_sibling_and_releases_run_slots(monkeypatch):
 	import asyncio
 
-	from axc_agent_engine.plugins.tool_runtime.tools.orchestrator import ToolExecutionPipeline
+	from axc_agent_engine.plugins.runtime.tool_runtime.tools.orchestrator import ToolExecutionPipeline
 
 	ctx = ExecutionContext(config=ExecutionConfig(max_parallel_tool_calls=2))
 	pipeline = ToolExecutionPipeline(ToolRegistry(), PluginManager([]), ctx)
@@ -311,7 +311,7 @@ async def test_failed_tool_batch_joins_sibling_and_releases_run_slots(monkeypatc
 			closed.set()
 
 	monkeypatch.setattr(
-		"axc_agent_engine.plugins.tool_runtime.tools.orchestrator._execute_single_with_timeout", execute
+		"axc_agent_engine.plugins.runtime.tool_runtime.tools.orchestrator._execute_single_with_timeout", execute
 	)
 	calls = [{"name": "read", "id": str(i), "arguments": {}} for i in range(3)]
 	async with asyncio.timeout(2):

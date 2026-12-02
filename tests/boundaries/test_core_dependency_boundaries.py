@@ -5,7 +5,10 @@ from __future__ import annotations
 import tomllib
 from pathlib import Path
 
+from tests.plugin_inventory import discover_plugins
+
 ROOT = next(path for path in Path(__file__).resolve().parents if (path / "pyproject.toml").exists())
+PACKAGES = {item.entries[0].package_id: item for item in discover_plugins(ROOT / "axc_agent_engine/plugins")}
 
 
 def _pyproject() -> dict:
@@ -42,8 +45,8 @@ def test_pydantic_graph_is_only_planning_runtime_dependency():
 		[
 			ROOT / "axc_agent_engine/kernel",
 			ROOT / "axc_agent_engine/extensions",
-			ROOT / "axc_agent_engine/plugins/tool_runtime",
-			ROOT / "axc_agent_engine/plugins/model_runtime",
+			PACKAGES["tool_runtime"].root,
+			PACKAGES["model_runtime"].root,
 		],
 		("pydantic_graph", "pydantic-graph"),
 	)
@@ -54,8 +57,8 @@ def test_burr_is_only_workflow_adapter_dependency():
 	offenders = _source_contains(
 		[
 			ROOT / "axc_agent_engine/kernel",
-			ROOT / "axc_agent_engine/plugins/tool_runtime",
-			ROOT / "axc_agent_engine/plugins/por",
+			PACKAGES["tool_runtime"].root,
+			PACKAGES["por"].root,
 		],
 		("burr",),
 	)
@@ -63,7 +66,7 @@ def test_burr_is_only_workflow_adapter_dependency():
 
 
 def test_react_kernel_does_not_depend_on_planning_or_workflow():
-	path = ROOT / "axc_agent_engine/plugins/react/kernel.py"
+	path = PACKAGES["react"].root / "kernel.py"
 	text = path.read_text(encoding="utf-8")
-	assert "axc_agent_engine.plugins.por.planning" not in text
-	assert "axc_agent_engine.plugins.workflow_runtime.workflow" not in text
+	assert f"{PACKAGES['por'].module}.planning" not in text
+	assert f"{PACKAGES['workflow_runtime'].module}.workflow" not in text

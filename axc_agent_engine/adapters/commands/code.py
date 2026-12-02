@@ -6,8 +6,8 @@ import os
 import sys
 import tempfile
 
+from axc_agent_engine.adapters.commands._workspace import WorkspaceCommandExecutor
 from axc_agent_engine.adapters.commands.local import LocalSubprocessExecutor
-from axc_agent_engine.adapters.commands.workspace import WorkspaceCommandExecutor
 from axc_agent_engine.extensions.commands import CommandExecutor, CommandResult, CommandSpec
 
 

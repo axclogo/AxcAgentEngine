@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "id": "video_production",
+  "name": "Video Production",
+  "description": "Explicit optional video production service and Agent tools.",
+  "version": "1.0.0",
+  "entrypoints": {
+    "runtime": {
+      "id": "video_production.runtime",
+      "dependencies": [],
+      "provides": [
+        "video.production.v1"
+      ],
+      "requires": [
+        "video.projects.v1",
+        "media.generation.v1",
+        "media.processing.v1",
+        "media.review.v1"
+      ]
+    },
+    "behavior": {
+      "id": "video_production",
+      "dependencies": [],
+      "provides": [],
+      "requires": [
+        "video.production.v1"
+      ]
+    }
+  }
+}

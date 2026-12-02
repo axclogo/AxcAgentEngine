@@ -4,14 +4,11 @@
 from __future__ import annotations
 
 import json
-import logging
 from dataclasses import dataclass, field
 from typing import Any, Protocol, runtime_checkable
 
-from axc_agent_engine.extensions.errors import LLMError
+from axc_agent_engine.extensions.model_provider import LLMProvider
 from axc_agent_engine.sidecar.simulation.models import SimulationReport
-
-logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -37,20 +34,16 @@ class LLMSimulationReportGenerator:
 	"""Generate structured narrative report fields with a utility LLM.
 	使用 utility LLM 生成结构化叙述报告字段。"""
 
-	def __init__(self, utility_model: Any, max_timeline_steps: int = 20) -> None:
+	def __init__(self, utility_model: LLMProvider, max_timeline_steps: int = 20) -> None:
+		if utility_model is None:
+			raise ValueError("LLMSimulationReportGenerator requires a utility model")
 		self.utility_model = utility_model
 		self.max_timeline_steps = max_timeline_steps
 
 	async def generate(self, report: SimulationReport) -> GeneratedSimulationReport:
-		if not self.utility_model:
-			return GeneratedSimulationReport(summary=report.summary)
 		prompt = _build_prompt(report, self.max_timeline_steps)
-		try:
-			content = await self.utility_model.ask(prompt)
-			return _parse_generated_report(content, fallback=report.summary)
-		except (LLMError, OSError, RuntimeError, ValueError) as exc:
-			logger.warning("[simulation] report generation failed: %s", exc)
-			return GeneratedSimulationReport(summary=report.summary)
+		content = await self.utility_model.ask(prompt)
+		return _parse_generated_report(content)
 
 
 def apply_generated_report(report: SimulationReport, generated: GeneratedSimulationReport) -> SimulationReport:
@@ -99,9 +92,7 @@ def _build_prompt(report: SimulationReport, max_steps: int) -> str:
 	)
 
 
-def _parse_generated_report(content: str, fallback: str = "") -> GeneratedSimulationReport:
-	if not content:
-		return GeneratedSimulationReport(summary=fallback)
+def _parse_generated_report(content: str) -> GeneratedSimulationReport:
 	text = content.strip()
 	if text.startswith("```"):
 		lines = text.splitlines()
@@ -110,21 +101,18 @@ def _parse_generated_report(content: str, fallback: str = "") -> GeneratedSimula
 	end = text.rfind("}")
 	if start >= 0 and end > start:
 		text = text[start : end + 1]
-	try:
-		raw = json.loads(text)
-	except (json.JSONDecodeError, TypeError):
-		return GeneratedSimulationReport(summary=fallback or content.strip())
-	if not isinstance(raw, dict):
-		return GeneratedSimulationReport(summary=fallback)
+	raw = json.loads(text)
+	if not isinstance(raw, dict) or not isinstance(raw.get("summary"), str):
+		raise TypeError("Generated report must be an object with a string summary")
 	return GeneratedSimulationReport(
-		summary=str(raw.get("summary") or fallback),
-		key_findings=_string_list(raw.get("key_findings")),
-		risks=_string_list(raw.get("risks")),
-		recommendations=_string_list(raw.get("recommendations")),
+		summary=raw["summary"],
+		key_findings=_string_list(raw.get("key_findings", [])),
+		risks=_string_list(raw.get("risks", [])),
+		recommendations=_string_list(raw.get("recommendations", [])),
 	)
 
 
 def _string_list(value: Any) -> list[str]:
-	if not isinstance(value, list):
-		return []
-	return [str(item).strip() for item in value if str(item).strip()]
+	if not isinstance(value, list) or any(not isinstance(item, str) for item in value):
+		raise TypeError("Generated report findings, risks and recommendations must be string lists")
+	return [item.strip() for item in value if item.strip()]

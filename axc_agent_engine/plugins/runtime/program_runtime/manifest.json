@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "id": "program_runtime",
+  "name": "Program runtime",
+  "description": "Execute CodeAct and PTC through host-owned Python runtimes and governed tool dispatch.",
+  "version": "0.1.0",
+  "entrypoints": {
+    "runtime": {
+      "id": "program_runtime",
+      "dependencies": [],
+      "provides": [
+        "runtime.program_loop_factory"
+      ],
+      "requires": [
+        "runtime.tool_executor"
+      ]
+    }
+  }
+}

@@ -61,7 +61,7 @@ async def test_same_session_is_serialized_by_default():
 	)
 
 	start = time.monotonic()
-	results = await asyncio.gather(agent.chat("one", session_id="s"), agent.chat("two", session_id="s"))
+	results = await asyncio.gather(agent.run("one", session_id="s"), agent.run("two", session_id="s"))
 	elapsed = time.monotonic() - start
 
 	assert results == ["ok:one", "ok:two"]
@@ -79,7 +79,7 @@ async def test_different_sessions_can_run_concurrently():
 	)
 
 	start = time.monotonic()
-	results = await asyncio.gather(agent.chat("one", session_id="s1"), agent.chat("two", session_id="s2"))
+	results = await asyncio.gather(agent.run("one", session_id="s1"), agent.run("two", session_id="s2"))
 	elapsed = time.monotonic() - start
 
 	assert sorted(results) == ["ok:one", "ok:two"]
@@ -97,7 +97,7 @@ async def test_agent_concurrency_limit_serializes_different_sessions():
 		models=AgentModels(default=provider, fallback=None),
 	)
 
-	await asyncio.gather(agent.chat("one", session_id="s1"), agent.chat("two", session_id="s2"))
+	await asyncio.gather(agent.run("one", session_id="s1"), agent.run("two", session_id="s2"))
 
 	assert provider.max_active == 1
 
@@ -113,19 +113,19 @@ async def test_agent_concurrency_queue_timeout():
 	)
 
 	with pytest.raises(ExecutionTimeoutError):
-		await asyncio.gather(agent.chat("one", session_id="s1"), agent.chat("two", session_id="s2"))
+		await asyncio.gather(agent.run("one", session_id="s1"), agent.run("two", session_id="s2"))
 
 
 @pytest.mark.asyncio
 async def test_engine_concurrency_limit_shared_across_agents(tmp_path):
 	provider = SlowProvider()
-	engine = host_engine(concurrency=ConcurrencyConfig(max_engine_concurrent_runs=1))
+	engine = host_engine(concurrency=ConcurrencyConfig(max_concurrent_runs=1))
 	for name in ("a1", "a2"):
 		(tmp_path / f"{name}.yaml").write_text(f"name: {name}\nsystem_prompt: test\n")
-	a1 = engine.load_agent_template(str(tmp_path / "a1.yaml")).instantiate(models=AgentModels(default=provider))
-	a2 = engine.load_agent_template(str(tmp_path / "a2.yaml")).instantiate(models=AgentModels(default=provider))
+	a1 = await engine.load_agent_template(str(tmp_path / "a1.yaml")).instantiate(models=AgentModels(default=provider))
+	a2 = await engine.load_agent_template(str(tmp_path / "a2.yaml")).instantiate(models=AgentModels(default=provider))
 
-	await asyncio.gather(a1.chat("one", session_id="s1"), a2.chat("two", session_id="s2"))
+	await asyncio.gather(a1.run("one", session_id="s1"), a2.run("two", session_id="s2"))
 
 	assert provider.max_active == 1
 
@@ -158,13 +158,14 @@ async def test_resume_stream_uses_session_gate():
 	provider = SlowProvider()
 	store = InMemoryCheckpointStore()
 	for run_id in ("r1", "r2"):
-		await store.save(
+		await store.save_checkpoint(
 			Checkpoint(
 				run_id=run_id,
 				sequence=1,
 				kind="round",
 				status=CheckpointStatus.INTERRUPTED,
 				state={
+					"system_prompt": "",
 					"current_round": 1,
 					"strategy": "por",
 					"state_version": 1,
@@ -181,7 +182,8 @@ async def test_resume_stream_uses_session_gate():
 	)
 
 	await asyncio.gather(
-		agent.resume("r1", run_options={"stream": False}), agent.resume("r2", run_options={"stream": False})
+		agent.resume_run("r1", options=RunOptions(stream=False)),
+		agent.resume_run("r2", options=RunOptions(stream=False)),
 	)
 
 	assert provider.max_active == 1
@@ -191,11 +193,11 @@ async def test_resume_stream_uses_session_gate():
 async def test_session_wait_failure_releases_outer_slots(tmp_path, mock_llm, cancel):
 	path = tmp_path / "slots.yaml"
 	path.write_text("name: test\nruntime:\n  concurrency: {max_agent_concurrent_runs: 1, queue_timeout: 0.03}")
-	engine = host_engine(concurrency=ConcurrencyConfig(max_engine_concurrent_runs=1, queue_timeout=0.1))
-	agent = engine.load_agent_template(str(path)).instantiate(models=AgentModels(default=mock_llm))
+	engine = host_engine(concurrency=ConcurrencyConfig(max_concurrent_runs=1, queue_timeout=0.1))
+	agent = await engine.load_agent_template(str(path)).instantiate(models=AgentModels(default=mock_llm))
 	try:
 		async with agent._session_gate.slot("busy"):
-			waiter = asyncio.create_task(agent.chat("waiting", session_id="busy"))
+			waiter = asyncio.create_task(agent.run("waiting", session_id="busy"))
 			if cancel:
 				async with asyncio.timeout(1):
 					while agent._session_gate._entries["busy"].ref_count != 2:
@@ -203,13 +205,13 @@ async def test_session_wait_failure_releases_outer_slots(tmp_path, mock_llm, can
 				waiter.cancel()
 			with pytest.raises(asyncio.CancelledError if cancel else ExecutionTimeoutError):
 				await waiter
-			assert await asyncio.wait_for(agent.chat("independent", session_id="other"), 1) == "hello"
+			assert await asyncio.wait_for(agent.run("independent", session_id="other"), 1) == "hello"
 	finally:
 		await engine.close()
 
 
 async def test_named_run_waits_for_reset_storage_to_finish():
-	from axc_agent_engine.plugins.agent_runtime.runtime.concurrency import SessionExecutionGate
+	from axc_agent_engine.plugins.runtime.agent_runtime.runtime.concurrency import SessionExecutionGate
 
 	gate = SessionExecutionGate(max_per_session=0)
 	attempted, entered = asyncio.Event(), asyncio.Event()
@@ -226,3 +228,6 @@ async def test_named_run_waits_for_reset_storage_to_finish():
 			assert not entered.is_set()
 		await task
 	assert entered.is_set()
+
+
+from axc_agent_engine.extensions.run_request import RunOptions

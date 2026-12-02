@@ -1,0 +1,141 @@
+"""Explicit budget authority with no replay of uncertain submissions. 显式预算授权，不重放结果未知的提交。"""
+
+import asyncio
+import time
+from uuid import uuid4
+
+from axc_agent_engine.extensions.errors import StateConflictError
+
+from .contracts import (
+	GenerationBatch,
+	GenerationJob,
+	GenerationObservation,
+	GenerationProposal,
+	GenerationProvider,
+	GenerationRequest,
+	GenerationResult,
+)
+from .store import SQLiteJobStore
+
+TERMINAL = frozenset(("succeeded", "failed", "cancelled"))
+
+
+class GenerationService:
+	def __init__(self, store: SQLiteJobStore, providers: dict[str, GenerationProvider], *, budget: int, currency: str):
+		if type(budget) is not int or budget < 0 or not currency:
+			raise ValueError("A nonnegative integer budget and explicit currency are required")
+		self._store, self._providers = store, dict(providers)
+		self._budget, self._currency = budget, currency
+		store.bind_currency(currency)
+		self._lock = asyncio.Lock()
+
+	async def authorize(self, request: GenerationRequest) -> GenerationJob:
+		"""Host-only approval reserves an upper-bound quote. 仅宿主可批准并预留最高报价。"""
+		proposal = await self.propose(request)
+		batch = self.authorize_batch((proposal,))
+		return self.read(batch.job_ids[0])
+
+	async def propose(self, request: GenerationRequest) -> GenerationProposal:
+		request = GenerationRequest.model_validate(request.model_dump())
+
+		quote = await self._providers[request.provider].quote(request)
+		if quote.currency != self._currency or quote.expires_at <= time.time():
+			raise ValueError("Quote currency mismatch or expired quote")
+		return GenerationProposal(request=request, quote=quote)
+
+	def authorize_batch(self, proposals: tuple[GenerationProposal, ...]) -> GenerationBatch:
+		"""Host approves the exact reviewed batch atomically. 宿主原子批准已审阅的精确批次。"""
+		if not proposals:
+			raise ValueError("A generation batch cannot be empty")
+		jobs = []
+		for value in proposals:
+			proposal = GenerationProposal.model_validate(value.model_dump())
+			if proposal.request.provider not in self._providers:
+				raise ValueError("Unknown generation provider")
+			if proposal.quote.currency != self._currency or proposal.quote.expires_at <= time.time():
+				raise ValueError("Quote currency mismatch or expired quote")
+			jobs.append(
+				GenerationJob(
+					id=uuid4().hex, revision=1, request=proposal.request, quote=proposal.quote, status="authorized"
+				)
+			)
+		batch = GenerationBatch(id=uuid4().hex, job_ids=tuple(job.id for job in jobs))
+		self._store.reserve_batch(tuple(jobs), self._budget, batch)
+		return batch
+
+	def read_batch(self, batch_id: str) -> tuple[GenerationJob, ...]:
+		return tuple(self.read(job_id) for job_id in self._store.read_batch(batch_id).job_ids)
+
+	async def advance_batch(self, batch_id: str) -> tuple[GenerationJob, ...]:
+		for job in self.read_batch(batch_id):
+			if job.status == "authorized":
+				await self.submit(job.id)
+			elif job.status not in TERMINAL:
+				await self.refresh(job.id)
+		return self.read_batch(batch_id)
+
+	async def cancel_batch(self, batch_id: str) -> tuple[GenerationJob, ...]:
+		for job in self.read_batch(batch_id):
+			await self.cancel(job.id)
+		return self.read_batch(batch_id)
+
+	def read(self, job_id: str) -> GenerationJob:
+		return self._store.read(job_id)
+
+	async def inspect(self, job_id: str) -> GenerationObservation:
+		job = self.read(job_id)
+		receipt = await self._providers[job.request.provider].lookup(job.id)
+		return GenerationObservation(job=job, receipt=receipt)
+
+	def _change(self, job: GenerationJob, **changes) -> GenerationJob:
+		updated = GenerationJob.model_validate({**job.model_dump(), **changes, "revision": job.revision + 1})
+		return self._store.update(updated, job.revision)
+
+	def _record(self, job: GenerationJob, result: GenerationResult) -> GenerationJob:
+		if job.result is not None and result.remote_id != job.result.remote_id:
+			raise ValueError("Provider returned a different remote job for the same idempotency key")
+		if job.result is not None and result.charged_cost < job.result.charged_cost:
+			raise ValueError("Cumulative generation charges cannot decrease")
+		if result.status == "succeeded" and not result.outputs:
+			raise ValueError("Successful generation must return output references")
+		status = result.status
+		if job.status == "cancel_pending" and status == "running":
+			status = "cancel_pending"
+		updated = self._change(job, status=status, result=result.model_dump())
+		if result.charged_cost > job.quote.maximum_cost:
+			raise ValueError(f"Provider exceeded authorized quote; actual charge retained for job {job.id}")
+		return updated
+
+	async def submit(self, job_id: str) -> GenerationJob:
+		async with self._lock:
+			job = self.read(job_id)
+			if job.status != "authorized":
+				raise StateConflictError(f"Job is {job.status}; refresh it instead of submitting again")
+			if job.quote.expires_at <= time.time():
+				raise ValueError("Authorization expired; cancel and authorize a new quote")
+			job = self._change(job, status="submitting")
+			result = await self._providers[job.request.provider].submit(job.request, job.id, job.quote)
+			return self._record(job, result)
+
+	async def refresh(self, job_id: str) -> GenerationJob:
+		async with self._lock:
+			job = self.read(job_id)
+			if job.status in TERMINAL or job.status == "authorized":
+				return job
+			result = await self._providers[job.request.provider].lookup(job.id)
+			if result is None:
+				raise StateConflictError(
+					"Provider has no conclusive receipt; reservation remains held; do not resubmit"
+				)
+			return self._record(job, result)
+
+	async def cancel(self, job_id: str) -> GenerationJob:
+		async with self._lock:
+			job = self.read(job_id)
+			if job.status in TERMINAL:
+				return job
+			if job.status == "authorized":
+				return self._change(job, status="cancelled")
+			job = self._change(job, status="cancel_pending")
+			result = await self._providers[job.request.provider].cancel(job.id)
+			return self._record(job, result)

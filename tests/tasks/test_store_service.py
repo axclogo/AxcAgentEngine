@@ -4,26 +4,23 @@ import asyncio
 
 import pytest
 
-from axc_agent_engine.adapters.storage.memory_tasks import InMemoryTaskStore
-from axc_agent_engine.plugins.task_runtime.domain.requirements import RequirementService
-from axc_agent_engine.plugins.task_runtime.domain.service import TaskService
-from axc_agent_engine.plugins.task_runtime.errors import TaskError, TaskErrorCode
-from axc_agent_engine.plugins.task_runtime.models import (
-	ContextManifest,
+from axc_agent_engine.host import ContextManifest, InMemoryTaskStore, SettlementStatus, TaskResult
+from axc_agent_engine.plugins.runtime.task_runtime.domain.requirements import RequirementService
+from axc_agent_engine.plugins.runtime.task_runtime.domain.service import TaskService
+from axc_agent_engine.plugins.runtime.task_runtime.errors import TaskError, TaskErrorCode
+from axc_agent_engine.plugins.runtime.task_runtime.models import (
 	ExecutionPolicy,
 	RequirementRevision,
-	SettlementStatus,
-	TaskResult,
 	TaskStatus,
 	VerificationRecord,
 )
-from axc_agent_engine.plugins.task_runtime.verification import result_hash
+from axc_agent_engine.plugins.runtime.task_runtime.verification import result_hash
 from tests.task_fixtures import contract
 
 
 async def candidate(service, lease):
 	record = await service.get(lease.task_id)
-	requirement = await RequirementService(service.store, service.scope_id).get("R1")
+	requirement = await RequirementService(service.store, service.scope_id).get_latest("R1")
 	await service.attach_context(
 		lease,
 		ContextManifest(
@@ -142,7 +139,7 @@ async def test_revision_change_rejects_running_submission(service):
 			revision=2,
 			source_text="新需求必须计数为 2。",
 		),
-		1,
+		expected_revision=1,
 	)
 	assert (await service.get("task")).status == TaskStatus.CANCEL_REQUESTED
 	with pytest.raises(TaskError, match="outdated"):

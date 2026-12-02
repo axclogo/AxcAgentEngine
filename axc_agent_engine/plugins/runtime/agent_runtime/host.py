@@ -1,0 +1,475 @@
+"""Engine — Agent template loading and runtime infrastructure.
+中文：Agent 模板加载与运行基础设施。
+
+English: Owns shared services and plugin registry; Agent instances receive
+their own model objects during template instantiation.
+中文：Engine 持有共享服务和插件注册表，Agent 实例在模板实例化时接收自己的模型对象。
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import replace
+from pathlib import Path
+from sys import exception
+from typing import TYPE_CHECKING, Any
+
+import yaml
+from pydantic import ValidationError
+
+from axc_agent_engine.extensions.agent import AgentDefinition, AgentResources, AgentScheduling
+from axc_agent_engine.extensions.agent_ports import Agent, AgentLifecycle
+from axc_agent_engine.extensions.base import BasePlugin
+from axc_agent_engine.extensions.context import PluginContext, agent_info_from_runtime, model_info_from_models
+from axc_agent_engine.extensions.errors import (
+	ConfigError,
+	HostActionRequiredError,
+	InvalidArgumentError,
+	MissingServiceError,
+	NotFoundError,
+	PluginInitError,
+	SchemaError,
+	StateConflictError,
+)
+from axc_agent_engine.extensions.events import Event
+from axc_agent_engine.extensions.execution import ExecutionServices
+from axc_agent_engine.extensions.host import ConcurrencyConfig, HostServices
+from axc_agent_engine.extensions.model_provider import LLMProvider
+from axc_agent_engine.extensions.models import AgentModels
+from axc_agent_engine.extensions.registry import PluginRegistryPort
+from axc_agent_engine.extensions.resources import ResourceRegistry, ensure_resource_registry
+from axc_agent_engine.extensions.run_context import dict_or_empty
+from axc_agent_engine.extensions.run_request import RunCancellation, require_identifier
+from axc_agent_engine.extensions.runtime_ports import ToolRegistryPort
+from axc_agent_engine.extensions.runtime_services import (
+	AGENT_FACTORY,
+	AGENT_LOOKUP,
+	SESSION_FACTORY,
+	TOOL_REGISTRY_FACTORY,
+)
+from axc_agent_engine.extensions.schema import AgentConfig
+from axc_agent_engine.extensions.tool_names import ToolNameMappingConfig
+from axc_agent_engine.kernel import Kernel, Plugin, Scope, load_manifest
+from axc_agent_engine.plugin_support.concurrency import ExecutionLimiter
+from axc_agent_engine.plugins.runtime.agent_runtime.input import PassthroughInputProvider
+from axc_agent_engine.plugins.runtime.agent_runtime.loader import PluginCleanup, initialized_plugins
+from axc_agent_engine.plugins.runtime.agent_runtime.registry import PluginRegistry
+from axc_agent_engine.plugins.runtime.agent_runtime.runtime.run_control import RunControlRegistry
+
+if TYPE_CHECKING:
+	from axc_agent_engine.plugins.runtime.task_runtime.contracts import TaskRuntime
+
+
+logger = logging.getLogger(__name__)
+
+
+class AgentConfigLoader:
+	def load(self, yaml_path: str | Path) -> tuple[Path, AgentConfig, str]:
+		if isinstance(yaml_path, str):
+			require_identifier(yaml_path, "Agent YAML path")
+		elif not isinstance(yaml_path, Path):
+			raise InvalidArgumentError(f"Agent YAML path must be str or Path: {yaml_path!r}")
+		path = Path(yaml_path)
+		try:
+			raw = yaml.safe_load(_read_template_text(path))
+		except yaml.YAMLError as e:
+			raise SchemaError(f"Agent YAML {path} 解析失败: {e}") from e
+		try:
+			config = AgentConfig(**raw)
+		except (ValidationError, TypeError) as e:
+			raise SchemaError(f"Agent YAML {path} 校验失败: {e}") from e
+		return path, config, _system_prompt(config, path)
+
+
+class Host:
+	"""Agent 执行引擎。
+
+	English: Agent execution engine used by hosts to load, run, and unload agents.
+	"""
+
+	def __init__(
+		self,
+		*,
+		kernel: Kernel,
+		resources: dict[str, object] | ResourceRegistry | None = None,
+		concurrency: ConcurrencyConfig | None = None,
+		plugin_registry: PluginRegistryPort | None = None,
+		services: HostServices | None = None,
+	) -> None:
+		services = services if services is not None else HostServices()
+		self.events: asyncio.Queue[Event] = asyncio.Queue()
+		self._config_loader = AgentConfigLoader()
+		self._bind_host_ports(services)
+		self._resources = ensure_resource_registry(resources)
+		self._run_control = RunControlRegistry()
+		self._concurrency = concurrency or ConcurrencyConfig()
+		self._plugin_registry = PluginRegistry() if plugin_registry is None else plugin_registry
+		self._engine_limiter = ExecutionLimiter(
+			self._concurrency.max_concurrent_runs or 0,
+			self._concurrency.queue_timeout or 0,
+			name="engine",
+		)
+		self._execution_services = ExecutionServices(
+			event_queue=self.events,
+			artifact_store=services.artifact_store,
+			message_bus=services.message_bus,
+			audit_sink=services.audit_sink,
+			checkpoint_store=services.checkpoint_store,
+			command_executor=services.command_executor,
+			policy_evaluator=services.policy_evaluator,
+			run_control=self._run_control,
+		)
+		self._agents: dict[str, AgentLifecycle] = {}
+		self._closed = False
+		self._close_task: asyncio.Task | None = None
+		self._pending_plugin_closes: set[PluginCleanup] = set()
+		self._pending_scopes: set[Scope] = set()
+		self._bind_kernel(kernel)
+
+	def _bind_kernel(self, kernel: Kernel) -> None:
+		self._kernel = kernel
+		host = Plugin(
+			load_manifest(Path(__file__).with_name("manifest.json"), entrypoint="host"),
+			self._provide_host,
+			services=(AGENT_LOOKUP, AGENT_FACTORY, SESSION_FACTORY, TOOL_REGISTRY_FACTORY),
+		)
+		kernel.mount_sync((host,))
+		self._execution_services.capabilities = kernel.scope
+
+	def _provide_host(self, scope: Scope) -> None:
+		scope.provide(AGENT_LOOKUP, self.find_agent)
+		scope.before_close(self._finish_plugin_closes)
+		scope.defer(self._close_resources)
+
+	def _bind_host_ports(self, services: HostServices) -> None:
+		self._kv_store = services.kv_store
+		self._message_persistence = services.message_store
+		self._span_store = services.span_store
+		self._message_bus = services.message_bus
+		self._artifact_store = services.artifact_store
+		self._input_provider = (
+			PassthroughInputProvider() if services.input_provider is None else services.input_provider
+		)
+
+	@property
+	def capabilities(self) -> Scope:
+		"""Explicit service access for host extensions. 宿主扩展的显式服务入口。"""
+		return self._kernel.scope
+
+	@property
+	def resources(self) -> ResourceRegistry:
+		"""Resources shared with plugins. 注入插件的共享资源。"""
+		return self._resources
+
+	@property
+	def plugin_registry(self) -> PluginRegistryPort:
+		"""Plugins allowed by this host. 宿主允许加载的插件。"""
+		return self._plugin_registry
+
+	def load_agent_template(self, yaml_path: str | Path) -> AgentTemplate:
+		"""Load Agent YAML as a reusable template without binding models or plugins.
+		中文：加载 Agent YAML 为可复用模板，不绑定模型或插件。"""
+		path, config, system_prompt = self._config_loader.load(yaml_path)
+		return AgentTemplate(self, path, config, system_prompt)
+
+	def _instantiate_agent(
+		self,
+		template: AgentTemplate,
+		models: AgentModels,
+		mounts: dict[str, object] | ResourceRegistry | None = None,
+		metadata: dict[str, Any] | None = None,
+		overrides: dict[str, Any] | None = None,
+	) -> Agent:
+		if metadata is not None and not isinstance(metadata, dict):
+			raise InvalidArgumentError("Template metadata must be dictionaries")
+		config, system_prompt = template._materialize(overrides)
+		if self._closed:
+			raise StateConflictError("Host is closed")
+		if config.name in self._agents:
+			raise StateConflictError(f"Agent is already loaded: {config.name}; unload it before replacement")
+		plugins_raw = self._strategy_configs(config)
+		resources = self._build_instance_resources(mounts)
+		agent_default = models.default
+		scope = self._kernel.scope.child()
+		self._pending_scopes.add(scope)
+		plugin_ctx = self._plugin_context(config, models, resources, scope)
+		# Plugins can register tools during initialization. 插件可在初始化阶段注册工具。
+		registry = self._kernel.require(TOOL_REGISTRY_FACTORY)(
+			name_mapping=self._provider_tool_name_mapping(agent_default)
+		)
+		plugin_ctx.tool_registry = registry
+		with self._initialized_plugins(plugins_raw, plugin_ctx) as active_plugins:
+			agent = self._kernel.require(AGENT_FACTORY)(
+				plugins=active_plugins,
+				definition=AgentDefinition(
+					name=config.name,
+					description=config.description,
+					system_prompt=system_prompt,
+					runtime=config.runtime,
+					metadata=dict_or_empty(metadata, "metadata"),
+				),
+				models=AgentModels(default=agent_default, fallback=models.fallback, utility=models.utility_or_default),
+				resources=self._agent_resources(config, registry, scope),
+			)
+			if agent.strategy_name in plugins_raw and not plugins_raw[agent.strategy_name]["enabled"]:
+				raise PluginInitError(f"Execution strategy {agent.strategy_name} is disabled")
+			self._agents[config.name] = agent
+			self._pending_scopes.discard(scope)
+		return agent
+
+	@staticmethod
+	def _strategy_configs(config: AgentConfig) -> dict:
+		plugins_raw = {k: v.model_dump() for k, v in config.plugins.items()}
+		if config.runtime.strategy:
+			selected = plugins_raw.setdefault(config.runtime.strategy, {"enabled": True})
+			configured = config.plugins.get(config.runtime.strategy)
+			if configured is not None and "enabled" not in configured.model_fields_set:
+				selected["enabled"] = True
+			if not selected["enabled"]:
+				raise PluginInitError(f"Execution strategy {config.runtime.strategy} is disabled")
+		return plugins_raw
+
+	@contextmanager
+	def _initialized_plugins(self, configs: dict, ctx: PluginContext) -> Iterator[list[BasePlugin]]:
+		pending: set[PluginCleanup] = set()
+		assert ctx.tool_registry is not None
+		try:
+			with initialized_plugins(configs, ctx, self._plugin_registry, pending, ctx.tool_registry.close) as plugins:
+				yield plugins
+		finally:
+			self._pending_plugin_closes.update(pending)
+
+	def _agent_resources(self, config: AgentConfig, registry: ToolRegistryPort, scope: Scope) -> AgentResources:
+		return AgentResources(
+			scope=scope,
+			session_manager=self._kernel.require(SESSION_FACTORY)(config.name, persistence=self._message_persistence),
+			registry=registry,
+			services=replace(self._execution_services, capabilities=scope),
+			input_provider=self._input_provider,
+			scheduling=AgentScheduling(engine_limiter=self._engine_limiter),
+		)
+
+	def _plugin_context(
+		self, config: AgentConfig, models: AgentModels, resources: ResourceRegistry, scope: Scope
+	) -> PluginContext:
+		return PluginContext(
+			capabilities=scope,
+			default_model=models.default,
+			fallback_model=models.fallback,
+			utility_model=models.utility_or_default,
+			kv_store=self._kv_store,
+			message_persistence=self._message_persistence,
+			span_store=self._span_store,
+			message_bus=self._message_bus,
+			artifact_store=self._artifact_store,
+			resources=resources,
+			workspace=config.runtime.workspace,
+			agent_getter=self.find_agent,
+			agent_lister=self.list_agents,
+			model_info=model_info_from_models(models.default, models.fallback, models.utility_or_default),
+			agent_info=agent_info_from_runtime(
+				name=config.name,
+				description=config.description,
+				workspace=config.runtime.workspace,
+				strategy=config.runtime.strategy,
+			),
+		)
+
+	def get_agent(self, name: str) -> Agent:
+		"""Return the loaded Agent; missing names raise NotFoundError. 返回已加载 Agent；名称不存在时抛 NotFoundError。"""
+		agent = self.find_agent(name)
+		if agent is None:
+			raise NotFoundError(f"Agent is not loaded: {name}")
+		return agent
+
+	def find_agent(self, name: str) -> Agent | None:
+		"""Look up a loaded Agent without mutation. 查询已加载 Agent，不存在时返回 None，不修改状态。"""
+		require_identifier(name, "agent name")
+		return self._agents.get(name)
+
+	def list_agents(self) -> list[Agent]:
+		return list(self._agents.values())
+
+	def cancel_run(self, run_id: str, *, reason: str) -> RunCancellation:
+		"""Request cancellation; missing runs raise NotFoundError. 请求取消；运行不存在时抛 NotFoundError。"""
+		require_identifier(run_id, "run_id")
+		require_identifier(reason, "reason")
+		token = self._run_control.token(run_id)
+		if token is None:
+			raise NotFoundError(f"Run is not active: {run_id}")
+		already_cancelled = token.cancelled
+		token.cancel(reason)
+		return RunCancellation(run_id, reason, already_cancelled)
+
+	async def unload_agent(self, name: str) -> None:
+		"""Close and remove an Agent; missing names raise NotFoundError. 关闭并移除 Agent；名称不存在时抛 NotFoundError。"""
+		agent = self.get_agent(name)
+		await agent.close()
+		if self._agents.get(name) is agent:
+			self._agents.pop(name)
+
+	@property
+	def tasks(self) -> TaskRuntime:
+		"""Require task_runtime without transferring ownership. 获取 task_runtime，不转移资源所有权。"""
+		from axc_agent_engine.plugins.runtime.task_runtime.contracts import TASKS
+
+		try:
+			return self.capabilities.require(TASKS)
+		except LookupError as exc:
+			raise MissingServiceError("Host.tasks requires the task_runtime plugin") from exc
+
+	async def close(self) -> None:
+		"""Stop task workers, close agents and await pending rollback. 停止任务执行、关闭 Agent 并等待回滚。"""
+		self._stop_admission()
+		if self._close_task is None or self._close_task.done() and self._close_task.exception() is not None:
+			self._close_task = asyncio.create_task(self._kernel.close())
+		await asyncio.shield(self._close_task)
+
+	def _stop_admission(self) -> None:
+		for agent in self._agents.values():
+			agent._check_shutdown()
+		for agent in self._agents.values():
+			agent._stop_admission()
+		self._closed = True
+
+	async def _close_resources(self) -> None:
+		self._stop_admission()
+		operations = [self.unload_agent(name) for name in tuple(self._agents)]
+		operations.append(self._finish_plugin_closes())
+		results = await asyncio.gather(*operations, return_exceptions=True)
+		errors = [error for error in results if isinstance(error, BaseException)]
+		if errors:
+			raise BaseExceptionGroup("Engine cleanup failed", errors)
+
+	async def _finish_plugin_closes(self) -> None:
+		pending = tuple(self._pending_plugin_closes)
+		results = await asyncio.gather(*(cleanup.finish() for cleanup in pending), return_exceptions=True)
+		errors = []
+		for cleanup, result in zip(pending, results):
+			if isinstance(result, BaseException):
+				errors.append(result)
+			else:
+				self._pending_plugin_closes.discard(cleanup)
+		if errors:
+			raise BaseExceptionGroup("Plugin rollback failed", errors)
+		for scope in tuple(self._pending_scopes):
+			await scope.close()
+			self._pending_scopes.discard(scope)
+
+	@staticmethod
+	def _provider_tool_name_mapping(provider: LLMProvider) -> ToolNameMappingConfig | None:
+		config = getattr(provider, "tool_name_mapping", None)
+		return config if isinstance(config, ToolNameMappingConfig) else None
+
+	def _build_instance_resources(self, mounts: dict[str, object] | ResourceRegistry | None) -> ResourceRegistry:
+		resources = self._resources.as_dict()
+		if isinstance(mounts, ResourceRegistry):
+			resources.update(mounts.as_dict())
+		elif mounts:
+			resources.update(mounts)
+		return ResourceRegistry(resources)
+
+
+class AgentTemplate:
+	"""Reusable Agent YAML template.
+	中文：可复用的 Agent YAML 模板。
+
+		Plugins and model objects are bound only when instantiate() is called.
+	中文：插件和模型对象只在 instantiate() 调用时绑定。
+	"""
+
+	def __init__(self, engine: Host, path: Path, config: AgentConfig, system_prompt: str) -> None:
+		self._engine = engine
+		self.path = path
+		self.config = config
+		self.system_prompt = system_prompt
+
+	async def instantiate(
+		self,
+		*,
+		models: AgentModels,
+		mounts: dict[str, object] | ResourceRegistry | None = None,
+		metadata: dict[str, Any] | None = None,
+		overrides: dict[str, Any] | None = None,
+	) -> Agent:
+		"""Finish pending rollback before a failed bind returns. 绑定失败时等待异步回滚完成。"""
+		complete = False
+		try:
+			agent = self._engine._instantiate_agent(
+				self, models=models, mounts=mounts, metadata=metadata, overrides=overrides
+			)
+			complete = True
+			return agent
+		finally:
+			if not complete:
+				original = exception()
+				assert original is not None
+				cleanup = (await asyncio.gather(self._engine._finish_plugin_closes(), return_exceptions=True))[0]
+				if isinstance(cleanup, BaseException):
+					raise BaseExceptionGroup("Agent initialization and rollback failed", [original, cleanup]) from None
+
+	def _materialize(self, overrides: dict[str, Any] | None = None) -> tuple[AgentConfig, str]:
+		raw = self.config.model_dump()
+		raw["plugins"] = {name: config.model_dump(exclude_unset=True) for name, config in self.config.plugins.items()}
+		if overrides:
+			_apply_overrides(raw, overrides)
+		try:
+			config = AgentConfig(**raw)
+		except (ValidationError, TypeError) as e:
+			raise SchemaError(f"Agent overrides 校验失败: {e}") from e
+		return config, _system_prompt(config, self.path)
+
+
+def _system_prompt(config: AgentConfig, path: Path) -> str:
+	if config.system_prompt or not config.system_prompt_file:
+		return config.system_prompt
+	prompt_path = path.parent / config.system_prompt_file
+	return _read_template_text(prompt_path)
+
+
+def _apply_overrides(raw: dict[str, Any], overrides: dict[str, Any]) -> None:
+	for path, value in overrides.items():
+		path = str(path)
+		if not _is_yaml_value(value):
+			raise SchemaError("Agent overrides only accept YAML-serializable values; bind runtime objects with mounts")
+		parts = str(path).split(".")
+		if not parts or any(not part for part in parts):
+			raise SchemaError(f"Invalid override path: {path}")
+		if parts[0] not in raw:
+			raise SchemaError(f"Unknown override root: {parts[0]}")
+		target: dict[str, Any] = raw
+		for index, part in enumerate(parts[:-1]):
+			next_target = target.get(part)
+			if next_target is None:
+				raise SchemaError(f"Override path does not exist: {'.'.join(parts[: index + 1])}")
+			if not isinstance(next_target, dict):
+				raise SchemaError(f"Override path is not an object: {path}")
+			target = next_target
+		target[parts[-1]] = value
+
+
+def _is_yaml_value(value: Any) -> bool:
+	if value is None or isinstance(value, (str, int, float, bool)):
+		return True
+	if isinstance(value, list):
+		return all(_is_yaml_value(item) for item in value)
+	if isinstance(value, dict):
+		return all(isinstance(key, str) and _is_yaml_value(item) for key, item in value.items())
+	return False
+
+
+def _read_template_text(path: Path) -> str:
+	"""Read UTF-8 configuration with explicit resource failures. 读取 UTF-8 配置并明确区分资源故障。"""
+	try:
+		return path.read_text(encoding="utf-8")
+	except FileNotFoundError as exc:
+		raise NotFoundError(f"Agent configuration file not found: {path}") from exc
+	except IsADirectoryError as exc:
+		raise InvalidArgumentError(f"Agent configuration path must be a file: {path}") from exc
+	except UnicodeDecodeError as exc:
+		raise ConfigError(f"Agent configuration file must be UTF-8: {path}") from exc
+	except OSError as exc:
+		raise HostActionRequiredError(f"Cannot read Agent configuration {path}: {exc}") from exc

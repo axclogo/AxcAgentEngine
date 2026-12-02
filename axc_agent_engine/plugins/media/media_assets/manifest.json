@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "id": "media_assets",
+  "name": "Media Assets",
+  "description": "Immutable workspace assets, search, provenance and retention.",
+  "version": "1.0.0",
+  "entrypoints": {
+    "runtime": {
+      "id": "media_assets.runtime",
+      "dependencies": [],
+      "provides": [
+        "media.assets.v1"
+      ],
+      "requires": [
+        "media.processing.v1"
+      ]
+    },
+    "behavior": {
+      "id": "media_assets",
+      "dependencies": [],
+      "provides": [],
+      "requires": [
+        "media.assets.v1"
+      ]
+    }
+  }
+}

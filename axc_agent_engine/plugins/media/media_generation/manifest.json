@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "id": "media_generation",
+  "name": "Media Generation",
+  "description": "Explicit optional media generation service and Agent tools.",
+  "version": "1.0.0",
+  "entrypoints": {
+    "runtime": {
+      "id": "media_generation.runtime",
+      "dependencies": [],
+      "provides": [
+        "media.generation.v1"
+      ],
+      "requires": []
+    },
+    "behavior": {
+      "id": "media_generation",
+      "dependencies": [],
+      "provides": [],
+      "requires": [
+        "media.generation.v1"
+      ]
+    },
+    "batches_runtime": {
+      "id": "media_generation_batches.runtime",
+      "dependencies": [],
+      "provides": [
+        "media.generation.batches.v1"
+      ],
+      "requires": []
+    }
+  }
+}

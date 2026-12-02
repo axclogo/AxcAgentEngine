@@ -14,16 +14,22 @@ import yaml
 from axc_agent_engine.adapters.storage.checkpoints import InMemoryCheckpointStore
 from axc_agent_engine.adapters.storage.in_memory import InMemoryMessagePersistence
 from axc_agent_engine.extensions.base import BasePlugin
-from axc_agent_engine.extensions.checkpoint import Checkpoint, fork_failure_of
+from axc_agent_engine.extensions.checkpoint import Checkpoint
 from axc_agent_engine.extensions.config_schema import config_schema
-from axc_agent_engine.extensions.execution import ExecutionServices
-from axc_agent_engine.extensions.host import HostServices, HostStorage
+from axc_agent_engine.extensions.errors import (
+	HostActionRequiredError,
+	NotFoundError,
+	StateConflictError,
+)
+from axc_agent_engine.extensions.host import HostServices
 from axc_agent_engine.extensions.models import AgentModels
+from axc_agent_engine.extensions.run_request import RunOptions
 from axc_agent_engine.extensions.schema import LLMMessage, LLMResponse, LLMStreamChunk, LLMUsage, ToolDefinition
 from axc_agent_engine.extensions.tool_names import ToolNameMappingConfig
 from axc_agent_engine.extensions.tool_output import ToolOutput
-from axc_agent_engine.plugins.agent_runtime.registry import PluginRegistry
-from axc_agent_engine.plugins.react.plugin import ReActPlugin
+from axc_agent_engine.host import fork_failure_of
+from axc_agent_engine.plugins.general.reasoning.react.plugin import ReActPlugin
+from axc_agent_engine.plugins.runtime.agent_runtime.registry import PluginRegistry
 from tests.host import host_engine
 from tests.manifests import behavior_manifest
 
@@ -111,10 +117,10 @@ class FailingSaveStore(InMemoryCheckpointStore):
 		super().__init__()
 		self.fail_save = False
 
-	async def save(self, checkpoint) -> None:
+	async def save_checkpoint(self, checkpoint) -> None:
 		if self.fail_save:
 			raise OSError("checkpoint save failed")
-		await super().save(checkpoint)
+		await super().save_checkpoint(checkpoint)
 
 
 class RecoverableStore(InMemoryCheckpointStore):
@@ -168,7 +174,7 @@ async def host(
 ):
 	registry = PluginRegistry()
 	plugins = [ReActPlugin, EchoPlugin, *([extra] if extra else [])]
-	registry.register_many(plugins)
+	registry.register_plugins(plugins)
 	config: dict = {"react": {"enabled": True}, "echo": {"enabled": True}}
 	if extra:
 		config[extra.name] = {"enabled": True}
@@ -176,13 +182,10 @@ async def host(
 	path.write_text(yaml.safe_dump({"name": name, "plugins": config}), encoding="utf-8")
 	engine = host_engine(
 		plugin_registry=registry,
-		services=HostServices(
-			storage=HostStorage(message_persistence=persistence),
-			execution=ExecutionServices(checkpoint_store=store or InMemoryCheckpointStore()),
-		),
+		services=HostServices(message_store=persistence, checkpoint_store=store or InMemoryCheckpointStore()),
 	)
 	try:
-		yield engine, engine.load_agent_template(str(path)).instantiate(models=AgentModels(default=provider))
+		yield engine, await engine.load_agent_template(str(path)).instantiate(models=AgentModels(default=provider))
 	finally:
 		await engine.close()
 
@@ -194,10 +197,10 @@ async def test_fork_copies_session_history_and_survives_restart(tmp_path: Path) 
 		[_response(tool_calls=[_echo_call()]), _response("first-done"), _response("branch-done")]
 	)
 	async with host(tmp_path, provider, persistence, store) as (_, agent):
-		events = await collect(agent.stream("first", session_id="s1", metadata={"run_id": "r1"}))
+		events = await collect(agent.stream_run("first", session_id="s1", options=RunOptions(run_id="r1")))
 		assert events[-1].content == "first-done"
-		await collect(agent.stream("parent-second", session_id="s1", metadata={"run_id": "r1b"}))
-		cuts = [checkpoint for checkpoint in await store.list("r1") if checkpoint.forkable]
+		await collect(agent.stream_run("parent-second", session_id="s1", options=RunOptions(run_id="r1b")))
+		cuts = [checkpoint for checkpoint in await store.list_checkpoints("r1") if checkpoint.forkable]
 		cut = max(cuts, key=lambda checkpoint: checkpoint.sequence)
 		parent_messages = deepcopy((await agent.get_session("s1")).messages)
 		branch = await agent.fork_run("r1", cut.id)
@@ -206,7 +209,7 @@ async def test_fork_copies_session_history_and_survives_restart(tmp_path: Path) 
 		assert any(message["role"] == "tool" for message in child.messages)
 		assert "parent-second" not in str(child.messages)
 		assert (await agent.get_session("s1")).messages == parent_messages
-		await collect(agent.stream("branch", session_id=branch.session_id, metadata={"run_id": "r2"}))
+		await collect(agent.stream_run("branch", session_id=branch.session_id, options=RunOptions(run_id="r2")))
 		assert any(
 			message.get("role") == "tool" and "tool-result" in str(message.get("content"))
 			for message in provider.requests[-1]
@@ -215,7 +218,7 @@ async def test_fork_copies_session_history_and_survives_restart(tmp_path: Path) 
 	assert branch_history
 	restart_provider = ScriptedProvider([_response("restart-done")])
 	async with host(tmp_path, restart_provider, persistence, store) as (_, agent):
-		await collect(agent.stream("restart", session_id=branch.session_id, metadata={"run_id": "r3"}))
+		await collect(agent.stream_run("restart", session_id=branch.session_id, options=RunOptions(run_id="r3")))
 		assert any(
 			message.get("role") == "tool" and "tool-result" in str(message.get("content"))
 			for message in restart_provider.requests[-1]
@@ -226,15 +229,15 @@ async def test_failed_fork_exposes_ids_and_discard_is_idempotent(tmp_path: Path)
 	persistence = FlakyPersistence()
 	store = RecoverableStore()
 	async with host(tmp_path, ScriptedProvider([_response("done")]), persistence, store) as (_, agent):
-		await collect(agent.stream("first", session_id="s1", metadata={"run_id": "r1"}))
-		cut = next(checkpoint for checkpoint in await store.list("r1") if checkpoint.forkable)
+		await collect(agent.stream_run("first", session_id="s1", options=RunOptions(run_id="r1")))
+		cut = next(checkpoint for checkpoint in await store.list_checkpoints("r1") if checkpoint.forkable)
 		before = set(await store.list_runs())
 		persistence.fail = True
 		store.fail_delete = True
 		with pytest.raises(OSError, match="persistence unavailable") as info:
 			await agent.fork_run("r1", cut.id)
 		failure = fork_failure_of(info.value)
-		assert failure is not None
+		assert isinstance(failure, ForkFailure)
 		assert failure.branch_run_id in set(await store.list_runs())
 		assert failure.branch_session_id
 		assert failure.cause.startswith("OSError:")
@@ -243,13 +246,13 @@ async def test_failed_fork_exposes_ids_and_discard_is_idempotent(tmp_path: Path)
 		assert failure.checkpoint_written is True
 		assert failure.session_written is None
 		store.fail_delete = False
-		first = await agent.discard_fork(failure)
+		first = await agent.discard_fork(failure.branch_run_id, branch_session_id=failure.branch_session_id)
 		assert first.cleaned is True
 		assert first.checkpoint_removed is True
 		assert first.session_removed is True
 		assert set(await store.list_runs()) == before
-		assert await agent.get_session(failure.branch_session_id) is None
-		second = await agent.discard_fork(failure)
+		assert await agent.find_session(failure.branch_session_id) is None
+		second = await agent.discard_fork(failure.branch_run_id, branch_session_id=failure.branch_session_id)
 		assert second.cleaned is True
 		assert set(await store.list_runs()) == before
 
@@ -259,8 +262,8 @@ async def test_fork_rolls_back_checkpoint_when_session_write_fails(tmp_path: Pat
 	store = InMemoryCheckpointStore()
 	provider = ScriptedProvider([_response("done")])
 	async with host(tmp_path, provider, persistence, store) as (_, agent):
-		await collect(agent.stream("first", session_id="s1", metadata={"run_id": "r1"}))
-		cut = next(checkpoint for checkpoint in await store.list("r1") if checkpoint.forkable)
+		await collect(agent.stream_run("first", session_id="s1", options=RunOptions(run_id="r1")))
+		cut = next(checkpoint for checkpoint in await store.list_checkpoints("r1") if checkpoint.forkable)
 		before = set(await store.list_runs())
 		persistence.fail = True
 		with pytest.raises(OSError, match="persistence unavailable"):
@@ -283,11 +286,11 @@ async def test_rewind_restores_history_and_survives_restart(tmp_path: Path) -> N
 		]
 	)
 	async with host(tmp_path, provider, persistence, store, RewindProbe) as (_, agent):
-		await collect(agent.stream("first", session_id="s1", metadata={"run_id": "r1"}))
+		await collect(agent.stream_run("first", session_id="s1", options=RunOptions(run_id="r1")))
 		one_history = deepcopy((await agent.get_session("s1")).messages)
-		await collect(agent.stream("second", session_id="s1", metadata={"run_id": "r2"}))
-		await collect(agent.stream("third", session_id="s1", metadata={"run_id": "r3"}))
-		assert await agent.can_rewind("s1", "r2")
+		await collect(agent.stream_run("second", session_id="s1", options=RunOptions(run_id="r2")))
+		await collect(agent.stream_run("third", session_id="s1", options=RunOptions(run_id="r3")))
+		assert await agent.can_rewind("s1", before_run_id="r2")
 		result = await agent.rewind_session("s1", before_run_id="r2")
 		assert result.kept_messages == len(one_history)
 		assert (await agent.get_session("s1")).messages == one_history
@@ -295,16 +298,16 @@ async def test_rewind_restores_history_and_survives_restart(tmp_path: Path) -> N
 		empty = await agent.rewind_session("s1", before_run_id="r1")
 		assert empty.kept_messages == 0
 		assert (await agent.get_session("s1")).messages == []
-		await collect(agent.stream("fresh", session_id="s1", metadata={"run_id": "r4"}))
+		await collect(agent.stream_run("fresh", session_id="s1", options=RunOptions(run_id="r4")))
 		assert "two" not in str(provider.requests[-1])
 		assert "three" not in str(provider.requests[-1])
-		assert not await agent.can_rewind("s1", "missing")
-		with pytest.raises(ValueError, match="No rewind record"):
+		assert not await agent.can_rewind("s1", before_run_id="missing")
+		with pytest.raises(NotFoundError, match="No rewind record"):
 			await agent.rewind_session("s1", before_run_id="missing")
 	restart_provider = ScriptedProvider([_response("restart")])
 	async with host(tmp_path, restart_provider, persistence, store) as (_, agent):
-		assert await agent.can_rewind("s1", "r1")
-		await collect(agent.stream("restart", session_id="s1", metadata={"run_id": "r5"}))
+		assert await agent.can_rewind("s1", before_run_id="r1")
+		await collect(agent.stream_run("restart", session_id="s1", options=RunOptions(run_id="r5")))
 		assert "two" not in str(restart_provider.requests[-1])
 		assert "three" not in str(restart_provider.requests[-1])
 
@@ -314,10 +317,12 @@ async def test_rewind_rejects_active_run(tmp_path: Path) -> None:
 	store = InMemoryCheckpointStore()
 	provider.release.set()
 	async with host(tmp_path, provider, None, store) as (_, agent):
-		await collect(agent.stream("first", session_id="s1", metadata={"run_id": "r1"}))
+		await collect(agent.stream_run("first", session_id="s1", options=RunOptions(run_id="r1")))
 		provider.started.clear()
 		provider.release.clear()
-		task = asyncio.create_task(collect(agent.stream("active", session_id="s1", metadata={"run_id": "r2"})))
+		task = asyncio.create_task(
+			collect(agent.stream_run("active", session_id="s1", options=RunOptions(run_id="r2")))
+		)
 		await provider.started.wait()
 		with pytest.raises(RuntimeError, match="active or queued"):
 			await agent.rewind_session("s1", before_run_id="r1")
@@ -328,19 +333,21 @@ async def test_rewind_rejects_active_run(tmp_path: Path) -> None:
 async def test_ownerless_checkpoint_requires_identityless_caller(tmp_path: Path) -> None:
 	store = InMemoryCheckpointStore()
 	async with host(tmp_path, ScriptedProvider([_response("one"), _response("two")]), None, store) as (_, agent):
-		await collect(agent.stream("first", session_id="s1", metadata={"run_id": "r1"}))
-		cut = next(checkpoint for checkpoint in await store.list("r1") if checkpoint.forkable)
+		await collect(agent.stream_run("first", session_id="s1", options=RunOptions(run_id="r1")))
+		cut = next(checkpoint for checkpoint in await store.list_checkpoints("r1") if checkpoint.forkable)
 		branch = await agent.fork_run("r1", cut.id)
-		with pytest.raises(ValueError, match="no owner record"):
+		with pytest.raises(StateConflictError, match="no owner record"):
 			await agent.fork_run("r1", cut.id, metadata={"user_id": "u1"})
-		with pytest.raises(ValueError, match="no owner record"):
-			await agent.resume(branch.run_id, metadata={"user_id": "u1"})
-		with pytest.raises(ValueError, match="no owner record"):
-			await agent.resume("r1", metadata={"user_id": "u1"})
-		assert await agent.resume("r1") == "one"
-		await collect(agent.stream("second", session_id="s2", metadata={"run_id": "r2", "user_id": "u1"}))
-		owned = next(checkpoint for checkpoint in await store.list("r2") if checkpoint.forkable)
-		with pytest.raises(ValueError, match="another tenant or user"):
+		with pytest.raises(StateConflictError, match="no owner record"):
+			await agent.resume_run(branch.run_id, options=RunOptions(metadata={"user_id": "u1"}))
+		with pytest.raises(StateConflictError, match="no owner record"):
+			await agent.resume_run("r1", options=RunOptions(metadata={"user_id": "u1"}))
+		assert await agent.resume_run("r1") == "one"
+		await collect(
+			agent.stream_run("second", session_id="s2", options=RunOptions(run_id="r2", metadata={"user_id": "u1"}))
+		)
+		owned = next(checkpoint for checkpoint in await store.list_checkpoints("r2") if checkpoint.forkable)
+		with pytest.raises(StateConflictError, match="another tenant or user"):
 			await agent.fork_run("r2", owned.id, metadata={"user_id": "u2"})
 		await agent.fork_run("r2", owned.id, metadata={"user_id": "u1"})
 
@@ -350,11 +357,13 @@ async def test_rewind_drops_live_input_from_target_run(tmp_path: Path) -> None:
 	provider.release.set()
 	store = InMemoryCheckpointStore()
 	async with host(tmp_path, provider, None, store) as (_, agent):
-		await collect(agent.stream("first", session_id="s1", metadata={"run_id": "r1"}))
+		await collect(agent.stream_run("first", session_id="s1", options=RunOptions(run_id="r1")))
 		one_history = deepcopy((await agent.get_session("s1")).messages)
 		provider.started.clear()
 		provider.release.clear()
-		task = asyncio.create_task(collect(agent.stream("second", session_id="s1", metadata={"run_id": "r2"})))
+		task = asyncio.create_task(
+			collect(agent.stream_run("second", session_id="s1", options=RunOptions(run_id="r2")))
+		)
 		await provider.started.wait()
 		assert await agent.send_message("r2", "live", session_id="s1", message_id="m1") == "accepted"
 		provider.release.set()
@@ -371,8 +380,8 @@ async def test_fork_cancellation_leaves_no_branch_history_or_checkpoint(tmp_path
 	persistence = BlockingPersistence()
 	store = InMemoryCheckpointStore()
 	async with host(tmp_path, ScriptedProvider([_response("done")]), persistence, store) as (_, agent):
-		await collect(agent.stream("first", session_id="s1", metadata={"run_id": "r1"}))
-		cut = next(checkpoint for checkpoint in await store.list("r1") if checkpoint.forkable)
+		await collect(agent.stream_run("first", session_id="s1", options=RunOptions(run_id="r1")))
+		cut = next(checkpoint for checkpoint in await store.list_checkpoints("r1") if checkpoint.forkable)
 		before = set(await store.list_runs())
 		persistence.block = True
 		task = asyncio.create_task(agent.fork_run("r1", cut.id))
@@ -381,7 +390,7 @@ async def test_fork_cancellation_leaves_no_branch_history_or_checkpoint(tmp_path
 		with pytest.raises(asyncio.CancelledError) as info:
 			await task
 		failure = fork_failure_of(info.value)
-		assert failure is not None
+		assert isinstance(failure, ForkFailure)
 		assert failure.branch_run_id
 		assert failure.branch_session_id
 		assert set(await store.list_runs()) == before
@@ -403,17 +412,18 @@ async def test_fork_cancellation_leaves_no_branch_history_or_checkpoint(tmp_path
 async def test_can_rewind_returns_false_for_malformed_history(tmp_path: Path, history: list[dict]) -> None:
 	store = InMemoryCheckpointStore()
 	async with host(tmp_path, ScriptedProvider([_response("one")]), None, store) as (_, agent):
-		await store.save(
+		await store.save_checkpoint(
 			Checkpoint(
 				run_id="bad",
 				state={
+					"system_prompt": "",
 					"phase": "start",
 					"metadata": {"session_id": "s1", "agent_name": "agent"},
 					"history_start": history,
 				},
 			)
 		)
-		assert not await agent.can_rewind("s1", "bad")
+		assert not await agent.can_rewind("s1", before_run_id="bad")
 		with pytest.raises(ValueError, match="Invalid checkpoint"):
 			await agent.rewind_session("s1", before_run_id="bad")
 
@@ -421,14 +431,14 @@ async def test_can_rewind_returns_false_for_malformed_history(tmp_path: Path, hi
 async def test_fork_checkpoint_failure_has_structured_context(tmp_path: Path) -> None:
 	store = FailingSaveStore()
 	async with host(tmp_path, ScriptedProvider([_response("done")]), None, store) as (_, agent):
-		await collect(agent.stream("first", session_id="s1", metadata={"run_id": "r1"}))
-		cut = next(checkpoint for checkpoint in await store.list("r1") if checkpoint.forkable)
+		await collect(agent.stream_run("first", session_id="s1", options=RunOptions(run_id="r1")))
+		cut = next(checkpoint for checkpoint in await store.list_checkpoints("r1") if checkpoint.forkable)
 		before = set(await store.list_runs())
 		store.fail_save = True
 		with pytest.raises(OSError, match="checkpoint save failed") as info:
 			await agent.fork_run("r1", cut.id)
 		failure = fork_failure_of(info.value)
-		assert failure is not None
+		assert isinstance(failure, ForkFailure)
 		assert failure.checkpoint_written is None
 		assert failure.session_written is False
 		assert failure.cleaned is True
@@ -441,28 +451,26 @@ async def test_discard_fork_validates_and_reports_storage_errors(
 	persistence = FlakyPersistence()
 	store = RecoverableStore()
 	async with host(tmp_path, ScriptedProvider([_response("done")]), persistence, store) as (_, agent):
-		await collect(agent.stream("first", session_id="s1", metadata={"run_id": "r1"}))
-		cut = next(checkpoint for checkpoint in await store.list("r1") if checkpoint.forkable)
+		await collect(agent.stream_run("first", session_id="s1", options=RunOptions(run_id="r1")))
+		cut = next(checkpoint for checkpoint in await store.list_checkpoints("r1") if checkpoint.forkable)
 		persistence.fail = True
 		store.fail_delete = True
 		with pytest.raises(OSError) as info:
 			await agent.fork_run("r1", cut.id)
 		failure = fork_failure_of(info.value)
-		assert failure is not None
-		with pytest.raises(TypeError, match="ForkFailure"):
-			await agent.discard_fork("bad")
-		result = await agent.discard_fork(failure)
-		assert result.cleaned is False
-		assert result.checkpoint_removed is False
-		assert any("checkpoint" in error for error in result.errors)
+		assert isinstance(failure, ForkFailure)
+		with pytest.raises(ValueError, match="branch_run_id"):
+			await agent.discard_fork("", branch_session_id="s")
+		with pytest.raises(HostActionRequiredError, match="checkpoint"):
+			await agent.discard_fork(failure.branch_run_id, branch_session_id=failure.branch_session_id)
 
 		async def fail_remove(session_id: str) -> None:
 			raise OSError("session remove failed")
 
 		monkeypatch.setattr(agent._session_manager, "remove", fail_remove)
 		store.fail_delete = False
-		result = await agent.discard_fork(failure)
-		assert result.cleaned is False
-		assert result.checkpoint_removed is True
-		assert result.session_removed is False
-		assert any("session" in error for error in result.errors)
+		with pytest.raises(HostActionRequiredError, match="session"):
+			await agent.discard_fork(failure.branch_run_id, branch_session_id=failure.branch_session_id)
+
+
+from axc_agent_engine.host import ForkFailure

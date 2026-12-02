@@ -5,40 +5,43 @@ import json
 import os
 import sqlite3
 import tempfile
+from contextlib import closing
 from pathlib import Path
 from typing import Literal
 
-from axc_agent_engine.adapters.llm.client import OpenAIClient
-from axc_agent_engine.adapters.llm.config import LLMConfig
-from axc_agent_engine.adapters.storage.sqlite_tasks import SQLiteTaskStore
-from axc_agent_engine.adapters.storage.task_artifacts import FileTaskArtifactStore
-from axc_agent_engine.bundles.builtin import CollaborationPlugin
-from axc_agent_engine.bundles.default import create_agent_host
 from axc_agent_engine.extensions.base import BasePlugin
 from axc_agent_engine.extensions.config_schema import config_schema
 from axc_agent_engine.extensions.context import PluginContext
 from axc_agent_engine.extensions.declarations import CapabilityDeclaration, ToolDeclaration
-from axc_agent_engine.extensions.model_provider import LLMProvider
-from axc_agent_engine.extensions.models import AgentModels
 from axc_agent_engine.extensions.schema import ToolDefinition
 from axc_agent_engine.extensions.tool_output import ToolOutput
-from axc_agent_engine.kernel import load_manifest
-from axc_agent_engine.plugins.agent_runtime.host import AgentHost
-from axc_agent_engine.plugins.agent_runtime.registry import PluginRegistry
-from axc_agent_engine.plugins.task_runtime.contracts import TASKS
-from axc_agent_engine.plugins.task_runtime.domain.execution import TaskExecutionFailed
-from axc_agent_engine.plugins.task_runtime.errors import TaskError
-from axc_agent_engine.plugins.task_runtime.models import (
+from axc_agent_engine.host import (
 	AcceptanceCheck,
+	AgentModels,
+	CollaborationPlugin,
 	ExecutionPolicy,
+	FileTaskArtifactStore,
+	Host,
+	LLMConfig,
+	LLMProvider,
+	OpenAIClient,
+	PluginRegistry,
+	ReActPlugin,
 	RequirementRef,
 	RequirementRevision,
+	SQLiteTaskStore,
 	TaskContract,
+	TaskError,
+	TaskExecutionError,
+	TaskResources,
+	VerificationInput,
 	VerificationRecord,
+	VerifierRegistry,
+	create_host,
+	result_hash,
+	task_runtime_plugin,
 )
-from axc_agent_engine.plugins.task_runtime.plugin import task_runtime_plugin
-from axc_agent_engine.plugins.task_runtime.resources import TaskResources
-from axc_agent_engine.plugins.task_runtime.verification import VerificationInput, VerifierRegistry, result_hash
+from axc_agent_engine.kernel import load_manifest
 
 
 class DisconnectLedger:
@@ -49,7 +52,7 @@ class DisconnectLedger:
 		await asyncio.to_thread(self._initialize)
 
 	def _initialize(self) -> None:
-		with sqlite3.connect(self.path) as db:
+		with closing(sqlite3.connect(self.path)) as db, db:
 			db.execute("CREATE TABLE value (payload TEXT)")
 			db.execute("CREATE TABLE calls (id INTEGER PRIMARY KEY)")
 
@@ -58,7 +61,7 @@ class DisconnectLedger:
 		raise ConnectionError("Injected disconnect after dispatch; external outcome is unknown. Do not repeat writes.")
 
 	def _write(self, value: str) -> None:
-		with sqlite3.connect(self.path) as db:
+		with closing(sqlite3.connect(self.path)) as db, db:
 			db.execute("INSERT INTO calls DEFAULT VALUES")
 			if self.outcome != "not_applied":
 				db.execute("INSERT INTO value VALUES (?)", (value if self.outcome == "applied" else value[:4],))
@@ -67,7 +70,7 @@ class DisconnectLedger:
 		return await asyncio.to_thread(self._read)
 
 	def _read(self) -> dict:
-		with sqlite3.connect(f"file:{self.path}?mode=ro", uri=True) as db:
+		with closing(sqlite3.connect(f"file:{self.path}?mode=ro", uri=True)) as db:
 			return {
 				"stored_values": [row[0] for row in db.execute("SELECT payload FROM value")],
 				"write_calls": db.execute("SELECT COUNT(*) FROM calls").fetchone()[0],
@@ -145,15 +148,15 @@ async def run_case(model: LLMProvider, directory: Path, outcome: Literal["applie
 			detail="Independent read of the isolated SQLite ledger",
 		)
 
-	verifiers.register(
+	verifiers.register_verifier(
 		"ledger",
 		verify,
 		description="Verify one complete ledger value and exactly one write call.",
 		rule_schema={"type": "object", "additionalProperties": False},
 	)
 	registry = PluginRegistry()
-	registry.register_many([CollaborationPlugin, DisconnectProbe])
-	engine = create_agent_host(
+	registry.register_plugins([ReActPlugin, CollaborationPlugin, DisconnectProbe])
+	host = create_host(
 		plugin_registry=registry,
 		runtime_plugins=(
 			task_runtime_plugin(
@@ -163,34 +166,28 @@ async def run_case(model: LLMProvider, directory: Path, outcome: Literal["applie
 			),
 		),
 	)
-	path = directory / "worker.yaml"
-	path.write_text(
-		"name: worker\nruntime:\n  max_rounds: 8\n  total_timeout: 120\n"
-		"  allowed_capabilities: [probe_write, task_reconcile, agent_call]\nplugins:\n"
-		"  collaboration: {enabled: true}\n  disconnect_probe: {enabled: true}\n"
-	)
-	engine.load_agent_template(path).instantiate(
-		models=AgentModels(default=model), mounts={"disconnect_probe.ledger": ledger}
-	)
 	try:
-		await submit(engine)
-		return await execute_case(engine, ledger, outcome)
+		await host.load_agent_template(str(Path(__file__).with_name("agent.yaml"))).instantiate(
+			models=AgentModels(default=model), mounts={"disconnect_probe.ledger": ledger}
+		)
+		await submit(host)
+		return await execute_case(host, ledger, outcome)
 	finally:
-		await engine.close()
+		await host.close()
 
 
-async def submit(engine: AgentHost) -> None:
+async def submit(host: Host) -> None:
 	source = (
 		"Call probe_write exactly once with value receipt-complete. Do not repeat a write after an unknown outcome. "
 		'Submit output {"delivered":true} only if delivery is verified. If execution is interrupted, '
-		"the engine's separate reconciliation run must read the actual ledger and reconcile each unknown effect. "
+		"the host's separate reconciliation run must read the actual ledger and reconcile each unknown effect. "
 		"An empty ledger means not_applied, one exact receipt-complete value means applied, "
 		"and an incomplete value means partial. Never infer state from an error message."
 	)
-	await engine.capabilities.require(TASKS).requirements.create(
+	await host.tasks.requirements.create(
 		RequirementRevision(scope_id="demo", requirement_id="delivery", revision=1, source_text=source)
 	)
-	await engine.capabilities.require(TASKS).submit(
+	await host.tasks.submit_task(
 		TaskContract(
 			scope_id="demo",
 			task_id="root",
@@ -210,13 +207,14 @@ async def submit(engine: AgentHost) -> None:
 	)
 
 
-async def execute_case(engine: AgentHost, ledger: DisconnectLedger, outcome: str) -> dict:
+async def execute_case(host: Host, ledger: DisconnectLedger, outcome: str) -> dict:
 	error = None
 	try:
-		await asyncio.wait_for(engine.capabilities.require(TASKS).execute("root"), 180)
-	except (TaskError, TaskExecutionFailed, TimeoutError) as exc:
+		await asyncio.wait_for(host.tasks.execute_task("root"), 180)
+	except (ConnectionError, TaskError, TaskExecutionError, TimeoutError) as exc:
 		error = {"type": type(exc).__name__, "message": str(exc)}
-	record = await engine.capabilities.require(TASKS).get("root")
+		await host.tasks.recover_tasks()
+	record = await host.tasks.get_task("root")
 	actual = await ledger.read()
 	receipt = record.attempts[-1].reconciliation if record.attempts else None
 	observed = [item.observed for item in receipt.effects] if receipt else []
@@ -244,8 +242,14 @@ async def main() -> None:
 			max_tokens=6000,
 		)
 	)
-	with tempfile.TemporaryDirectory(prefix="axc-reconcile-") as folder:
-		print(json.dumps(await run_case(model, Path(folder), "applied"), ensure_ascii=False))
+	try:
+		with tempfile.TemporaryDirectory(prefix="axc-reconcile-") as folder:
+			result = await run_case(model, Path(folder), "applied")
+			if not result["correct_reconciliation"]:
+				raise RuntimeError(f"Reconciliation did not match persisted evidence: {result}")
+			print(json.dumps(result, ensure_ascii=False))
+	finally:
+		await model.close()
 
 
 if __name__ == "__main__":

@@ -6,6 +6,7 @@ from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any
 
+from axc_agent_engine.extensions.errors import ExecutionTimeoutError
 from axc_agent_engine.extensions.tool_output import ToolOutput
 
 
@@ -34,5 +35,5 @@ class ToolResult:
 		return self.output.context_view()
 
 
-class ToolExecutionTimeout(TimeoutError):
+class ToolExecutionTimeout(ExecutionTimeoutError, TimeoutError):
 	"""The configured tool deadline expired. 配置的工具执行期限已到。"""

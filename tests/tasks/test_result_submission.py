@@ -6,22 +6,22 @@ import pytest
 from jsonschema import Draft202012Validator, ValidationError
 
 from axc_agent_engine.extensions.models import AgentModels
-from axc_agent_engine.plugins.task_runtime.contracts import TASKS
-from axc_agent_engine.plugins.task_runtime.domain.binding import TaskBinding, bind_task
-from axc_agent_engine.plugins.task_runtime.domain.context import ContextBuilder
-from axc_agent_engine.plugins.task_runtime.domain.execution import TaskExecutionFailed
-from axc_agent_engine.plugins.task_runtime.domain.result_tools import ResultTools
-from axc_agent_engine.plugins.task_runtime.domain.submissions import (
+from axc_agent_engine.host import BranchReplacement
+from axc_agent_engine.plugins.runtime.task_runtime.contracts import TASKS
+from axc_agent_engine.plugins.runtime.task_runtime.domain.binding import TaskBinding, bind_task
+from axc_agent_engine.plugins.runtime.task_runtime.domain.context import ContextBuilder
+from axc_agent_engine.plugins.runtime.task_runtime.domain.result_tools import ResultTools
+from axc_agent_engine.plugins.runtime.task_runtime.domain.submissions import (
 	ReplacementProposal,
 	replace_branch,
 	require_children,
 )
-from axc_agent_engine.plugins.task_runtime.errors import TaskError
-from axc_agent_engine.plugins.task_runtime.models import TaskStatus, VerificationRecord
-from axc_agent_engine.plugins.task_runtime.plugin import task_runtime_plugin
-from axc_agent_engine.plugins.task_runtime.schema import candidate_schema
-from axc_agent_engine.plugins.task_runtime.verification import VerifierRegistry, result_hash
-from axc_agent_engine.plugins.tool_runtime.tools.executor import execute_tool
+from axc_agent_engine.plugins.runtime.task_runtime.errors import TaskError, TaskExecutionError
+from axc_agent_engine.plugins.runtime.task_runtime.models import TaskStatus, VerificationRecord
+from axc_agent_engine.plugins.runtime.task_runtime.plugin import task_runtime_plugin
+from axc_agent_engine.plugins.runtime.task_runtime.schema import candidate_schema
+from axc_agent_engine.plugins.runtime.task_runtime.verification import VerifierRegistry, result_hash
+from axc_agent_engine.plugins.runtime.tool_runtime.tools.executor import execute_tool
 from tests.engine.test_engine_task_lifecycle import SequenceLLMProvider, _response, _write_agent_yaml
 from tests.host import host_engine
 from tests.task_fixtures import candidate_response, contract
@@ -32,8 +32,8 @@ async def task_engine(service, tmp_path, responses):
 	engine = host_engine(runtime_plugins=(task_runtime_plugin(resources(service.store)),))
 	provider = SequenceLLMProvider(responses)
 	path = _write_agent_yaml(str(tmp_path), "worker")
-	engine.load_agent_template(path).instantiate(models=AgentModels(default=provider))
-	await engine.capabilities.require(TASKS).submit(contract(), "root")
+	await engine.load_agent_template(path).instantiate(models=AgentModels(default=provider))
+	await engine.capabilities.require(TASKS).submit_task(contract(), "root")
 	return engine, provider
 
 
@@ -42,7 +42,7 @@ async def test_invalid_submission_can_be_corrected_in_same_attempt(service, tmp_
 		service, tmp_path, [candidate_response(response(0)), candidate_response(response())]
 	)
 	try:
-		record = await engine.capabilities.require(TASKS).execute("task")
+		record = await engine.capabilities.require(TASKS).execute_task("task")
 		assert record.status == TaskStatus.ACCEPTED
 		assert len(record.attempts) == 1 and record.attempts[0].result_submissions == 2
 		assert record.attempts[0].effects == ()
@@ -55,9 +55,9 @@ async def test_invalid_submission_can_be_corrected_in_same_attempt(service, tmp_
 async def test_submission_limit_is_durable_and_stops_without_fourth_call(service, tmp_path):
 	engine, model = await task_engine(service, tmp_path, [candidate_response(response(0))])
 	try:
-		with pytest.raises((TaskError, TaskExecutionFailed), match="submission retry limit exceeded"):
-			await engine.capabilities.require(TASKS).execute("task")
-		record = await engine.capabilities.require(TASKS).get("task")
+		with pytest.raises((TaskError, TaskExecutionError), match="submission retry limit exceeded"):
+			await engine.capabilities.require(TASKS).execute_task("task")
+		record = await engine.capabilities.require(TASKS).get_task("task")
 		assert record.status != TaskStatus.ACCEPTED
 		assert record.attempts[0].result_submissions == 3
 		assert record.attempts[0].proposed_result is None
@@ -71,8 +71,8 @@ async def test_terminal_text_is_never_a_candidate(service, tmp_path, text):
 	engine, _ = await task_engine(service, tmp_path, [_response(text)])
 	try:
 		with pytest.raises(TaskError, match="未提交结果"):
-			await engine.capabilities.require(TASKS).execute("task")
-		assert (await engine.capabilities.require(TASKS).get("task")).attempts[0].result_submissions == 0
+			await engine.capabilities.require(TASKS).execute_task("task")
+		assert (await engine.capabilities.require(TASKS).get_task("task")).attempts[0].result_submissions == 0
 	finally:
 		await engine.close()
 
@@ -92,7 +92,7 @@ async def test_successful_submission_stops_remaining_calls_and_text(service, tmp
 	message.message.content = "This text must never replace the candidate"
 	engine, model = await task_engine(service, tmp_path, [message, _response("unreachable")])
 	try:
-		record = await engine.capabilities.require(TASKS).execute("task")
+		record = await engine.capabilities.require(TASKS).execute_task("task")
 		assert record.status == TaskStatus.ACCEPTED
 		assert record.attempts[0].result_submissions == 1
 		assert len(model.calls) == 1
@@ -101,15 +101,15 @@ async def test_successful_submission_stops_remaining_calls_and_text(service, tmp
 
 
 def test_nested_output_schema_and_verifier_rules_are_closed_and_discoverable():
-	from axc_agent_engine.plugins.task_runtime.models import AcceptanceCheck
-	from axc_agent_engine.plugins.task_runtime.proposals import Delegation
+	from axc_agent_engine.plugins.runtime.task_runtime.models import AcceptanceCheck
+	from axc_agent_engine.plugins.runtime.task_runtime.proposals import Delegation
 
 	registry = VerifierRegistry()
 
 	async def verifier(request):
 		raise AssertionError("Not executed during validation")
 
-	registry.register(
+	registry.register_verifier(
 		"expected",
 		verifier,
 		description="Compare exact expected value",
@@ -121,13 +121,13 @@ def test_nested_output_schema_and_verifier_rules_are_closed_and_discoverable():
 			"additionalProperties": False,
 		},
 	)
-	schema = registry.parameter_schema(Delegation.model_json_schema())
+	schema = registry._parameter_schema(Delegation.model_json_schema())
 	branch = schema["$defs"]["AcceptanceCheck"]["oneOf"][0]
 	assert branch["properties"]["verifier_id"]["enum"] == ["expected"]
 	Draft202012Validator.check_schema(schema)
 	for ident, rule in (("missing", {}), ("expected", {"expected": "string"})):
 		with pytest.raises(ValueError):
-			registry.validate_check(
+			registry._validate_check(
 				AcceptanceCheck(
 					check_id="check",
 					verifier_id=ident,
@@ -144,8 +144,12 @@ def test_nested_output_schema_and_verifier_rules_are_closed_and_discoverable():
 
 
 async def parent_binding(service, extra_requirement=False):
-	from axc_agent_engine.plugins.task_runtime.domain.requirements import RequirementService
-	from axc_agent_engine.plugins.task_runtime.models import AcceptanceCheck, RequirementRef, RequirementRevision
+	from axc_agent_engine.plugins.runtime.task_runtime.domain.requirements import RequirementService
+	from axc_agent_engine.plugins.runtime.task_runtime.models import (
+		AcceptanceCheck,
+		RequirementRef,
+		RequirementRevision,
+	)
 
 	parent = contract()
 	if extra_requirement:
@@ -174,7 +178,7 @@ async def parent_binding(service, extra_requirement=False):
 
 
 async def child(service, binding, name, accepted=False, unknown=False):
-	from axc_agent_engine.plugins.task_runtime.models import TaskResult
+	from axc_agent_engine.plugins.runtime.task_runtime.models import TaskResult
 
 	child_contract = contract(name, parent_task_id="task", parent_attempt_id=binding.lease.attempt_id)
 	if name == "failed" and len(binding.contract.requirements) > 1:
@@ -187,7 +191,7 @@ async def child(service, binding, name, accepted=False, unknown=False):
 	await service.submit(child_contract, name)
 	if unknown:
 		lease = await service.claim(name, "worker", 1)
-		from axc_agent_engine.plugins.task_runtime.models import SettlementStatus
+		from axc_agent_engine.plugins.runtime.task_runtime.models import SettlementStatus
 
 		return await service.settle(lease, "Unknown write", SettlementStatus.UNKNOWN)
 	if not accepted:
@@ -262,8 +266,8 @@ async def test_invalid_dispositions_never_persist(service, invalid):
 
 
 async def test_submission_counter_survives_service_recreation_and_rejects_fourth_call(service):
-	from axc_agent_engine.plugins.task_runtime.domain.service import TaskService
-	from axc_agent_engine.plugins.task_runtime.domain.submissions import count_submission
+	from axc_agent_engine.plugins.runtime.task_runtime.domain.service import TaskService
+	from axc_agent_engine.plugins.runtime.task_runtime.domain.submissions import count_submission
 
 	binding = await parent_binding(service)
 	with bind_task(binding):
@@ -300,17 +304,17 @@ async def test_terminal_metadata_cannot_submit_results(service):
 	from types import SimpleNamespace
 
 	from axc_agent_engine.extensions.events import Event
-	from axc_agent_engine.plugins.task_runtime.domain.execution import AgentTaskExecutor
-	from axc_agent_engine.plugins.task_runtime.domain.runtime import TaskRuntime
+	from axc_agent_engine.plugins.runtime.task_runtime.domain.execution import AgentTaskExecutor
+	from axc_agent_engine.plugins.runtime.task_runtime.domain.runtime import TaskRuntime
 
 	async def stream(*args, **kwargs):
 		yield Event.done("summary", metadata={"task_result": json.loads(response())})
 
-	runtime = TaskRuntime(resources(service.store), AgentTaskExecutor(lambda name: SimpleNamespace(stream=stream)))
+	runtime = TaskRuntime(resources(service.store), AgentTaskExecutor(lambda name: SimpleNamespace(stream_run=stream)))
 	try:
-		await runtime.submit(contract(), "root")
+		await runtime.submit_task(contract(), "root")
 		with pytest.raises(TaskError, match="未提交结果"):
-			await runtime.execute("task")
+			await runtime.execute_task("task")
 	finally:
 		await runtime.close()
 
@@ -349,16 +353,16 @@ def test_verifier_registration_requires_metadata_and_copies_rule_schema():
 		raise AssertionError("Validation does not execute verifiers")
 
 	with pytest.raises(TypeError, match="description.*rule_schema"):
-		registry.register("check", verifier)
+		registry.register_verifier("check", verifier)
 	with pytest.raises(ValueError, match="description"):
-		registry.register("check", verifier, description="", rule_schema={})
+		registry.register_verifier("check", verifier, description="", rule_schema={})
 	schema = {"type": "object", "additionalProperties": False}
-	registry.register("check", verifier, description="Check exact empty rule", rule_schema=schema)
+	registry.register_verifier("check", verifier, description="Check exact empty rule", rule_schema=schema)
 	schema["additionalProperties"] = True
-	from axc_agent_engine.plugins.task_runtime.models import AcceptanceCheck
+	from axc_agent_engine.plugins.runtime.task_runtime.models import AcceptanceCheck
 
 	with pytest.raises(TaskError, match="Additional properties"):
-		registry.validate_check(
+		registry._validate_check(
 			AcceptanceCheck(check_id="c", verifier_id="check", requirement_ids=("R1",), rule={"bad": 1})
 		)
 
@@ -406,17 +410,20 @@ async def test_actual_model_replaces_failed_child_and_parent_passes_independent_
 			("bad", SequenceLLMProvider([candidate_response(response(2))])),
 			("good", SequenceLLMProvider([candidate_response(response())])),
 		):
-			load_model(engine, tmp_path / f"{name}.yaml", name, provider, por_mode if name == "worker" else "auto")
-		await engine.capabilities.require(TASKS).submit(contract(), "root")
-		result = await engine.capabilities.require(TASKS).execute("task")
+			await load_model(
+				engine, tmp_path / f"{name}.yaml", name, provider, por_mode if name == "worker" else "auto"
+			)
+		await engine.capabilities.require(TASKS).submit_task(contract(), "root")
+		result = await engine.capabilities.require(TASKS).execute_task("task")
 		assert result.status == TaskStatus.ACCEPTED
 		assert result.attempts[-1].result_submissions == 2
-		assert (await engine.capabilities.require(TASKS).get("bad")).status == TaskStatus.FAILED
-		assert (await engine.capabilities.require(TASKS).get("good")).status == TaskStatus.ACCEPTED
+		assert (await engine.capabilities.require(TASKS).get_task("bad")).status == TaskStatus.FAILED
+		assert (await engine.capabilities.require(TASKS).get_task("good")).status == TaskStatus.ACCEPTED
 		assert "replace_failed_task" in model.calls[2 if por_mode == "por_first" else 3][-1]["content"]
 		assert "replacement_result_hash" in str(model.calls[-1])
 		assert result.attempts[-1].verifications[0].passed
-		assert result.attempts[-1].branch_replacements[0].failed_task_id == "bad"
+		replacement: BranchReplacement = result.attempts[-1].branch_replacements[0]
+		assert replacement.failed_task_id == "bad" and replacement.replacement_task_id == "good"
 	finally:
 		await engine.close()
 
@@ -444,8 +451,8 @@ async def test_store_rejects_disposition_rewrite_and_submission_counter_rollback
 
 
 async def test_stage_requires_a_counted_call_and_cannot_replace_existing_proposal(service):
-	from axc_agent_engine.plugins.task_runtime.domain.submissions import stage_result
-	from axc_agent_engine.plugins.task_runtime.models import TaskResult
+	from axc_agent_engine.plugins.runtime.task_runtime.domain.submissions import stage_result
+	from axc_agent_engine.plugins.runtime.task_runtime.models import TaskResult
 
 	binding = await parent_binding(service)
 	result = TaskResult(
@@ -482,7 +489,7 @@ async def test_malformed_tool_arguments_are_rejected_and_can_be_corrected(servic
 	)
 	engine, model = await task_engine(service, tmp_path, [invalid, candidate_response(response())])
 	try:
-		result = await engine.capabilities.require(TASKS).execute("task")
+		result = await engine.capabilities.require(TASKS).execute_task("task")
 		assert result.status == TaskStatus.ACCEPTED
 		assert result.attempts[-1].result_submissions == 2
 		assert result.attempts[-1].effects == ()

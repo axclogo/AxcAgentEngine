@@ -4,11 +4,10 @@ from copy import deepcopy
 
 import pytest
 
-from axc_agent_engine.plugins.builtin_tools.tool_definitions import builtin_tool_definitions
-from axc_agent_engine.plugins.graph.config import GraphConfig
-from axc_agent_engine.plugins.graph.tool_factory import GraphToolFactory
-from axc_agent_engine.plugins.memory.plugin import MemoryPlugin
-from axc_agent_engine.plugins.skill.plugin import SkillPlugin
+from axc_agent_engine.host import MemoryPlugin, SkillPlugin
+from axc_agent_engine.plugins.general.context.graph.host import GraphConfig
+from axc_agent_engine.plugins.general.context.graph.tool_factory import GraphToolFactory
+from axc_agent_engine.plugins.general.integration.builtin_tools.tool_definitions import builtin_tool_definitions
 
 
 def definitions(kind):

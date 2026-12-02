@@ -8,11 +8,12 @@ from typing import TYPE_CHECKING
 from uuid import uuid4
 
 from axc_agent_engine.extensions.audit import AuditEvent, AuditEventType
+from axc_agent_engine.extensions.errors import NotFoundError
 from axc_agent_engine.extensions.events import TERMINAL_EVENTS, Event, EventType
+from axc_agent_engine.extensions.run_request import RunOptions
 
 if TYPE_CHECKING:
-	from axc_agent_engine.extensions.agent_ports import AgentHostPort as AgentHost
-	from axc_agent_engine.extensions.agent_ports import AgentPort as Agent
+	from axc_agent_engine.extensions.agent_ports import Agent, Host
 
 
 async def assert_stream_contract(
@@ -40,22 +41,25 @@ async def assert_isolated_runs(agent: Agent, cases: Mapping[str, str]) -> None:
 		raise ValueError("Provide at least two distinct inputs")
 	async with asyncio.TaskGroup() as group:
 		for message, expected in cases.items():
-			events = agent.stream(message, session_id=uuid4().hex)
+			events = agent.stream_run(message, session_id=uuid4().hex)
 			group.create_task(assert_stream_contract(events, content=expected))
 
 
 async def assert_cancellable_run(
-	engine: AgentHost, agent: Agent, message: str, ready: asyncio.Event, timeout: float = 5.0
+	engine: Host, agent: Agent, message: str, ready: asyncio.Event, timeout: float = 5.0
 ) -> None:
 	"""Cancel a run when the fixture signals that it is in flight. 测试夹具通知运行已就绪后取消。"""
 	run_id = uuid4().hex
-	events = agent.stream(message, metadata={"run_id": run_id})
+	events = agent.stream_run(message, options=RunOptions(run_id=run_id))
 	async with asyncio.timeout(timeout), asyncio.TaskGroup() as group:
 		group.create_task(assert_stream_contract(events, EventType.CANCELLED))
 		await ready.wait()
-		if not engine.cancel_run(run_id):
-			raise AssertionError("Strategy completed before the cancellation point")
-	if engine.cancel_run(run_id):
+		engine.cancel_run(run_id, reason="cancelled")
+	try:
+		engine.cancel_run(run_id, reason="cancelled")
+	except NotFoundError:
+		pass
+	else:
 		raise AssertionError("Cancelled run is still registered")
 
 

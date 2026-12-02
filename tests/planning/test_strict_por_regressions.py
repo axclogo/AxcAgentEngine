@@ -11,11 +11,11 @@ from axc_agent_engine.extensions.constants import MAX_REPLAN_COUNT
 from axc_agent_engine.extensions.errors import SchemaError
 from axc_agent_engine.extensions.execution import ExecutionContext
 from axc_agent_engine.extensions.schema import StepStatus
-from axc_agent_engine.plugins.por.planning.checkpointing import plan_from_state, plan_to_state
-from axc_agent_engine.plugins.por.planning.observer import StepOutcome, observe_step
-from axc_agent_engine.plugins.por.planning.planner import Plan, PlanStep
-from axc_agent_engine.plugins.por.planning.por_runner import PORExecutionService
-from axc_agent_engine.plugins.por.planning.replanner import replan
+from axc_agent_engine.plugins.general.reasoning.por.planning.checkpointing import plan_from_state, plan_to_state
+from axc_agent_engine.plugins.general.reasoning.por.planning.observer import StepOutcome, observe_step
+from axc_agent_engine.plugins.general.reasoning.por.planning.planner import Plan, PlanStep
+from axc_agent_engine.plugins.general.reasoning.por.planning.por_runner import PORExecutionService
+from axc_agent_engine.plugins.general.reasoning.por.planning.replanner import replan
 from tests.models import TextProvider
 from tests.planning.test_por_runner_edges import _runtime
 

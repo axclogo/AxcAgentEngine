@@ -12,8 +12,7 @@ from axc_agent_engine.extensions.execution import ExecutionConfig, ExecutionCont
 from axc_agent_engine.extensions.schema import ToolDefinition
 from axc_agent_engine.extensions.tool_output import ToolOutput
 from axc_agent_engine.plugin_support.common import bounded_int, strict_bounded_int
-from axc_agent_engine.plugins.tool_runtime.tools.registry import ToolRegistry
-from axc_agent_engine.plugins.tracing.plugin import (
+from axc_agent_engine.plugins.general.observability.tracing.plugin import (
 	RedactionService,
 	TraceSampler,
 	_error_payload,
@@ -23,11 +22,12 @@ from axc_agent_engine.plugins.tracing.plugin import (
 	_strict_float,
 	_trace_summary,
 )
+from axc_agent_engine.plugins.runtime.tool_runtime.tools.registry import ToolRegistry
 from tests.tool_host import host_tool_calls as execute_tool_calls
 
 
 def _plugin(config: dict | None = None, span_store=None):
-	from axc_agent_engine.plugins.tracing.plugin import TracingPlugin
+	from axc_agent_engine.plugins.general.observability.tracing.plugin import TracingPlugin
 
 	p = TracingPlugin()
 	p.initialize(config or {"enabled": True, "output": "callback"}, PluginContext(span_store=span_store))
@@ -374,7 +374,7 @@ async def test_tracing_exporter_callback_schedule_and_audit_branches():
 		"include_result": True,
 		"audit_mode": True,
 	}
-	from axc_agent_engine.plugins.tracing.plugin import TracingPlugin
+	from axc_agent_engine.plugins.general.observability.tracing.plugin import TracingPlugin
 
 	p = TracingPlugin()
 	p.initialize(config, PluginContext(kv_store=kv, resources={"tracing.exporter": exporter}))
@@ -526,7 +526,7 @@ async def test_tracing_save_span_failure_exporter_sync_failure_and_background_fa
 	async def bad_task():
 		raise RuntimeError("task down")
 
-	from axc_agent_engine.plugins.tracing.plugin import TracingPlugin
+	from axc_agent_engine.plugins.general.observability.tracing.plugin import TracingPlugin
 
 	p = TracingPlugin()
 	p.initialize(
@@ -594,7 +594,7 @@ async def test_tracing_redaction_metadata_bounds_and_resource_helpers():
 
 async def test_audit_uses_runtime_tool_id_and_redacts_arguments():
 	from axc_agent_engine.adapters.storage.in_memory import InMemoryKVStore
-	from axc_agent_engine.plugins.tracing.plugin import TracingPlugin
+	from axc_agent_engine.plugins.general.observability.tracing.plugin import TracingPlugin
 
 	kv = InMemoryKVStore()
 	plugin = TracingPlugin()
@@ -615,7 +615,7 @@ async def test_audit_uses_runtime_tool_id_and_redacts_arguments():
 	await plugin.on_execution_end(ctx, "ok", "")
 	await plugin.close()
 	(key,) = await kv.list_keys("audit:")
-	audit = await kv.get(key)
+	audit = await kv.find_value(key)
 	assert result.success and result.tool_call_id == audit["tool_call_id"]
 	assert audit["arguments"]["password"] != "secret"
 	found = await plugin._tool_get_trace({"trace_id": audit["trace_id"]}, {})

@@ -5,19 +5,18 @@ from typing import ClassVar
 import pytest
 
 from axc_agent_engine.adapters.storage.artifact_store import InMemoryArtifactStore
-from axc_agent_engine.bundles.builtin import AVAILABLE_BUILTIN_PLUGINS
+from axc_agent_engine.bundles.builtin import BUILTIN_PLUGINS
 from axc_agent_engine.extensions.commands import CommandResult
 from axc_agent_engine.extensions.execution import ExecutionContext
 from axc_agent_engine.extensions.model_provider import LLMProvider
 from axc_agent_engine.extensions.models import AgentModels
 from axc_agent_engine.extensions.tool_output import ToolOutput
-from axc_agent_engine.plugins.agent_runtime.registry import PluginRegistry
-from axc_agent_engine.plugins.builtin_tools.command_tools import (
+from axc_agent_engine.plugins.general.integration.builtin_tools.command_tools import (
 	BuiltinCommandTools,
 	ensure_venv,
 	get_command_executor,
 )
-from axc_agent_engine.plugins.builtin_tools.file_tools import (
+from axc_agent_engine.plugins.general.integration.builtin_tools.file_tools import (
 	BuiltinFileTools,
 	TreeOptions,
 	_build_tree,
@@ -26,11 +25,14 @@ from axc_agent_engine.plugins.builtin_tools.file_tools import (
 	_file_list_llm_view,
 	_resolve_line_ranges,
 )
-from axc_agent_engine.plugins.builtin_tools.http_tools import BuiltinHttpPolicy, is_blocked_ip
-from axc_agent_engine.plugins.builtin_tools.path_policy import BuiltinPathPolicy, PathValidationError
-from axc_agent_engine.plugins.builtin_tools.plugin import BuiltinToolsPlugin
-from axc_agent_engine.plugins.builtin_tools.presenter import BuiltinCommandPresenter
-from axc_agent_engine.plugins.builtin_tools.tool_definitions import (
+from axc_agent_engine.plugins.general.integration.builtin_tools.http_tools import BuiltinHttpPolicy, is_blocked_ip
+from axc_agent_engine.plugins.general.integration.builtin_tools.path_policy import (
+	BuiltinPathPolicy,
+	PathValidationError,
+)
+from axc_agent_engine.plugins.general.integration.builtin_tools.plugin import BuiltinToolsPlugin
+from axc_agent_engine.plugins.general.integration.builtin_tools.presenter import BuiltinCommandPresenter
+from axc_agent_engine.plugins.general.integration.builtin_tools.tool_definitions import (
 	_artifact_page,
 	_artifact_read,
 	_artifact_search,
@@ -48,6 +50,7 @@ from axc_agent_engine.plugins.builtin_tools.tool_definitions import (
 	_python_exec,
 	_shell,
 )
+from axc_agent_engine.plugins.runtime.agent_runtime.registry import PluginRegistry
 from tests.host import host_engine
 
 
@@ -129,7 +132,7 @@ class TestFileRead:
 		assert result.content["artifact_id"] == result.artifacts[0].id
 		assert "artifact_read/artifact_page" in result.context_view()
 		# Verify artifact content is retrievable
-		content = (await store.read(result.artifacts[0].id, offset=0, limit=100)).content
+		content = (await store.read_artifact(result.artifacts[0].id, offset=0, limit=100)).content
 		assert content == "x" * 100
 
 	@pytest.mark.asyncio
@@ -240,7 +243,7 @@ class TestFileList:
 		view = result.context_view()
 		assert "已外部化" in view
 		assert "artifact_read/artifact_page" in view
-		artifact = (await store.read(result.artifacts[0].id, offset=0, limit=200)).content
+		artifact = (await store.read_artifact(result.artifacts[0].id, offset=0, limit=200)).content
 		assert "[f] 0000.txt" in artifact
 
 	@pytest.mark.asyncio
@@ -550,7 +553,7 @@ class TestPythonExec:
 		assert not result.is_error
 		if "stdout_artifact_id" in result.content:
 			aid = result.content["stdout_artifact_id"]
-			content = (await store.read(aid, offset=0, limit=100)).content
+			content = (await store.read_artifact(aid, offset=0, limit=100)).content
 			assert len(content) > 0
 
 	@pytest.mark.asyncio
@@ -654,11 +657,12 @@ class TestHttpRequest:
 			async def request(self, method, url, headers, json):
 				return FakeResponse()
 
-		import axc_agent_engine.plugins.builtin_tools.tool_definitions as builtin_tools
+		import axc_agent_engine.plugins.general.integration.builtin_tools.tool_definitions as builtin_tools
 
 		monkeypatch.setattr(builtin_tools.httpx, "AsyncClient", FakeClient)
 		monkeypatch.setattr(
-			"axc_agent_engine.plugins.builtin_tools.http_tools.resolve_host_ips", lambda host: ["93.184.216.34"]
+			"axc_agent_engine.plugins.general.integration.builtin_tools.http_tools.resolve_host_ips",
+			lambda host: ["93.184.216.34"],
 		)
 		result = await _http_request({"url": "https://example.com", "max_bytes": 3, "timeout": 5}, {})
 		assert not result.is_error
@@ -697,12 +701,13 @@ class TestHttpRequest:
 				assert json == {"x": 1}
 				return FakeResponse()
 
-		import axc_agent_engine.plugins.builtin_tools.tool_definitions as builtin_tools
+		import axc_agent_engine.plugins.general.integration.builtin_tools.tool_definitions as builtin_tools
 
 		store = InMemoryArtifactStore()
 		monkeypatch.setattr(builtin_tools.httpx, "AsyncClient", FakeClient)
 		monkeypatch.setattr(
-			"axc_agent_engine.plugins.builtin_tools.http_tools.resolve_host_ips", lambda host: ["93.184.216.34"]
+			"axc_agent_engine.plugins.general.integration.builtin_tools.http_tools.resolve_host_ips",
+			lambda host: ["93.184.216.34"],
 		)
 		result = await _http_request(
 			{"url": "https://example.com", "method": "post", "body": {"x": 1}}, {"artifact_store": store}
@@ -711,7 +716,7 @@ class TestHttpRequest:
 		assert not result.is_error
 		assert result.content["externalized"] is True
 		assert result.content["body_artifact_id"]
-		assert (await store.read(result.content["body_artifact_id"], 0, 3)).content == "xxx"
+		assert (await store.read_artifact(result.content["body_artifact_id"], 0, 3)).content == "xxx"
 		assert "artifact_read/artifact_page" in result.context_view()
 
 	@pytest.mark.asyncio
@@ -734,11 +739,12 @@ class TestHttpRequest:
 			async def request(self, method, url, headers, json):
 				return FakeResponse()
 
-		import axc_agent_engine.plugins.builtin_tools.tool_definitions as builtin_tools
+		import axc_agent_engine.plugins.general.integration.builtin_tools.tool_definitions as builtin_tools
 
 		monkeypatch.setattr(builtin_tools.httpx, "AsyncClient", FakeClient)
 		monkeypatch.setattr(
-			"axc_agent_engine.plugins.builtin_tools.http_tools.resolve_host_ips", lambda host: ["93.184.216.34"]
+			"axc_agent_engine.plugins.general.integration.builtin_tools.http_tools.resolve_host_ips",
+			lambda host: ["93.184.216.34"],
 		)
 		result = await _http_request({"url": "https://example.com"}, {})
 
@@ -747,7 +753,7 @@ class TestHttpRequest:
 
 	@pytest.mark.asyncio
 	async def test_http_policy_dns_errors_and_unsafe_resolution(self, monkeypatch):
-		from axc_agent_engine.plugins.builtin_tools import http_tools
+		from axc_agent_engine.plugins.general.integration.builtin_tools import http_tools
 
 		policy = BuiltinHttpPolicy()
 
@@ -808,7 +814,7 @@ class TestResultRead:
 	@pytest.mark.asyncio
 	async def test_basic_read(self):
 		store = InMemoryArtifactStore()
-		ref = await store.put_text("hello world content")
+		ref = await store.write_text("hello world content")
 		result = await _artifact_read({"artifact_id": ref.id}, {"artifact_store": store})
 		assert isinstance(result, ToolOutput)
 		assert "hello world" in result.content
@@ -827,13 +833,13 @@ class TestResultRead:
 	@pytest.mark.asyncio
 	async def test_not_found(self):
 		store = InMemoryArtifactStore()
-		result = await _artifact_read({"artifact_id": "nonexistent"}, {"artifact_store": store})
-		assert result.is_error
+		with pytest.raises(NotFoundError):
+			await _artifact_read({"artifact_id": "nonexistent"}, {"artifact_store": store})
 
 	@pytest.mark.asyncio
 	async def test_with_offset_limit(self):
 		store = InMemoryArtifactStore()
-		ref = await store.put_text("0123456789")
+		ref = await store.write_text("0123456789")
 		result = await _artifact_read({"artifact_id": ref.id, "offset": 3, "limit": 4}, {"artifact_store": store})
 		assert result.content == "3456"
 
@@ -842,7 +848,7 @@ class TestResultSearch:
 	@pytest.mark.asyncio
 	async def test_basic_search(self):
 		store = InMemoryArtifactStore()
-		ref = await store.put_text("line1\nfoo bar\nline3")
+		ref = await store.write_text("line1\nfoo bar\nline3")
 		result = await _artifact_search({"artifact_id": ref.id, "query": "foo"}, {"artifact_store": store})
 		assert not result.is_error
 		assert len(result.content["matches"]) == 1
@@ -852,7 +858,7 @@ class TestResultSearch:
 	@pytest.mark.asyncio
 	async def test_no_matches(self):
 		store = InMemoryArtifactStore()
-		ref = await store.put_text("nothing here")
+		ref = await store.write_text("nothing here")
 		result = await _artifact_search({"artifact_id": ref.id, "query": "xyz"}, {"artifact_store": store})
 		assert not result.is_error
 		assert result.content["matches"] == []
@@ -873,7 +879,7 @@ class TestResultPage:
 	@pytest.mark.asyncio
 	async def test_basic_page(self):
 		store = InMemoryArtifactStore()
-		ref = await store.put_text("a" * 10000)
+		ref = await store.write_text("a" * 10000)
 		result = await _artifact_page({"artifact_id": ref.id, "page": 1, "page_size": 100}, {"artifact_store": store})
 		assert not result.is_error
 		assert len(result.content) == 100
@@ -881,16 +887,17 @@ class TestResultPage:
 	@pytest.mark.asyncio
 	async def test_page_2(self):
 		store = InMemoryArtifactStore()
-		ref = await store.put_text("0123456789" * 100)
+		ref = await store.write_text("0123456789" * 100)
 		result = await _artifact_page({"artifact_id": ref.id, "page": 2, "page_size": 10}, {"artifact_store": store})
 		assert result.content == "0123456789"
 
 	@pytest.mark.asyncio
 	async def test_page_beyond_content(self):
 		store = InMemoryArtifactStore()
-		ref = await store.put_text("short")
+		ref = await store.write_text("short")
 		result = await _artifact_page({"artifact_id": ref.id, "page": 100, "page_size": 100}, {"artifact_store": store})
-		assert result.is_error
+		assert not result.is_error
+		assert result.content == ""
 
 	@pytest.mark.asyncio
 	async def test_no_store(self):
@@ -910,10 +917,10 @@ class TestBuiltinToolsPluginDefaults:
 		plugin.initialize({"load": ["file_list", "file_glob", "file_info", "file_append"]}, None)
 		assert {tool.name for tool in plugin.get_tools()} == {"file_list", "file_glob", "file_info", "file_append"}
 
-	def test_standard_builtin_plugin_entry_loads_file_tool_schemas(self, tmp_path):
+	async def test_standard_builtin_plugin_entry_loads_file_tool_schemas(self, tmp_path):
 		registry = PluginRegistry()
-		for cls in AVAILABLE_BUILTIN_PLUGINS.values():
-			registry.register(cls)
+		for cls in BUILTIN_PLUGINS.values():
+			registry.register_plugin(cls)
 		engine = host_engine(plugin_registry=registry)
 		path = tmp_path / "agent.yaml"
 		path.write_text(
@@ -927,8 +934,8 @@ plugins:
 			encoding="utf-8",
 		)
 
-		agent = engine.load_agent_template(str(path)).instantiate(models=AgentModels(default=_DummyLLM()))
-		names = {schema["function"]["name"] for schema in agent.registry.get_openai_schemas()}
+		agent = await engine.load_agent_template(str(path)).instantiate(models=AgentModels(default=_DummyLLM()))
+		names = {tool.name for tool in agent.tools.list_tools()}
 
 		assert {"file_read", "file_list", "file_glob", "file_tree", "file_info"}.issubset(names)
 
@@ -968,6 +975,9 @@ plugins:
 
 
 class _DummyLLM(LLMProvider):
+	model = "unused-model"
+	tool_name_mapping = None
+
 	async def chat(self, messages, tools=None, **kwargs):
 		raise AssertionError("not used")
 
@@ -1083,7 +1093,7 @@ class TestBuiltinFileToolExceptionBranches:
 		file_path = tmp_path / "readonly.txt"
 		file_path.write_text("a", encoding="utf-8")
 		monkeypatch.setattr(
-			"axc_agent_engine.plugins.builtin_tools.file_tools.os.replace",
+			"axc_agent_engine.plugins.general.integration.builtin_tools.file_tools.os.replace",
 			lambda src, dst: (_ for _ in ()).throw(OSError("replace failed")),
 		)
 		result = await _file_edit(
@@ -1169,8 +1179,11 @@ async def test_file_grep_runtime_scope_and_output(tmp_path, artifact_store, monk
 	result = await tool.execute({"pattern": "-needle"}, ctx)
 	(ref,) = result.artifacts
 	assert ref.id in result.context_view() and "artifact_read" in result.context_view()
-	assert (await artifact_store.read(ref.id)).content == "./source.txt:2:-needle\n"
+	assert (await artifact_store.read_artifact(ref.id)).content == "./source.txt:2:-needle\n"
 	missing_store = await tool.execute({"pattern": "-needle"}, command_context({"workspace": str(workspace)}))
 	assert missing_store.is_error and "ArtifactStore" in missing_store.content
 	monkeypatch.setenv("PATH", str(tmp_path))
 	assert (await tool.execute({"pattern": "x"}, ctx)).is_error
+
+
+from axc_agent_engine.extensions.errors import NotFoundError

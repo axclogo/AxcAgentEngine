@@ -8,8 +8,8 @@ from axc_agent_engine.extensions.execution import ExecutionConfig, ExecutionCont
 from axc_agent_engine.extensions.schema import Capability, ToolDefinition
 from axc_agent_engine.extensions.tool_call import ToolCallRuntime
 from axc_agent_engine.extensions.tool_output import ToolOutput
-from axc_agent_engine.plugins.tool_runtime.tools.audit import audit_runtime
-from axc_agent_engine.plugins.tool_runtime.tools.registry import ToolRegistry
+from axc_agent_engine.plugins.runtime.tool_runtime.tools.audit import audit_runtime
+from axc_agent_engine.plugins.runtime.tool_runtime.tools.registry import ToolRegistry
 from tests.tool_host import host_tool_calls as execute_tool_calls
 
 

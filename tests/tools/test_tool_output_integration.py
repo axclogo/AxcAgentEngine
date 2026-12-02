@@ -10,10 +10,10 @@ from axc_agent_engine.extensions.schema import ToolDefinition
 from axc_agent_engine.extensions.tool import ToolOptions, tool
 from axc_agent_engine.extensions.tool_output import ToolArtifactRef, ToolOutput
 from axc_agent_engine.extensions.tool_result import ToolResult
-from axc_agent_engine.plugins.agent_runtime.plugin_manager import PluginManager
-from axc_agent_engine.plugins.session_runtime.messages import MessageStore
-from axc_agent_engine.plugins.tool_runtime.tools.executor import execute_tool
-from axc_agent_engine.plugins.tool_runtime.tools.registry import ToolRegistry
+from axc_agent_engine.plugins.runtime.agent_runtime.plugin_manager import PluginManager
+from axc_agent_engine.plugins.runtime.session_runtime.messages import MessageStore
+from axc_agent_engine.plugins.runtime.tool_runtime.tools.executor import execute_tool
+from axc_agent_engine.plugins.runtime.tool_runtime.tools.registry import ToolRegistry
 from tests.tool_host import host_tool_calls as execute_tool_calls
 
 
@@ -23,7 +23,10 @@ class TestToolOutputWithArtifactStore:
 	@pytest.mark.asyncio
 	async def test_file_read_then_artifact_read(self, tmp_path):
 		"""file_read stores large file as artifact, artifact_read retrieves it."""
-		from axc_agent_engine.plugins.builtin_tools.tool_definitions import _artifact_read, _file_read
+		from axc_agent_engine.plugins.general.integration.builtin_tools.tool_definitions import (
+			_artifact_read,
+			_file_read,
+		)
 
 		f = tmp_path / "big.txt"
 		content = "line 0: data\n" + ("x" * (10 * 1024 * 1024 + 1))
@@ -43,7 +46,7 @@ class TestToolOutputWithArtifactStore:
 	@pytest.mark.asyncio
 	async def test_shell_large_stdout_artifact(self, command_context):
 		"""shell stores large stdout as artifact."""
-		from axc_agent_engine.plugins.builtin_tools.tool_definitions import _artifact_read, _shell
+		from axc_agent_engine.plugins.general.integration.builtin_tools.tool_definitions import _artifact_read, _shell
 
 		store = InMemoryArtifactStore()
 		ctx = command_context({"artifact_store": store, "allow_unsafe_workspace": True})
@@ -58,7 +61,10 @@ class TestToolOutputWithArtifactStore:
 	@pytest.mark.asyncio
 	async def test_artifact_search_in_file(self, tmp_path):
 		"""Search within a stored file artifact."""
-		from axc_agent_engine.plugins.builtin_tools.tool_definitions import _artifact_search, _file_read
+		from axc_agent_engine.plugins.general.integration.builtin_tools.tool_definitions import (
+			_artifact_search,
+			_file_read,
+		)
 
 		f = tmp_path / "searchable.txt"
 		f.write_text("important first line\n" + ("x" * (10 * 1024 * 1024 + 1)))

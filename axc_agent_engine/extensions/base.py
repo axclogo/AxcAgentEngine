@@ -55,7 +55,7 @@ class BasePlugin:
 	        生命周期：
 	          initialize → on_execution_start → [inject_context → transform_messages
 	            → pre_llm_call → post_llm_call → pre_tool_call → post_tool_call
-	            → on_round_end → should_stop] × N rounds → on_execution_end → destroy
+	            → on_round_end → should_stop] × N rounds → on_execution_end → close
 
 	        所有 hook 统一使用 async，便于支持异步操作。"""
 
@@ -120,7 +120,6 @@ class BasePlugin:
 		"""Release plugin resources asynchronously.
 		释放插件资源（异步）。"""
 
-	# Asynchronous hooks. 中文：── 异步 hooks ──
 	# Asynchronous lifecycle hooks. 异步生命周期钩子。
 
 	async def on_session_reset(self, agent_name: str, session_id: str) -> None:

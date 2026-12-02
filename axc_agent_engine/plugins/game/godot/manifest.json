@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "id": "godot",
+  "name": "Godot Engine",
+  "description": "Godot Engine services; host-owned resources and explicit activation.",
+  "version": "1.0.0",
+  "entrypoints": {
+    "runtime": {
+      "id": "godot.runtime",
+      "dependencies": [],
+      "provides": [
+        "game.godot.v1"
+      ],
+      "requires": [
+        "app.runtime.v1"
+      ]
+    }
+  }
+}

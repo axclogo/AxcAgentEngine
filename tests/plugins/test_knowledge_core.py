@@ -3,32 +3,15 @@ import pytest
 pytestmark = pytest.mark.usefixtures("auxiliary_services")
 
 from axc_agent_engine.extensions import PluginContext
-from axc_agent_engine.plugins.knowledge.plugin import (
-	KnowledgePlugin,
-	_merge_filters,
-	_tool_filters,
-)
-from axc_agent_engine.plugins.knowledge.support import (
+from axc_agent_engine.host import KnowledgePlugin
+from axc_agent_engine.plugins.general.context.knowledge._support import (
 	CascadeReranker,
-	HashEmbeddingClient,
 	HybridRetriever,
-	InMemoryKnowledgeIndexStore,
-	KnowledgeDocument,
-	KnowledgeFilter,
-	KnowledgeSearchRequest,
 	LLMQueryRewriter,
 	LLMReranker,
-	LocalFileIngestionPipeline,
-	RetrievalResult,
 	ScoreReranker,
-	SemanticChunker,
 )
-from axc_agent_engine.plugins.knowledge.support.ingestion import (
-	PdfDocumentParser,
-	SourceDocument,
-	TextDocumentParser,
-)
-from axc_agent_engine.plugins.knowledge.support.retrieval import (
+from axc_agent_engine.plugins.general.context.knowledge._support.retrieval import (
 	BM25Index,
 	NoopQueryRewriter,
 	_cosine,
@@ -42,6 +25,20 @@ from axc_agent_engine.plugins.knowledge.support.retrieval import (
 	rrf_merge,
 	tokenize,
 )
+from axc_agent_engine.plugins.general.context.knowledge.host import (
+	HashEmbeddingClient,
+	InMemoryKnowledgeIndexStore,
+	KnowledgeDocument,
+	KnowledgeFilter,
+	KnowledgeSearchRequest,
+	LocalFileIngestionPipeline,
+	PdfDocumentParser,
+	RetrievalResult,
+	SemanticChunker,
+	SourceDocument,
+	TextDocumentParser,
+)
+from axc_agent_engine.plugins.general.context.knowledge.plugin import _merge_filters, _tool_filters
 from tests.models import scripted_text_model
 
 
@@ -363,12 +360,14 @@ def test_text_and_pdf_parsers(tmp_path, monkeypatch):
 	pdf = PdfDocumentParser()
 	assert pdf.supports("x.pdf")
 	monkeypatch.setitem(__import__("sys").modules, "fitz", None)
-	assert pdf.parse("x.pdf") is None
+	with pytest.raises(RuntimeError, match="Install PyMuPDF") as failure:
+		pdf.parse("x.pdf")
+	assert isinstance(failure.value.__cause__, ImportError)
 
 
 def test_shared_bm25_ranking_filters_before_limit_and_rebuilds_cleanly():
-	from axc_agent_engine.plugins.memory.support.retrieval import BM25Index as MemoryIndex
-	from axc_agent_engine.plugins.memory.support.retrieval import MemoryDocument
+	from axc_agent_engine.plugins.general.context.memory._support.retrieval import BM25Index as MemoryIndex
+	from axc_agent_engine.plugins.general.context.memory._support.retrieval import MemoryDocument
 
 	knowledge = BM25Index(
 		[
@@ -394,7 +393,7 @@ def test_filters_require_explicit_acl_list(bad):
 
 
 async def test_index_filters_and_host_supplied_embeddings():
-	store = InMemoryKnowledgeIndexStore()
+	store = InMemoryKnowledgeIndexStore(embedding_client=HashEmbeddingClient(dimensions=8))
 	doc = KnowledgeDocument("1", "alpha", source="docs/a", metadata={"category": ["public"], "acl_tags": ["reader"]})
 	embedding = (await HashEmbeddingClient(dimensions=8).embed(["alpha"]))[0]
 	store.set_documents([doc], [embedding])
@@ -416,9 +415,9 @@ async def test_index_filters_and_host_supplied_embeddings():
 
 
 async def test_retrieval_empty_results_and_reranking_policy():
-	from axc_agent_engine.plugins.knowledge.support import KnowledgeSearchResponse, RetrievalTrace
+	from axc_agent_engine.plugins.general.context.knowledge.host import KnowledgeSearchResponse, RetrievalTrace
 
-	assert KnowledgeSearchResponse([]).to_dict() == {"results": []}
+	assert KnowledgeSearchResponse([]).to_dict() == {"results": [], "ranked": False, "metadata": {}}
 	trace = RetrievalTrace(query="absent")
 	assert KnowledgeSearchResponse([], trace).to_dict()["trace"]["returned_count"] == 0
 	doc = RetrievalResult("id", "alpha", 1, "bm25")

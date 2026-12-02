@@ -6,7 +6,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import AbstractContextManager
 from typing import TYPE_CHECKING, Protocol, cast
 
-from axc_agent_engine.extensions.agent_ports import AgentPort, HookManagerPort
+from axc_agent_engine.extensions.agent_ports import Agent, AgentLifecycle, HookManagerPort
 from axc_agent_engine.extensions.events import Event
 from axc_agent_engine.extensions.execution import ExecutionContext
 from axc_agent_engine.extensions.policy import PolicyDecision, PolicyEvaluator
@@ -19,7 +19,7 @@ from axc_agent_engine.kernel import Kernel, ServiceKey
 
 if TYPE_CHECKING:
 	from axc_agent_engine.extensions.agent import AgentDefinition, AgentResources
-	from axc_agent_engine.extensions.agent_ports import AgentHostPort, ExecutorPort
+	from axc_agent_engine.extensions.agent_ports import ExecutorPort, HostRuntime
 	from axc_agent_engine.extensions.base import BasePlugin
 	from axc_agent_engine.extensions.host import ConcurrencyConfig, HostServices
 	from axc_agent_engine.extensions.model_provider import LLMProvider
@@ -47,7 +47,7 @@ class AgentFactory(Protocol):
 		definition: AgentDefinition,
 		models: AgentModels,
 		resources: AgentResources | None = None,
-	) -> AgentPort: ...
+	) -> AgentLifecycle: ...
 
 
 class AgentHostFactory(Protocol):
@@ -59,7 +59,7 @@ class AgentHostFactory(Protocol):
 		concurrency: ConcurrencyConfig | None = None,
 		plugin_registry: PluginRegistryPort | None = None,
 		services: HostServices | None = None,
-	) -> AgentHostPort: ...
+	) -> HostRuntime: ...
 
 
 class ExecutorFactory(Protocol):
@@ -113,7 +113,7 @@ class ReActStepFactory(Protocol):
 CALLABLE_TYPE = cast(type, Callable)
 AGENT_FACTORY = ServiceKey[AgentFactory]("runtime.agent_factory", CALLABLE_TYPE)
 AGENT_HOST_FACTORY = ServiceKey[AgentHostFactory]("runtime.agent_host_factory", CALLABLE_TYPE)
-AGENT_LOOKUP = ServiceKey[Callable[[str], AgentPort | None]]("runtime.agent_lookup", CALLABLE_TYPE)
+AGENT_LOOKUP = ServiceKey[Callable[[str], Agent | None]]("runtime.agent_lookup", CALLABLE_TYPE)
 EXECUTOR_FACTORY = ServiceKey[ExecutorFactory]("runtime.executor_factory", CALLABLE_TYPE)
 MODEL_CALLER_FACTORY = ServiceKey[ModelCallerFactory]("runtime.model_caller_factory", CALLABLE_TYPE)
 SESSION_FACTORY = ServiceKey[SessionFactory]("runtime.session_factory", CALLABLE_TYPE)

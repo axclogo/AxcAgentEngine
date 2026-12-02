@@ -57,6 +57,35 @@ Tools with a non-empty capability are denied unless that capability is listed in
 - Store secrets outside Agent YAML and expand them in host code.
 - Use persistent audit sinks and checkpoint stores for regulated environments.
 
+## Optional Burr telemetry
+
+The optional Burr workflow adapter disables usage telemetry for its own calls by default,
+independently of `BURR_TELEMETRY_ENABLED` or a previously imported Burr module. To opt in,
+construct `BurrWorkflowRuntime(telemetry_enabled=True)` in the explicitly selected workflow
+factory; see the [workflow plugin guide](../axc_agent_engine/plugins/runtime/workflow_runtime/README.md).
+Only a Python boolean is accepted. Installing the `workflow` extra alone does not select Burr.
+
+This adapter supports the declared `burr>=0.40.2,<0.41` dependency range; the telemetry
+boundary is verified against Burr 0.40.2. That version exposes `disable_telemetry()` but no
+matching enable or scoped API. The adapter therefore restores Burr's process-wide flag
+after each synchronous Burr call, serializing its own calls across runtime instances and
+threads. It does not modify environment variables or permanently change the host's Burr
+setting. This is not process isolation: concurrent Burr calls made directly by host code
+do not participate in that lock. Hosts using Burr outside this adapter must apply their
+own telemetry policy; earlier imports or already queued telemetry cannot be undone.
+
+When enabled, Burr 0.40.2 sends usage events to `https://app.posthog.com/capture/` containing
+an anonymous identifier, OS and Python information, Burr/telemetry versions, and invoked
+function names. These adapter events do not contain model prompts, workflow inputs or tool
+results. Burr's own per-process event limit still applies. Regression tests intercept the
+actual HTTP send boundary and do not transmit these events.
+
+Importing Burr 0.40.2's telemetry module reads `~/.burr.conf` and may create or update it
+with an anonymous identifier even when reporting is disabled. The default-off switch
+prevents adapter-triggered network reporting, not this upstream import-time file access.
+Use the default in-memory workflow if importing Burr and its configuration-file access
+are not appropriate for the host environment.
+
 ## Dependency Security
 
 This checkout does not contain a GitHub Actions security-audit workflow. Run

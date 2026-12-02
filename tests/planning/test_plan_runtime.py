@@ -4,11 +4,11 @@ from unittest.mock import MagicMock
 
 from axc_agent_engine.bundles.default import create_runtime_kernel
 from axc_agent_engine.extensions.execution import ExecutionContext
-from axc_agent_engine.plugins.agent_runtime.plugin_manager import PluginManager
-from axc_agent_engine.plugins.por.planning.por_runner import PORRunner
-from axc_agent_engine.plugins.por.planning.runtime import PlanRuntime
-from axc_agent_engine.plugins.session_runtime.messages import MessageStore
-from axc_agent_engine.plugins.tool_runtime.tools.registry import ToolRegistry
+from axc_agent_engine.plugins.general.reasoning.por.planning.por_runner import PORRunner
+from axc_agent_engine.plugins.general.reasoning.por.planning.runtime import PlanRuntime
+from axc_agent_engine.plugins.runtime.agent_runtime.plugin_manager import PluginManager
+from axc_agent_engine.plugins.runtime.session_runtime.messages import MessageStore
+from axc_agent_engine.plugins.runtime.tool_runtime.tools.registry import ToolRegistry
 
 
 class TestPlanRuntime:

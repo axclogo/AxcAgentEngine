@@ -5,8 +5,8 @@ import asyncio
 import pytest
 
 from axc_agent_engine.extensions.context import PluginContext
-from axc_agent_engine.plugins.mcp.plugin import MCPPlugin
-from axc_agent_engine.plugins.mcp.support.connection import MCPConnection
+from axc_agent_engine.host import MCPPlugin
+from axc_agent_engine.plugins.general.integration.mcp.host import MCPConnection
 
 
 class FatalFailure(BaseException):
@@ -36,7 +36,7 @@ async def test_rejected_connection_cleanup_failure_is_reported_and_retryable(mon
 			if self.attempts == 1:
 				raise cleanup
 
-	monkeypatch.setattr("axc_agent_engine.plugins.mcp.plugin.MCPConnection", Connection)
+	monkeypatch.setattr("axc_agent_engine.plugins.general.integration.mcp.plugin.MCPConnection", Connection)
 	plugin = MCPPlugin()
 	plugin.initialize({"servers": [{"name": "broken"}]}, PluginContext())
 	with pytest.raises(BaseExceptionGroup) as caught:
@@ -51,7 +51,13 @@ async def test_rejected_connection_cleanup_failure_is_reported_and_retryable(mon
 
 
 @pytest.mark.parametrize(
-	"failure", [FatalFailure("owner fatal"), RuntimeError("owner failure"), asyncio.CancelledError()]
+	"failure",
+	[
+		FatalFailure("owner fatal"),
+		RuntimeError("owner failure"),
+		TimeoutError("provider timeout"),
+		asyncio.CancelledError(),
+	],
 )
 async def test_owner_failure_always_resolves_readiness(monkeypatch, failure):
 	async def terminate(self, ready):
@@ -59,8 +65,10 @@ async def test_owner_failure_always_resolves_readiness(monkeypatch, failure):
 
 	monkeypatch.setattr(MCPConnection, "_own_session", terminate)
 	connection = MCPConnection({"connect_timeout": 30})
-	with pytest.raises(type(failure)):
+	with pytest.raises(type(failure)) as caught:
 		await asyncio.wait_for(connection.connect(), 0.5)
+	if not isinstance(failure, asyncio.CancelledError):
+		assert caught.value is failure
 	assert connection._owner is None
 
 
@@ -75,8 +83,8 @@ async def test_owner_return_without_ready_is_an_explicit_startup_error(monkeypat
 	assert connection._owner is None
 
 
-async def test_timeout_does_not_hide_owner_cleanup_failure(monkeypatch):
-	cleanup = OSError("owner cleanup failed")
+@pytest.mark.parametrize("cleanup", [OSError("owner cleanup failed"), TimeoutError("owner cleanup failed")])
+async def test_timeout_does_not_hide_owner_cleanup_failure(monkeypatch, cleanup):
 
 	async def terminate(self, ready):
 		try:
@@ -135,7 +143,7 @@ async def test_startup_inside_unrelated_exception_handler_does_not_cleanup_succe
 		async def close(self):
 			self.closed = True
 
-	monkeypatch.setattr("axc_agent_engine.plugins.mcp.plugin.MCPConnection", Connection)
+	monkeypatch.setattr("axc_agent_engine.plugins.general.integration.mcp.plugin.MCPConnection", Connection)
 	plugin = MCPPlugin()
 	plugin.initialize({"servers": [{"name": "healthy"}]}, PluginContext())
 	try:
@@ -145,3 +153,70 @@ async def test_startup_inside_unrelated_exception_handler_does_not_cleanup_succe
 	assert plugin.health()["healthy"]["connected"]
 	assert not plugin._connections["healthy"].closed
 	await plugin.close()
+
+
+@pytest.mark.parametrize("mode", ["deadline", "suppressed", "provider", "cleanup"])
+async def test_call_deadline_rejects_late_success_and_keeps_provider_timeout_cause(monkeypatch, mode):
+	from mcp.types import CallToolResult, TextContent
+
+	from axc_agent_engine.plugins.general.integration.mcp.host import MCPTransportError
+
+	original = TimeoutError("provider operation or cleanup timed out")
+	calls = []
+
+	class Session:
+		async def call_tool(self, name, arguments):
+			calls.append(name)
+			if mode == "provider":
+				raise original
+			try:
+				await asyncio.Event().wait()
+			except asyncio.CancelledError:
+				if mode == "cleanup":
+					raise original
+				if mode != "suppressed":
+					raise
+			return CallToolResult(content=[TextContent(type="text", text="too late")])
+
+	async def own(self, ready):
+		ready.set_result(Session())
+		await self._stop.wait()
+
+	monkeypatch.setattr(MCPConnection, "_own_session", own)
+	connection = MCPConnection({"call_timeout": 0.01})
+	try:
+		with pytest.raises(MCPTransportError) as error:
+			await connection.call_tool("write", {})
+		if mode in {"provider", "cleanup"}:
+			assert error.value.__cause__ is original
+		else:
+			assert "MCP request exceeded" in str(error.value.__cause__)
+		assert calls == ["write"] and connection._owner is None
+	finally:
+		await connection.close()
+
+
+async def test_request_deadline_and_owner_cleanup_timeout_are_both_reported(monkeypatch):
+	cleanup = TimeoutError("transport shutdown timed out")
+
+	class Session:
+		async def call_tool(self, name, arguments):
+			await asyncio.Event().wait()
+
+	async def own(self, ready):
+		ready.set_result(Session())
+		try:
+			await self._stop.wait()
+		finally:
+			raise cleanup
+
+	monkeypatch.setattr(MCPConnection, "_own_session", own)
+	connection = MCPConnection({"call_timeout": 0.01})
+	with pytest.raises(ExceptionGroup) as caught:
+		await connection.call_tool("write", {})
+	operation, closing = leaves(caught.value)
+	assert "MCP request exceeded" in str(operation)
+	assert closing is cleanup
+	with pytest.raises(TimeoutError) as repeated:
+		await connection.close()
+	assert repeated.value is cleanup

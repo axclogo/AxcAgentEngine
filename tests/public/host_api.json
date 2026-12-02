@@ -1,0 +1,6654 @@
+{
+  "exports": [
+    "CodeActPlugin",
+    "EOPlugin",
+    "LocalPythonProgramExecutor",
+    "PTCPlugin",
+    "ProgramExecutor",
+    "ProgramRequest",
+    "ProgramResult",
+    "create_host",
+    "Host",
+    "Agent",
+    "AgentTemplate",
+    "HostServices",
+    "ConcurrencyConfig",
+    "RunOptions",
+    "RunCancellation",
+    "SendMessageStatus",
+    "AgentDescription",
+    "StrategyDescription",
+    "ToolDescription",
+    "ToolCatalog",
+    "PluginRegistry",
+    "BUILTIN_PLUGINS",
+    "LLMConfig",
+    "OpenAIClient",
+    "RateLimitedProvider",
+    "LLMProvider",
+    "AgentModels",
+    "LLMMessage",
+    "LLMResponse",
+    "LLMStreamChunk",
+    "LLMUsage",
+    "ToolNameMappingConfig",
+    "Event",
+    "EventType",
+    "Session",
+    "RewindResult",
+    "CompactionState",
+    "Checkpoint",
+    "CheckpointData",
+    "CheckpointStoreStats",
+    "CheckpointStatus",
+    "CheckpointStore",
+    "ForkedRun",
+    "ForkFailure",
+    "ForkCleanupResult",
+    "fork_failure_of",
+    "InteractionChannel",
+    "InteractionMessage",
+    "ApprovalRequest",
+    "QuestionRequest",
+    "RequestClosed",
+    "RunClosed",
+    "ApprovalReply",
+    "QuestionReply",
+    "InteractionReply",
+    "BuiltinToolsPlugin",
+    "CollaborationPlugin",
+    "CompressPlugin",
+    "CostStatisticsPlugin",
+    "GraphPlugin",
+    "HooksPlugin",
+    "HumanInTheLoopPlugin",
+    "KnowledgePlugin",
+    "MCPPlugin",
+    "MemoryPlugin",
+    "OutputFormatPlugin",
+    "PORPlugin",
+    "PostProcessPlugin",
+    "ReActPlugin",
+    "ReflexionPlugin",
+    "RepetitionGuardPlugin",
+    "RiskGuardPlugin",
+    "SafetyPlugin",
+    "SessionsPlugin",
+    "SkillPlugin",
+    "SwarmPlugin",
+    "TracingPlugin",
+    "task_runtime_plugin",
+    "TaskRuntime",
+    "Requirements",
+    "TaskResources",
+    "TaskRunIdentity",
+    "TaskRunOptionsFactory",
+    "TaskStatus",
+    "AttemptStatus",
+    "SettlementStatus",
+    "EffectResolution",
+    "RequirementVersion",
+    "RequirementCheck",
+    "RequirementRef",
+    "Constraint",
+    "RequirementRevision",
+    "ArtifactRef",
+    "AcceptanceCheck",
+    "ExecutionPolicy",
+    "WorkspaceSpec",
+    "WorkspaceRecord",
+    "TaskContract",
+    "CandidateOutput",
+    "TaskResult",
+    "TaskSubmission",
+    "ContextManifest",
+    "VerificationRecord",
+    "TaskEffect",
+    "ToolObservation",
+    "ReconciliationEvidence",
+    "EffectObservation",
+    "ReconciliationProposal",
+    "ReconciliationApproval",
+    "ReconciliationRecord",
+    "ReconciliationRun",
+    "BranchReplacement",
+    "AttemptRecord",
+    "TaskRecord",
+    "TaskEvent",
+    "TaskLease",
+    "VerifierRegistry",
+    "VerificationInput",
+    "Verifier",
+    "result_hash",
+    "canonical_json",
+    "TaskStore",
+    "TaskArtifactStore",
+    "WorkspaceProvider",
+    "WorkspaceHandle",
+    "InMemoryTaskStore",
+    "SQLiteTaskStore",
+    "InMemoryTaskArtifactStore",
+    "FileTaskArtifactStore",
+    "GitWorktreeProvider",
+    "InMemoryCheckpointStore",
+    "InMemoryKVStore",
+    "InMemoryMessagePersistence",
+    "InMemorySpanStore",
+    "InMemoryMessageBus",
+    "InMemoryVectorStore",
+    "InMemoryArtifactStore",
+    "KVStore",
+    "MessagePersistence",
+    "SpanStore",
+    "MessageBus",
+    "AuditSink",
+    "VectorStore",
+    "VectorSearchMatch",
+    "ArtifactStore",
+    "ArtifactLifetime",
+    "ArtifactStats",
+    "ArtifactCollectionResult",
+    "ArtifactRead",
+    "ArtifactSearchMatch",
+    "ToolArtifactRef",
+    "PolicyEvaluator",
+    "PolicyRequest",
+    "PolicyDecision",
+    "AuditEvent",
+    "AuditEventType",
+    "InMemoryAuditSink",
+    "WorkspaceCommandExecutor",
+    "ToolDeclaration",
+    "CapabilityDeclaration",
+    "PluginDeclaration",
+    "CommandExecutor",
+    "CommandSpec",
+    "CommandResult",
+    "InputProvider",
+    "InputProviderResult",
+    "AxcError",
+    "InvalidArgumentError",
+    "NotFoundError",
+    "StateConflictError",
+    "HostActionRequiredError",
+    "MissingServiceError",
+    "ConfigError",
+    "SchemaError",
+    "PluginError",
+    "PluginLoadError",
+    "PluginInitError",
+    "LLMError",
+    "ProviderError",
+    "RetryableProviderError",
+    "ProviderAuthError",
+    "ProviderBadRequestError",
+    "ProviderContractError",
+    "LLMTimeoutError",
+    "ExecutionError",
+    "MaxRoundsError",
+    "ExecutionCancelledError",
+    "ExecutionTimeoutError",
+    "ToolError",
+    "ResourceError",
+    "ResourceNotFoundError",
+    "ResourceTypeError",
+    "DuplicateResourceError",
+    "ToolNameMappingError",
+    "InteractionRequestClosedError",
+    "InteractionTimeoutError",
+    "RuntimeInitializationError",
+    "TaskErrorCode",
+    "TaskError",
+    "InvalidTaskError",
+    "TaskNotFoundError",
+    "TaskConflictError",
+    "TaskHostActionRequiredError",
+    "TaskWaitTimeoutError",
+    "CorrectableTaskError",
+    "TaskExecutionError"
+  ],
+  "functions": {
+    "create_host": {
+      "parameters": [
+        {
+          "name": "resources",
+          "kind": "KEYWORD_ONLY",
+          "type": "None | dict[str, object]",
+          "default": "None"
+        },
+        {
+          "name": "concurrency",
+          "kind": "KEYWORD_ONLY",
+          "type": "ConcurrencyConfig | None",
+          "default": "None"
+        },
+        {
+          "name": "plugin_registry",
+          "kind": "KEYWORD_ONLY",
+          "type": "None | PluginRegistry",
+          "default": "None"
+        },
+        {
+          "name": "runtime_plugins",
+          "kind": "KEYWORD_ONLY",
+          "type": "Sequence[Plugin]",
+          "default": "()"
+        },
+        {
+          "name": "services",
+          "kind": "KEYWORD_ONLY",
+          "type": "HostServices | None",
+          "default": "None"
+        }
+      ],
+      "return": "Host"
+    },
+    "fork_failure_of": {
+      "parameters": [
+        {
+          "name": "error",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "BaseException"
+        }
+      ],
+      "return": "ForkFailure | None"
+    },
+    "task_runtime_plugin": {
+      "parameters": [
+        {
+          "name": "resources",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "TaskResources"
+        }
+      ],
+      "return": "Plugin"
+    },
+    "result_hash": {
+      "parameters": [
+        {
+          "name": "result",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "TaskResult"
+        }
+      ],
+      "return": "str"
+    },
+    "canonical_json": {
+      "parameters": [
+        {
+          "name": "value",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "Any"
+        }
+      ],
+      "return": "str"
+    }
+  },
+  "data": {
+    "ProgramRequest": {
+      "code": {
+        "type": "str",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "workspace": {
+        "type": "str",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "timeout": {
+        "type": "float",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "60",
+        "factory": null
+      },
+      "max_output_bytes": {
+        "type": "int",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "65536",
+        "factory": null
+      }
+    },
+    "ProgramResult": {
+      "stdout": {
+        "type": "str",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "stderr": {
+        "type": "str",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "exit_code": {
+        "type": "int",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      }
+    },
+    "HostServices": {
+      "checkpoint_store": {
+        "type": "CheckpointStore | None",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "None",
+        "factory": null
+      },
+      "message_store": {
+        "type": "MessagePersistence | None",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "None",
+        "factory": null
+      },
+      "kv_store": {
+        "type": "KVStore | None",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "None",
+        "factory": null
+      },
+      "span_store": {
+        "type": "None | SpanStore",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "None",
+        "factory": null
+      },
+      "artifact_store": {
+        "type": "ArtifactStore | None",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "None",
+        "factory": null
+      },
+      "audit_sink": {
+        "type": "AuditSink | None",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "None",
+        "factory": null
+      },
+      "message_bus": {
+        "type": "MessageBus | None",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "None",
+        "factory": null
+      },
+      "command_executor": {
+        "type": "CommandExecutor | None",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "None",
+        "factory": null
+      },
+      "policy_evaluator": {
+        "type": "None | PolicyEvaluator",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "None",
+        "factory": null
+      },
+      "input_provider": {
+        "type": "InputProvider | None",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "None",
+        "factory": null
+      }
+    },
+    "ConcurrencyConfig": {
+      "max_concurrent_runs": {
+        "type": "None | int",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "None",
+        "factory": null
+      },
+      "queue_timeout": {
+        "type": "None | float",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "None",
+        "factory": null
+      }
+    },
+    "RunOptions": {
+      "run_id": {
+        "type": "None | str",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "None",
+        "factory": null
+      },
+      "stream_idle_timeout": {
+        "type": "None | int",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "None",
+        "factory": null
+      },
+      "interaction_channel": {
+        "type": "InteractionChannel | None",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "None",
+        "factory": null
+      },
+      "stream": {
+        "type": "None | bool",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "None",
+        "factory": null
+      },
+      "model_options": {
+        "type": "dict[str, Any]",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": null,
+        "factory": "dict"
+      },
+      "metadata": {
+        "type": "dict[str, Any]",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": null,
+        "factory": "dict"
+      }
+    },
+    "RunCancellation": {
+      "run_id": {
+        "type": "str",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "reason": {
+        "type": "str",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "already_cancelled": {
+        "type": "bool",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      }
+    },
+    "AgentDescription": {
+      "name": {
+        "type": "str",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "strategy": {
+        "type": "StrategyDescription",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "plugins": {
+        "type": "tuple[str, Ellipsis]",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "allowed_capabilities": {
+        "type": "tuple[str, Ellipsis]",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "policy": {
+        "type": "str",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "tools": {
+        "type": "tuple[ToolDescription, Ellipsis]",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      }
+    },
+    "StrategyDescription": {
+      "name": {
+        "type": "str",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "reason": {
+        "type": "str",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "state_version": {
+        "type": "int",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "settings": {
+        "type": "dict[str, Any]",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      }
+    },
+    "ToolDescription": {
+      "name": {
+        "type": "str",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "capability": {
+        "type": "str",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "capability_allowed": {
+        "type": "None | bool",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "risk_level": {
+        "type": "str",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "deferred": {
+        "type": "bool",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      }
+    },
+    "ToolCatalog": {},
+    "LLMConfig": {
+      "base_url": {
+        "type": "str",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "api_key": {
+        "type": "str",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "model": {
+        "type": "str",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "temperature": {
+        "type": "float",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "0.7",
+        "factory": null
+      },
+      "max_tokens": {
+        "type": "None | int",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "None",
+        "factory": null
+      },
+      "timeout": {
+        "type": "int",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "120",
+        "factory": null
+      },
+      "extra_params": {
+        "type": "dict[str, Any]",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": null,
+        "factory": "dict"
+      },
+      "tool_name_mapping": {
+        "type": "None | ToolNameMappingConfig",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": null,
+        "factory": "ToolNameMappingConfig"
+      },
+      "max_concurrent_requests": {
+        "type": "None | int",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "None",
+        "factory": null
+      },
+      "requests_per_minute": {
+        "type": "None | int",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "None",
+        "factory": null
+      },
+      "rate_limit_queue_timeout": {
+        "type": "None | float",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "None",
+        "factory": null
+      }
+    },
+    "AgentModels": {
+      "default": {
+        "type": "LLMProvider",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "utility": {
+        "type": "LLMProvider | None",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "None",
+        "factory": null
+      },
+      "fallback": {
+        "type": "LLMProvider | None",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "None",
+        "factory": null
+      }
+    },
+    "LLMMessage": {
+      "role": {
+        "type": "Literal['system', 'developer', 'user', 'assistant', 'tool']",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "'assistant'",
+        "factory": null
+      },
+      "content": {
+        "type": "list[dict[str, Any]] | str",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "''",
+        "factory": null
+      },
+      "tool_calls": {
+        "type": "list[dict[str, Any]]",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": null,
+        "factory": "list"
+      },
+      "tool_call_id": {
+        "type": "None | str",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "None",
+        "factory": null
+      },
+      "name": {
+        "type": "None | str",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "None",
+        "factory": null
+      },
+      "raw": {
+        "type": "dict[str, Any]",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": null,
+        "factory": "dict"
+      }
+    },
+    "LLMResponse": {
+      "message": {
+        "type": "LLMMessage",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": null,
+        "factory": "LLMMessage"
+      },
+      "usage": {
+        "type": "LLMUsage",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": null,
+        "factory": "LLMUsage"
+      },
+      "raw": {
+        "type": "Any",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "None",
+        "factory": null
+      }
+    },
+    "LLMStreamChunk": {
+      "content_delta": {
+        "type": "str",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "''",
+        "factory": null
+      },
+      "thinking_delta": {
+        "type": "str",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "''",
+        "factory": null
+      },
+      "tool_call_delta": {
+        "type": "None | dict[str, Any]",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "None",
+        "factory": null
+      },
+      "usage": {
+        "type": "LLMUsage | None",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "None",
+        "factory": null
+      },
+      "finish_reason": {
+        "type": "None | str",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "None",
+        "factory": null
+      },
+      "metadata": {
+        "type": "dict[str, Any]",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": null,
+        "factory": "dict"
+      },
+      "raw": {
+        "type": "Any",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "None",
+        "factory": null
+      }
+    },
+    "LLMUsage": {
+      "input_tokens": {
+        "type": "int",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "0",
+        "factory": null
+      },
+      "output_tokens": {
+        "type": "int",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "0",
+        "factory": null
+      },
+      "cached_tokens": {
+        "type": "int",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "0",
+        "factory": null
+      }
+    },
+    "ToolNameMappingConfig": {
+      "pattern": {
+        "type": "str",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "'^[a-zA-Z0-9_-]{1,64}$'",
+        "factory": null
+      },
+      "replacement": {
+        "type": "str",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "'_'",
+        "factory": null
+      },
+      "max_length": {
+        "type": "int",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "64",
+        "factory": null
+      },
+      "collision": {
+        "type": "str",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "'hash_suffix'",
+        "factory": null
+      },
+      "case": {
+        "type": "str",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "'preserve'",
+        "factory": null
+      }
+    },
+    "Event": {
+      "type": {
+        "type": "EventType",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "content": {
+        "type": "str",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "''",
+        "factory": null
+      },
+      "tool_name": {
+        "type": "str",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "''",
+        "factory": null
+      },
+      "tool_call_id": {
+        "type": "str",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "''",
+        "factory": null
+      },
+      "arguments": {
+        "type": "dict[str, Any]",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": null,
+        "factory": "dict"
+      },
+      "step_id": {
+        "type": "int",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "0",
+        "factory": null
+      },
+      "steps": {
+        "type": "list[dict[str, Any]]",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": null,
+        "factory": "list"
+      },
+      "metadata": {
+        "type": "dict[str, Any]",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": null,
+        "factory": "dict"
+      }
+    },
+    "Session": {
+      "session_id": {
+        "type": "str",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "messages": {
+        "type": "list[dict[str, Any]]",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": null,
+        "factory": "list"
+      },
+      "metadata": {
+        "type": "dict[str, Any]",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": null,
+        "factory": "dict"
+      }
+    },
+    "RewindResult": {
+      "removed_messages": {
+        "type": "int",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "kept_messages": {
+        "type": "int",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      }
+    },
+    "CompactionState": {
+      "summary": {
+        "type": "str",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "rounds_covered": {
+        "type": "int",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "round_count": {
+        "type": "int",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "updated_at": {
+        "type": "float",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      }
+    },
+    "Checkpoint": {
+      "run_id": {
+        "type": "str",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "id": {
+        "type": "str",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": null,
+        "factory": "<lambda>"
+      },
+      "sequence": {
+        "type": "int",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "0",
+        "factory": null
+      },
+      "status": {
+        "type": "CheckpointStatus",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "<CheckpointStatus.RUNNING: 'running'>",
+        "factory": null
+      },
+      "kind": {
+        "type": "str",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "'round'",
+        "factory": null
+      },
+      "state": {
+        "type": "dict[str, Any]",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": null,
+        "factory": "dict"
+      },
+      "metadata": {
+        "type": "dict[str, Any]",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": null,
+        "factory": "dict"
+      },
+      "created_at": {
+        "type": "float",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": null,
+        "factory": "time"
+      }
+    },
+    "CheckpointData": {
+      "id": {
+        "type": "str",
+        "required": true
+      },
+      "run_id": {
+        "type": "str",
+        "required": true
+      },
+      "sequence": {
+        "type": "int",
+        "required": true
+      },
+      "status": {
+        "type": "str",
+        "required": true
+      },
+      "kind": {
+        "type": "str",
+        "required": true
+      },
+      "state": {
+        "type": "dict[str, Any]",
+        "required": true
+      },
+      "metadata": {
+        "type": "dict[str, Any]",
+        "required": true
+      },
+      "created_at": {
+        "type": "float",
+        "required": true
+      }
+    },
+    "CheckpointStoreStats": {
+      "runs": {
+        "type": "int",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "checkpoints": {
+        "type": "int",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "max_runs": {
+        "type": "None | int",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "max_checkpoints_per_run": {
+        "type": "None | int",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      }
+    },
+    "ForkedRun": {
+      "run_id": {
+        "type": "str",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "session_id": {
+        "type": "str",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      }
+    },
+    "ForkFailure": {
+      "branch_run_id": {
+        "type": "str",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "branch_session_id": {
+        "type": "str",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "source_run_id": {
+        "type": "str",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "source_checkpoint_id": {
+        "type": "str",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "cause": {
+        "type": "str",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "rollback_error": {
+        "type": "str",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "''",
+        "factory": null
+      },
+      "checkpoint_written": {
+        "type": "None | bool",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "None",
+        "factory": null
+      },
+      "session_written": {
+        "type": "None | bool",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "None",
+        "factory": null
+      },
+      "cleaned": {
+        "type": "bool",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "False",
+        "factory": null
+      }
+    },
+    "ForkCleanupResult": {
+      "branch_run_id": {
+        "type": "str",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "branch_session_id": {
+        "type": "str",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "cleaned": {
+        "type": "bool",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "checkpoint_removed": {
+        "type": "bool",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "session_removed": {
+        "type": "bool",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "errors": {
+        "type": "tuple[str, Ellipsis]",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "()",
+        "factory": null
+      }
+    },
+    "ApprovalRequest": {
+      "type": {
+        "type": "Literal['approval_request']",
+        "required": true
+      },
+      "request_id": {
+        "type": "str",
+        "required": true
+      },
+      "tool_name": {
+        "type": "str",
+        "required": true
+      },
+      "arguments": {
+        "type": "NotRequired[dict[str, Any]]",
+        "required": false
+      },
+      "risk_level": {
+        "type": "NotRequired[str]",
+        "required": false
+      },
+      "file_changes": {
+        "type": "NotRequired[list[dict[str, Any]]]",
+        "required": false
+      },
+      "reconciliation": {
+        "type": "NotRequired[dict[str, Any]]",
+        "required": false
+      }
+    },
+    "QuestionRequest": {
+      "type": {
+        "type": "Literal['question']",
+        "required": true
+      },
+      "request_id": {
+        "type": "str",
+        "required": true
+      },
+      "question": {
+        "type": "str",
+        "required": true
+      },
+      "options": {
+        "type": "NotRequired[list[str]]",
+        "required": false
+      }
+    },
+    "RequestClosed": {
+      "type": {
+        "type": "Literal['request_closed']",
+        "required": true
+      },
+      "request_id": {
+        "type": "str",
+        "required": true
+      },
+      "reason": {
+        "type": "Literal['timeout', 'run_cancelled', 'run_finished']",
+        "required": true
+      }
+    },
+    "RunClosed": {
+      "type": {
+        "type": "Literal['run_closed']",
+        "required": true
+      }
+    },
+    "ApprovalReply": {
+      "approved": {
+        "type": "bool",
+        "required": true
+      },
+      "reason": {
+        "type": "NotRequired[str]",
+        "required": false
+      }
+    },
+    "QuestionReply": {
+      "answer": {
+        "type": "str",
+        "required": true
+      }
+    },
+    "InteractionReply": {
+      "request_id": {
+        "type": "str",
+        "required": true
+      },
+      "approved": {
+        "type": "NotRequired[bool]",
+        "required": false
+      },
+      "reason": {
+        "type": "NotRequired[str]",
+        "required": false
+      },
+      "answer": {
+        "type": "NotRequired[str]",
+        "required": false
+      }
+    },
+    "TaskResources": {
+      "scope_id": {
+        "type": "str",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "store": {
+        "type": "TaskStore",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "artifacts": {
+        "type": "TaskArtifactStore",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "verifiers": {
+        "type": "VerifierRegistry",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "max_concurrent": {
+        "type": "int",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "4",
+        "factory": null
+      },
+      "worker_id": {
+        "type": "None | str",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "None",
+        "factory": null
+      },
+      "workspaces": {
+        "type": "None | WorkspaceProvider",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "None",
+        "factory": null
+      },
+      "run_options": {
+        "type": "None | TaskRunOptionsFactory",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "None",
+        "factory": null
+      }
+    },
+    "TaskRunIdentity": {
+      "scope_id": {
+        "type": "str",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "task_id": {
+        "type": "str",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "root_task_id": {
+        "type": "str",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "attempt_id": {
+        "type": "str",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "run_id": {
+        "type": "str",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "kind": {
+        "type": "Literal['execution', 'reconciliation']",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      }
+    },
+    "RequirementVersion": {
+      "protocol_version": {
+        "type": "Literal[1]",
+        "required": false,
+        "default": "1",
+        "factory": null
+      },
+      "task_id": {
+        "type": "Annotated[str, MinLen(min_length=1), MaxLen(max_length=200), _PydanticGeneralMetadata(pattern='^[A-Za-z0-9_.:-]+$')]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "requirement_id": {
+        "type": "Annotated[str, MinLen(min_length=1), MaxLen(max_length=200), _PydanticGeneralMetadata(pattern='^[A-Za-z0-9_.:-]+$')]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "revision": {
+        "type": "Annotated[int, Ge(ge=1)]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "latest_revision": {
+        "type": "Annotated[int, Ge(ge=1)]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      }
+    },
+    "RequirementCheck": {
+      "protocol_version": {
+        "type": "Literal[1]",
+        "required": false,
+        "default": "1",
+        "factory": null
+      },
+      "task_id": {
+        "type": "Annotated[str, MinLen(min_length=1), MaxLen(max_length=200), _PydanticGeneralMetadata(pattern='^[A-Za-z0-9_.:-]+$')]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "versions": {
+        "type": "tuple[RequirementVersion, Ellipsis]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      }
+    },
+    "RequirementRef": {
+      "protocol_version": {
+        "type": "Literal[1]",
+        "required": false,
+        "default": "1",
+        "factory": null
+      },
+      "requirement_id": {
+        "type": "Annotated[str, MinLen(min_length=1), MaxLen(max_length=200), _PydanticGeneralMetadata(pattern='^[A-Za-z0-9_.:-]+$')]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "revision": {
+        "type": "Annotated[int, Ge(ge=1)]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      }
+    },
+    "Constraint": {
+      "protocol_version": {
+        "type": "Literal[1]",
+        "required": false,
+        "default": "1",
+        "factory": null
+      },
+      "constraint_id": {
+        "type": "Annotated[str, MinLen(min_length=1), MaxLen(max_length=200), _PydanticGeneralMetadata(pattern='^[A-Za-z0-9_.:-]+$')]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "text": {
+        "type": "Annotated[str, MinLen(min_length=1), _PydanticGeneralMetadata(pattern='\\\\S')]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "kind": {
+        "type": "Literal['semantic', 'allowed_paths', 'forbidden_capabilities']",
+        "required": false,
+        "default": "'semantic'",
+        "factory": null
+      },
+      "values": {
+        "type": "tuple[str, Ellipsis]",
+        "required": false,
+        "default": "()",
+        "factory": null
+      }
+    },
+    "RequirementRevision": {
+      "protocol_version": {
+        "type": "Literal[1]",
+        "required": false,
+        "default": "1",
+        "factory": null
+      },
+      "scope_id": {
+        "type": "Annotated[str, MinLen(min_length=1), MaxLen(max_length=200), _PydanticGeneralMetadata(pattern='^[A-Za-z0-9_.:-]+$')]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "requirement_id": {
+        "type": "Annotated[str, MinLen(min_length=1), MaxLen(max_length=200), _PydanticGeneralMetadata(pattern='^[A-Za-z0-9_.:-]+$')]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "revision": {
+        "type": "Annotated[int, Ge(ge=1)]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "source_text": {
+        "type": "Annotated[str, MinLen(min_length=1), _PydanticGeneralMetadata(pattern='\\\\S')]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "constraints": {
+        "type": "tuple[Constraint, Ellipsis]",
+        "required": false,
+        "default": "()",
+        "factory": null
+      },
+      "unresolved": {
+        "type": "tuple[str, Ellipsis]",
+        "required": false,
+        "default": "()",
+        "factory": null
+      }
+    },
+    "ArtifactRef": {
+      "protocol_version": {
+        "type": "Literal[1]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "scope_id": {
+        "type": "Annotated[str, MinLen(min_length=1), MaxLen(max_length=200), _PydanticGeneralMetadata(pattern='^[A-Za-z0-9_.:-]+$')]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "artifact_id": {
+        "type": "Annotated[str, _PydanticGeneralMetadata(pattern='^[a-f0-9]{64}$')]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "content_hash": {
+        "type": "Annotated[str, _PydanticGeneralMetadata(pattern='^[a-f0-9]{64}$')]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "size": {
+        "type": "Annotated[int, Ge(ge=0)]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "media_type": {
+        "type": "Annotated[str, MinLen(min_length=1), _PydanticGeneralMetadata(pattern='\\\\S')]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "producer_task_id": {
+        "type": "Annotated[str, MinLen(min_length=1), MaxLen(max_length=200), _PydanticGeneralMetadata(pattern='^[A-Za-z0-9_.:-]+$')]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "producer_attempt_id": {
+        "type": "Annotated[str, MinLen(min_length=1), MaxLen(max_length=200), _PydanticGeneralMetadata(pattern='^[A-Za-z0-9_.:-]+$')]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      }
+    },
+    "AcceptanceCheck": {
+      "protocol_version": {
+        "type": "Literal[1]",
+        "required": false,
+        "default": "1",
+        "factory": null
+      },
+      "check_id": {
+        "type": "Annotated[str, MinLen(min_length=1), MaxLen(max_length=200), _PydanticGeneralMetadata(pattern='^[A-Za-z0-9_.:-]+$')]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "verifier_id": {
+        "type": "Annotated[str, MinLen(min_length=1), MaxLen(max_length=200), _PydanticGeneralMetadata(pattern='^[A-Za-z0-9_.:-]+$')]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "requirement_ids": {
+        "type": "Annotated[tuple[Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MinLen(min_length=1), MaxLen(max_length=200), _PydanticGeneralMetadata(pattern='^[A-Za-z0-9_.:-]+$')])], Ellipsis], MinLen(min_length=1)]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "rule": {
+        "type": "dict[str, JsonValue]",
+        "required": false,
+        "default": "PydanticUndefined",
+        "factory": "dict"
+      }
+    },
+    "ExecutionPolicy": {
+      "protocol_version": {
+        "type": "Literal[1]",
+        "required": false,
+        "default": "1",
+        "factory": null
+      },
+      "max_result_submissions": {
+        "type": "Annotated[int, Ge(ge=1), Le(le=100)]",
+        "required": false,
+        "default": "3",
+        "factory": null
+      },
+      "max_attempts": {
+        "type": "Annotated[int, Ge(ge=1), Le(le=100)]",
+        "required": false,
+        "default": "1",
+        "factory": null
+      },
+      "max_depth": {
+        "type": "Annotated[int, Ge(ge=1), Le(le=100)]",
+        "required": false,
+        "default": "5",
+        "factory": null
+      },
+      "max_children": {
+        "type": "Annotated[int, Ge(ge=0), Le(le=1000)]",
+        "required": false,
+        "default": "20",
+        "factory": null
+      },
+      "max_total_tasks": {
+        "type": "Annotated[int, Ge(ge=1), Le(le=100000)]",
+        "required": false,
+        "default": "1000",
+        "factory": null
+      },
+      "execution_timeout_seconds": {
+        "type": "Annotated[int, Ge(ge=1), Le(le=86400)]",
+        "required": false,
+        "default": "600",
+        "factory": null
+      },
+      "lease_seconds": {
+        "type": "Annotated[int, Ge(ge=1), Le(le=3600)]",
+        "required": false,
+        "default": "60",
+        "factory": null
+      },
+      "required_input_bytes": {
+        "type": "Annotated[int, Ge(ge=1)]",
+        "required": false,
+        "default": "64000",
+        "factory": null
+      }
+    },
+    "WorkspaceSpec": {
+      "protocol_version": {
+        "type": "Literal[1]",
+        "required": false,
+        "default": "1",
+        "factory": null
+      },
+      "base_revision": {
+        "type": "Annotated[str, _PydanticGeneralMetadata(pattern='^(?:[a-f0-9]{40}|[a-f0-9]{64})$')]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "allowed_paths": {
+        "type": "Annotated[tuple[Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MinLen(min_length=1), _PydanticGeneralMetadata(pattern='\\\\S')])], Ellipsis], MinLen(min_length=1)]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "apply_dependency_patches": {
+        "type": "bool",
+        "required": false,
+        "default": "False",
+        "factory": null
+      }
+    },
+    "WorkspaceRecord": {
+      "protocol_version": {
+        "type": "Literal[1]",
+        "required": false,
+        "default": "1",
+        "factory": null
+      },
+      "root": {
+        "type": "Annotated[str, MinLen(min_length=1), _PydanticGeneralMetadata(pattern='\\\\S')]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "base_revision": {
+        "type": "Annotated[str, MinLen(min_length=1), _PydanticGeneralMetadata(pattern='\\\\S')]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "contains_effects": {
+        "type": "bool",
+        "required": false,
+        "default": "False",
+        "factory": null
+      },
+      "allowed_paths": {
+        "type": "tuple[tuple[str, Ellipsis], Ellipsis]",
+        "required": false,
+        "default": "()",
+        "factory": null
+      },
+      "release_status": {
+        "type": "Literal['available', 'releasing', 'released']",
+        "required": false,
+        "default": "'available'",
+        "factory": null
+      },
+      "patch": {
+        "type": "ArtifactRef | None",
+        "required": false,
+        "default": "None",
+        "factory": null
+      }
+    },
+    "TaskContract": {
+      "protocol_version": {
+        "type": "Literal[1]",
+        "required": false,
+        "default": "1",
+        "factory": null
+      },
+      "scope_id": {
+        "type": "Annotated[str, MinLen(min_length=1), MaxLen(max_length=200), _PydanticGeneralMetadata(pattern='^[A-Za-z0-9_.:-]+$')]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "task_id": {
+        "type": "Annotated[str, MinLen(min_length=1), MaxLen(max_length=200), _PydanticGeneralMetadata(pattern='^[A-Za-z0-9_.:-]+$')]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "agent_name": {
+        "type": "Annotated[str, MinLen(min_length=1), MaxLen(max_length=200), _PydanticGeneralMetadata(pattern='^[A-Za-z0-9_.:-]+$')]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "objective": {
+        "type": "Annotated[str, MinLen(min_length=1), _PydanticGeneralMetadata(pattern='\\\\S')]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "requirements": {
+        "type": "Annotated[tuple[RequirementRef, Ellipsis], MinLen(min_length=1)]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "constraints": {
+        "type": "tuple[Constraint, Ellipsis]",
+        "required": false,
+        "default": "()",
+        "factory": null
+      },
+      "dependencies": {
+        "type": "tuple[Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MinLen(min_length=1), MaxLen(max_length=200), _PydanticGeneralMetadata(pattern='^[A-Za-z0-9_.:-]+$')])], Ellipsis]",
+        "required": false,
+        "default": "()",
+        "factory": null
+      },
+      "parent_task_id": {
+        "type": "Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MinLen(min_length=1), MaxLen(max_length=200), _PydanticGeneralMetadata(pattern='^[A-Za-z0-9_.:-]+$')])] | None",
+        "required": false,
+        "default": "None",
+        "factory": null
+      },
+      "parent_attempt_id": {
+        "type": "Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MinLen(min_length=1), MaxLen(max_length=200), _PydanticGeneralMetadata(pattern='^[A-Za-z0-9_.:-]+$')])] | None",
+        "required": false,
+        "default": "None",
+        "factory": null
+      },
+      "inputs": {
+        "type": "tuple[ArtifactRef, Ellipsis]",
+        "required": false,
+        "default": "()",
+        "factory": null
+      },
+      "output_schema": {
+        "type": "dict[str, JsonValue]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "checks": {
+        "type": "Annotated[tuple[AcceptanceCheck, Ellipsis], MinLen(min_length=1)]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "policy": {
+        "type": "ExecutionPolicy",
+        "required": false,
+        "default": "PydanticUndefined",
+        "factory": "ExecutionPolicy"
+      },
+      "workspace": {
+        "type": "None | WorkspaceSpec",
+        "required": false,
+        "default": "None",
+        "factory": null
+      }
+    },
+    "CandidateOutput": {
+      "protocol_version": {
+        "type": "Literal[1]",
+        "required": false,
+        "default": "1",
+        "factory": null
+      },
+      "output": {
+        "type": "JsonValue",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "completed_requirements": {
+        "type": "tuple[Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MinLen(min_length=1), MaxLen(max_length=200), _PydanticGeneralMetadata(pattern='^[A-Za-z0-9_.:-]+$')])], Ellipsis]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "unfulfilled_requirements": {
+        "type": "tuple[Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MinLen(min_length=1), MaxLen(max_length=200), _PydanticGeneralMetadata(pattern='^[A-Za-z0-9_.:-]+$')])], Ellipsis]",
+        "required": false,
+        "default": "()",
+        "factory": null
+      },
+      "artifacts": {
+        "type": "tuple[ArtifactRef, Ellipsis]",
+        "required": false,
+        "default": "()",
+        "factory": null
+      }
+    },
+    "TaskResult": {
+      "protocol_version": {
+        "type": "Literal[1]",
+        "required": false,
+        "default": "1",
+        "factory": null
+      },
+      "output": {
+        "type": "JsonValue",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "completed_requirements": {
+        "type": "tuple[Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MinLen(min_length=1), MaxLen(max_length=200), _PydanticGeneralMetadata(pattern='^[A-Za-z0-9_.:-]+$')])], Ellipsis]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "unfulfilled_requirements": {
+        "type": "tuple[Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MinLen(min_length=1), MaxLen(max_length=200), _PydanticGeneralMetadata(pattern='^[A-Za-z0-9_.:-]+$')])], Ellipsis]",
+        "required": false,
+        "default": "()",
+        "factory": null
+      },
+      "artifacts": {
+        "type": "tuple[ArtifactRef, Ellipsis]",
+        "required": false,
+        "default": "()",
+        "factory": null
+      },
+      "task_id": {
+        "type": "Annotated[str, MinLen(min_length=1), MaxLen(max_length=200), _PydanticGeneralMetadata(pattern='^[A-Za-z0-9_.:-]+$')]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "attempt_id": {
+        "type": "Annotated[str, MinLen(min_length=1), MaxLen(max_length=200), _PydanticGeneralMetadata(pattern='^[A-Za-z0-9_.:-]+$')]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "contract_hash": {
+        "type": "Annotated[str, _PydanticGeneralMetadata(pattern='^[a-f0-9]{64}$')]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      }
+    },
+    "TaskSubmission": {
+      "protocol_version": {
+        "type": "Literal[1]",
+        "required": false,
+        "default": "1",
+        "factory": null
+      },
+      "contract": {
+        "type": "TaskContract",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "idempotency_key": {
+        "type": "Annotated[str, MinLen(min_length=1), MaxLen(max_length=200), _PydanticGeneralMetadata(pattern='^[A-Za-z0-9_.:-]+$')]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      }
+    },
+    "ContextManifest": {
+      "protocol_version": {
+        "type": "Literal[1]",
+        "required": false,
+        "default": "1",
+        "factory": null
+      },
+      "task_id": {
+        "type": "Annotated[str, MinLen(min_length=1), MaxLen(max_length=200), _PydanticGeneralMetadata(pattern='^[A-Za-z0-9_.:-]+$')]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "attempt_id": {
+        "type": "Annotated[str, MinLen(min_length=1), MaxLen(max_length=200), _PydanticGeneralMetadata(pattern='^[A-Za-z0-9_.:-]+$')]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "contract_hash": {
+        "type": "Annotated[str, _PydanticGeneralMetadata(pattern='^[a-f0-9]{64}$')]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "requirements": {
+        "type": "tuple[RequirementRevision, Ellipsis]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "input_artifacts": {
+        "type": "tuple[ArtifactRef, Ellipsis]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "dependency_contexts": {
+        "type": "tuple[Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[_PydanticGeneralMetadata(pattern='^[a-f0-9]{64}$')])], Ellipsis]",
+        "required": false,
+        "default": "()",
+        "factory": null
+      },
+      "prompt_hash": {
+        "type": "Annotated[str, _PydanticGeneralMetadata(pattern='^[a-f0-9]{64}$')]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "prompt_bytes": {
+        "type": "Annotated[int, Ge(ge=0)]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "builder_version": {
+        "type": "Literal[2]",
+        "required": false,
+        "default": "2",
+        "factory": null
+      }
+    },
+    "VerificationRecord": {
+      "protocol_version": {
+        "type": "Literal[1]",
+        "required": false,
+        "default": "1",
+        "factory": null
+      },
+      "check_id": {
+        "type": "Annotated[str, MinLen(min_length=1), MaxLen(max_length=200), _PydanticGeneralMetadata(pattern='^[A-Za-z0-9_.:-]+$')]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "verifier_id": {
+        "type": "Annotated[str, MinLen(min_length=1), MaxLen(max_length=200), _PydanticGeneralMetadata(pattern='^[A-Za-z0-9_.:-]+$')]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "contract_hash": {
+        "type": "Annotated[str, _PydanticGeneralMetadata(pattern='^[a-f0-9]{64}$')]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "result_hash": {
+        "type": "Annotated[str, _PydanticGeneralMetadata(pattern='^[a-f0-9]{64}$')]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "passed": {
+        "type": "bool",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "evidence": {
+        "type": "tuple[ArtifactRef, Ellipsis]",
+        "required": false,
+        "default": "()",
+        "factory": null
+      },
+      "detail": {
+        "type": "Annotated[str, MinLen(min_length=1), _PydanticGeneralMetadata(pattern='\\\\S')]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      }
+    },
+    "TaskEffect": {
+      "protocol_version": {
+        "type": "Literal[1]",
+        "required": false,
+        "default": "1",
+        "factory": null
+      },
+      "effect_id": {
+        "type": "Annotated[str, MinLen(min_length=1), MaxLen(max_length=200), _PydanticGeneralMetadata(pattern='^[A-Za-z0-9_.:-]+$')]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "tool_name": {
+        "type": "Annotated[str, MinLen(min_length=1), _PydanticGeneralMetadata(pattern='\\\\S')]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "arguments_hash": {
+        "type": "Annotated[str, _PydanticGeneralMetadata(pattern='^[a-f0-9]{64}$')]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "arguments": {
+        "type": "dict[str, JsonValue]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "partial_result": {
+        "type": "JsonValue",
+        "required": false,
+        "default": "None",
+        "factory": null
+      },
+      "status": {
+        "type": "Literal['in_flight', 'known', 'outcome_unknown']",
+        "required": false,
+        "default": "'in_flight'",
+        "factory": null
+      },
+      "started_at": {
+        "type": "float",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "boundary": {
+        "type": "Literal['external', 'workspace']",
+        "required": false,
+        "default": "'external'",
+        "factory": null
+      }
+    },
+    "ToolObservation": {
+      "protocol_version": {
+        "type": "Literal[1]",
+        "required": false,
+        "default": "1",
+        "factory": null
+      },
+      "tool_call_id": {
+        "type": "Annotated[str, MinLen(min_length=1), _PydanticGeneralMetadata(pattern='\\\\S')]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "tool_name": {
+        "type": "Annotated[str, MinLen(min_length=1), _PydanticGeneralMetadata(pattern='\\\\S')]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "arguments": {
+        "type": "dict[str, JsonValue]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "is_read_only": {
+        "type": "Literal[True]",
+        "required": false,
+        "default": "True",
+        "factory": null
+      },
+      "started_at": {
+        "type": "float",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "blocked_versions": {
+        "type": "dict[str, int]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "success": {
+        "type": "None | bool",
+        "required": false,
+        "default": "None",
+        "factory": null
+      },
+      "result": {
+        "type": "JsonValue",
+        "required": false,
+        "default": "None",
+        "factory": null
+      },
+      "summary": {
+        "type": "str",
+        "required": false,
+        "default": "''",
+        "factory": null
+      }
+    },
+    "ReconciliationEvidence": {
+      "protocol_version": {
+        "type": "Literal[1]",
+        "required": false,
+        "default": "1",
+        "factory": null
+      },
+      "tool_call_id": {
+        "type": "Annotated[str, MinLen(min_length=1), _PydanticGeneralMetadata(pattern='\\\\S')]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "finding": {
+        "type": "Annotated[str, MinLen(min_length=1), _PydanticGeneralMetadata(pattern='\\\\S')]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      }
+    },
+    "EffectObservation": {
+      "protocol_version": {
+        "type": "Literal[1]",
+        "required": false,
+        "default": "1",
+        "factory": null
+      },
+      "effect_id": {
+        "type": "Annotated[str, MinLen(min_length=1), MaxLen(max_length=200), _PydanticGeneralMetadata(pattern='^[A-Za-z0-9_.:-]+$')]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "observed": {
+        "type": "Literal['applied', 'not_applied', 'partial']",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      }
+    },
+    "ReconciliationProposal": {
+      "protocol_version": {
+        "type": "Literal[1]",
+        "required": false,
+        "default": "1",
+        "factory": null
+      },
+      "task_id": {
+        "type": "Annotated[str, MinLen(min_length=1), MaxLen(max_length=200), _PydanticGeneralMetadata(pattern='^[A-Za-z0-9_.:-]+$')]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "expected_version": {
+        "type": "Annotated[int, Ge(ge=1)]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "resolution": {
+        "type": "Literal['safe_to_retry', 'stop_with_known_effects']",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "evidence": {
+        "type": "Annotated[tuple[ReconciliationEvidence, Ellipsis], MinLen(min_length=1)]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "effects": {
+        "type": "tuple[EffectObservation, Ellipsis]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      }
+    },
+    "ReconciliationApproval": {
+      "protocol_version": {
+        "type": "Literal[1]",
+        "required": false,
+        "default": "1",
+        "factory": null
+      },
+      "status": {
+        "type": "Literal['approved', 'not_required']",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "request_id": {
+        "type": "Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MinLen(min_length=1), MaxLen(max_length=200), _PydanticGeneralMetadata(pattern='^[A-Za-z0-9_.:-]+$')])] | None",
+        "required": false,
+        "default": "None",
+        "factory": null
+      }
+    },
+    "ReconciliationRecord": {
+      "protocol_version": {
+        "type": "Literal[1]",
+        "required": false,
+        "default": "1",
+        "factory": null
+      },
+      "task_id": {
+        "type": "Annotated[str, MinLen(min_length=1), MaxLen(max_length=200), _PydanticGeneralMetadata(pattern='^[A-Za-z0-9_.:-]+$')]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "expected_version": {
+        "type": "Annotated[int, Ge(ge=1)]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "resolution": {
+        "type": "Literal['safe_to_retry', 'stop_with_known_effects']",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "evidence": {
+        "type": "Annotated[tuple[ReconciliationEvidence, Ellipsis], MinLen(min_length=1)]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "effects": {
+        "type": "tuple[EffectObservation, Ellipsis]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "reconciled_by_task_id": {
+        "type": "Annotated[str, MinLen(min_length=1), MaxLen(max_length=200), _PydanticGeneralMetadata(pattern='^[A-Za-z0-9_.:-]+$')]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "reconciled_by_attempt_id": {
+        "type": "Annotated[str, MinLen(min_length=1), MaxLen(max_length=200), _PydanticGeneralMetadata(pattern='^[A-Za-z0-9_.:-]+$')]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "created_at": {
+        "type": "float",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "approval": {
+        "type": "ReconciliationApproval",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "observations": {
+        "type": "tuple[ToolObservation, Ellipsis]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      }
+    },
+    "ReconciliationRun": {
+      "protocol_version": {
+        "type": "Literal[1]",
+        "required": false,
+        "default": "1",
+        "factory": null
+      },
+      "run_id": {
+        "type": "Annotated[str, MinLen(min_length=1), MaxLen(max_length=200), _PydanticGeneralMetadata(pattern='^[A-Za-z0-9_.:-]+$')]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "attempt_id": {
+        "type": "Annotated[str, MinLen(min_length=1), MaxLen(max_length=200), _PydanticGeneralMetadata(pattern='^[A-Za-z0-9_.:-]+$')]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "blocked_version": {
+        "type": "Annotated[int, Ge(ge=1)]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "worker_id": {
+        "type": "Annotated[str, MinLen(min_length=1), MaxLen(max_length=200), _PydanticGeneralMetadata(pattern='^[A-Za-z0-9_.:-]+$')]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "started_at": {
+        "type": "float",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "expires_at": {
+        "type": "float",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "status": {
+        "type": "Literal['running', 'completed', 'no_conclusion']",
+        "required": false,
+        "default": "'running'",
+        "factory": null
+      },
+      "error": {
+        "type": "str",
+        "required": false,
+        "default": "''",
+        "factory": null
+      }
+    },
+    "BranchReplacement": {
+      "protocol_version": {
+        "type": "Literal[1]",
+        "required": false,
+        "default": "1",
+        "factory": null
+      },
+      "failed_task_id": {
+        "type": "Annotated[str, MinLen(min_length=1), MaxLen(max_length=200), _PydanticGeneralMetadata(pattern='^[A-Za-z0-9_.:-]+$')]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "replacement_task_id": {
+        "type": "Annotated[str, MinLen(min_length=1), MaxLen(max_length=200), _PydanticGeneralMetadata(pattern='^[A-Za-z0-9_.:-]+$')]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "reason": {
+        "type": "Annotated[str, MinLen(min_length=1), _PydanticGeneralMetadata(pattern='\\\\S')]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "failed_attempt_id": {
+        "type": "Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MinLen(min_length=1), MaxLen(max_length=200), _PydanticGeneralMetadata(pattern='^[A-Za-z0-9_.:-]+$')])] | None",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "replacement_attempt_id": {
+        "type": "Annotated[str, MinLen(min_length=1), MaxLen(max_length=200), _PydanticGeneralMetadata(pattern='^[A-Za-z0-9_.:-]+$')]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "replacement_result_hash": {
+        "type": "Annotated[str, _PydanticGeneralMetadata(pattern='^[a-f0-9]{64}$')]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "requirements": {
+        "type": "tuple[RequirementRef, Ellipsis]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "created_at": {
+        "type": "float",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      }
+    },
+    "AttemptRecord": {
+      "protocol_version": {
+        "type": "Literal[1]",
+        "required": false,
+        "default": "1",
+        "factory": null
+      },
+      "attempt_id": {
+        "type": "Annotated[str, MinLen(min_length=1), MaxLen(max_length=200), _PydanticGeneralMetadata(pattern='^[A-Za-z0-9_.:-]+$')]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "result_submissions": {
+        "type": "Annotated[int, Ge(ge=0)]",
+        "required": false,
+        "default": "0",
+        "factory": null
+      },
+      "proposed_result": {
+        "type": "None | TaskResult",
+        "required": false,
+        "default": "None",
+        "factory": null
+      },
+      "reconciliation": {
+        "type": "None | ReconciliationRecord",
+        "required": false,
+        "default": "None",
+        "factory": null
+      },
+      "branch_replacements": {
+        "type": "tuple[BranchReplacement, Ellipsis]",
+        "required": false,
+        "default": "()",
+        "factory": null
+      },
+      "run_id": {
+        "type": "Annotated[str, MinLen(min_length=1), MaxLen(max_length=200), _PydanticGeneralMetadata(pattern='^[A-Za-z0-9_.:-]+$')]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "worker_id": {
+        "type": "Annotated[str, MinLen(min_length=1), MaxLen(max_length=200), _PydanticGeneralMetadata(pattern='^[A-Za-z0-9_.:-]+$')]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "fence": {
+        "type": "Annotated[int, Ge(ge=1)]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "lease_until": {
+        "type": "float",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "status": {
+        "type": "AttemptStatus",
+        "required": false,
+        "default": "<AttemptStatus.RUNNING: 'running'>",
+        "factory": null
+      },
+      "settlement": {
+        "type": "SettlementStatus",
+        "required": false,
+        "default": "<SettlementStatus.KNOWN: 'known'>",
+        "factory": null
+      },
+      "reconciliation_required": {
+        "type": "bool",
+        "required": false,
+        "default": "False",
+        "factory": null
+      },
+      "manifest": {
+        "type": "ContextManifest | None",
+        "required": false,
+        "default": "None",
+        "factory": null
+      },
+      "result": {
+        "type": "None | TaskResult",
+        "required": false,
+        "default": "None",
+        "factory": null
+      },
+      "verifications": {
+        "type": "tuple[VerificationRecord, Ellipsis]",
+        "required": false,
+        "default": "()",
+        "factory": null
+      },
+      "error": {
+        "type": "str",
+        "required": false,
+        "default": "''",
+        "factory": null
+      },
+      "effects": {
+        "type": "tuple[TaskEffect, Ellipsis]",
+        "required": false,
+        "default": "()",
+        "factory": null
+      },
+      "workspace": {
+        "type": "None | WorkspaceRecord",
+        "required": false,
+        "default": "None",
+        "factory": null
+      }
+    },
+    "TaskRecord": {
+      "protocol_version": {
+        "type": "Literal[1]",
+        "required": false,
+        "default": "1",
+        "factory": null
+      },
+      "contract": {
+        "type": "TaskContract",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "status": {
+        "type": "TaskStatus",
+        "required": false,
+        "default": "<TaskStatus.DRAFT: 'draft'>",
+        "factory": null
+      },
+      "state_version": {
+        "type": "Annotated[int, Ge(ge=1)]",
+        "required": false,
+        "default": "1",
+        "factory": null
+      },
+      "attempts": {
+        "type": "tuple[AttemptRecord, Ellipsis]",
+        "required": false,
+        "default": "()",
+        "factory": null
+      },
+      "reconciliation_runs": {
+        "type": "tuple[ReconciliationRun, Ellipsis]",
+        "required": false,
+        "default": "()",
+        "factory": null
+      },
+      "reason": {
+        "type": "str",
+        "required": false,
+        "default": "''",
+        "factory": null
+      },
+      "cancellation_requested": {
+        "type": "bool",
+        "required": false,
+        "default": "False",
+        "factory": null
+      }
+    },
+    "TaskEvent": {
+      "protocol_version": {
+        "type": "Literal[1]",
+        "required": false,
+        "default": "1",
+        "factory": null
+      },
+      "reconciliation_run_id": {
+        "type": "Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MinLen(min_length=1), MaxLen(max_length=200), _PydanticGeneralMetadata(pattern='^[A-Za-z0-9_.:-]+$')])] | None",
+        "required": false,
+        "default": "None",
+        "factory": null
+      },
+      "event_id": {
+        "type": "Annotated[str, MinLen(min_length=1), MaxLen(max_length=200), _PydanticGeneralMetadata(pattern='^[A-Za-z0-9_.:-]+$')]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "task_id": {
+        "type": "Annotated[str, MinLen(min_length=1), MaxLen(max_length=200), _PydanticGeneralMetadata(pattern='^[A-Za-z0-9_.:-]+$')]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "sequence": {
+        "type": "Annotated[int, Ge(ge=1)]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "state_version": {
+        "type": "Annotated[int, Ge(ge=1)]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "status": {
+        "type": "TaskStatus",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "reason": {
+        "type": "str",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "created_at": {
+        "type": "float",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      }
+    },
+    "TaskLease": {
+      "protocol_version": {
+        "type": "Literal[1]",
+        "required": false,
+        "default": "1",
+        "factory": null
+      },
+      "scope_id": {
+        "type": "Annotated[str, MinLen(min_length=1), MaxLen(max_length=200), _PydanticGeneralMetadata(pattern='^[A-Za-z0-9_.:-]+$')]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "task_id": {
+        "type": "Annotated[str, MinLen(min_length=1), MaxLen(max_length=200), _PydanticGeneralMetadata(pattern='^[A-Za-z0-9_.:-]+$')]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "attempt_id": {
+        "type": "Annotated[str, MinLen(min_length=1), MaxLen(max_length=200), _PydanticGeneralMetadata(pattern='^[A-Za-z0-9_.:-]+$')]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "worker_id": {
+        "type": "Annotated[str, MinLen(min_length=1), MaxLen(max_length=200), _PydanticGeneralMetadata(pattern='^[A-Za-z0-9_.:-]+$')]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "fence": {
+        "type": "Annotated[int, Ge(ge=1)]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      }
+    },
+    "VerificationInput": {
+      "record": {
+        "type": "TaskRecord",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "check": {
+        "type": "AcceptanceCheck",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "requirements": {
+        "type": "tuple[RequirementRevision, Ellipsis]",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "artifacts": {
+        "type": "TaskArtifactStore",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "related_tasks": {
+        "type": "tuple[TaskRecord, Ellipsis]",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "()",
+        "factory": null
+      }
+    },
+    "WorkspaceHandle": {
+      "root": {
+        "type": "str",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "base_revision": {
+        "type": "str",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "lease": {
+        "type": "TaskLease",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "command_executor": {
+        "type": "CommandExecutor | None",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "None",
+        "factory": null
+      },
+      "allowed_paths": {
+        "type": "tuple[tuple[str, Ellipsis], Ellipsis]",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "()",
+        "factory": null
+      },
+      "contains_effects": {
+        "type": "bool",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "False",
+        "factory": null
+      },
+      "program_executor": {
+        "type": "None | ProgramExecutor",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "None",
+        "factory": null
+      }
+    },
+    "VectorSearchMatch": {
+      "id": {
+        "type": "str",
+        "required": true
+      },
+      "text": {
+        "type": "str",
+        "required": true
+      },
+      "score": {
+        "type": "float",
+        "required": true
+      },
+      "metadata": {
+        "type": "dict[str, Any]",
+        "required": true
+      }
+    },
+    "ArtifactLifetime": {
+      "run_id": {
+        "type": "str",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "''",
+        "factory": null
+      },
+      "durable": {
+        "type": "bool",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "False",
+        "factory": null
+      },
+      "expires_at": {
+        "type": "None | float",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "None",
+        "factory": null
+      }
+    },
+    "ArtifactStats": {
+      "entries": {
+        "type": "int",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "inline_bytes": {
+        "type": "int",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "max_entries": {
+        "type": "None | int",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "max_bytes": {
+        "type": "None | int",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "default_ttl_seconds": {
+        "type": "None | float",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      }
+    },
+    "ArtifactCollectionResult": {
+      "deleted": {
+        "type": "int",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "stats": {
+        "type": "ArtifactStats",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      }
+    },
+    "ArtifactRead": {
+      "content": {
+        "type": "str",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "artifact_id": {
+        "type": "str",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "offset": {
+        "type": "int",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "0",
+        "factory": null
+      },
+      "limit": {
+        "type": "int",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "0",
+        "factory": null
+      },
+      "next_offset": {
+        "type": "None | int",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "None",
+        "factory": null
+      },
+      "size": {
+        "type": "int",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "0",
+        "factory": null
+      },
+      "eof": {
+        "type": "bool",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "True",
+        "factory": null
+      }
+    },
+    "ArtifactSearchMatch": {
+      "line": {
+        "type": "int",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "text": {
+        "type": "str",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "offset": {
+        "type": "int",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "0",
+        "factory": null
+      }
+    },
+    "ToolArtifactRef": {
+      "id": {
+        "type": "str",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "kind": {
+        "type": "str",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "size": {
+        "type": "int",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "metadata": {
+        "type": "dict[str, Any]",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": null,
+        "factory": "dict"
+      }
+    },
+    "PolicyRequest": {
+      "agent_name": {
+        "type": "str",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "''",
+        "factory": null
+      },
+      "session_id": {
+        "type": "str",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "''",
+        "factory": null
+      },
+      "tool_name": {
+        "type": "str",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "''",
+        "factory": null
+      },
+      "capability": {
+        "type": "str",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "''",
+        "factory": null
+      },
+      "risk_level": {
+        "type": "str",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "''",
+        "factory": null
+      },
+      "workspace": {
+        "type": "str",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "''",
+        "factory": null
+      },
+      "arguments": {
+        "type": "dict[str, Any]",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": null,
+        "factory": "dict"
+      },
+      "metadata": {
+        "type": "dict[str, Any]",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": null,
+        "factory": "dict"
+      }
+    },
+    "PolicyDecision": {
+      "allowed": {
+        "type": "bool",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "reason": {
+        "type": "str",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "''",
+        "factory": null
+      },
+      "code": {
+        "type": "str",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "''",
+        "factory": null
+      },
+      "metadata": {
+        "type": "dict[str, Any]",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": null,
+        "factory": "dict"
+      }
+    },
+    "AuditEvent": {
+      "event_id": {
+        "type": "str",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": null,
+        "factory": "<lambda>"
+      },
+      "type": {
+        "type": "str",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "''",
+        "factory": null
+      },
+      "timestamp": {
+        "type": "float",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": null,
+        "factory": "time"
+      },
+      "actor": {
+        "type": "str",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "''",
+        "factory": null
+      },
+      "session_id": {
+        "type": "str",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "''",
+        "factory": null
+      },
+      "tool_name": {
+        "type": "str",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "''",
+        "factory": null
+      },
+      "tool_call_id": {
+        "type": "str",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "''",
+        "factory": null
+      },
+      "capability": {
+        "type": "str",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "''",
+        "factory": null
+      },
+      "risk_level": {
+        "type": "str",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "''",
+        "factory": null
+      },
+      "allowed": {
+        "type": "bool",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "True",
+        "factory": null
+      },
+      "duration_ms": {
+        "type": "int",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "0",
+        "factory": null
+      },
+      "error": {
+        "type": "dict[str, Any]",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": null,
+        "factory": "dict"
+      },
+      "metadata": {
+        "type": "dict[str, Any]",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": null,
+        "factory": "dict"
+      }
+    },
+    "ToolDeclaration": {
+      "name": {
+        "type": "str",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "display_name": {
+        "type": "str",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "description": {
+        "type": "str",
+        "init": true,
+        "keyword_only": true,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "capability": {
+        "type": "str",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "''",
+        "factory": null
+      },
+      "risk_level": {
+        "type": "Literal['safe', 'moderate', 'dangerous']",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "'safe'",
+        "factory": null
+      },
+      "produces_file_changes": {
+        "type": "bool",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "False",
+        "factory": null
+      },
+      "loadable": {
+        "type": "bool",
+        "init": true,
+        "keyword_only": true,
+        "required": false,
+        "default": "False",
+        "factory": null
+      },
+      "condition": {
+        "type": "str",
+        "init": true,
+        "keyword_only": true,
+        "required": false,
+        "default": "''",
+        "factory": null
+      }
+    },
+    "CapabilityDeclaration": {
+      "name": {
+        "type": "str",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "risk_level": {
+        "type": "Literal['safe', 'moderate', 'dangerous']",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      }
+    },
+    "PluginDeclaration": {
+      "name": {
+        "type": "str",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "display_name": {
+        "type": "str",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "tools": {
+        "type": "tuple[ToolDeclaration, Ellipsis]",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "capabilities": {
+        "type": "tuple[CapabilityDeclaration, Ellipsis]",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "depends_on": {
+        "type": "tuple[str, Ellipsis]",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "dynamic_tools": {
+        "type": "bool",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "False",
+        "factory": null
+      },
+      "host_operations": {
+        "type": "tuple[str, Ellipsis]",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "()",
+        "factory": null
+      },
+      "exclusive_host_operations": {
+        "type": "tuple[str, Ellipsis]",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "()",
+        "factory": null
+      }
+    },
+    "CommandSpec": {
+      "argv": {
+        "type": "list[str]",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": null,
+        "factory": "list"
+      },
+      "command": {
+        "type": "None | str",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "None",
+        "factory": null
+      },
+      "cwd": {
+        "type": "None | str",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "None",
+        "factory": null
+      },
+      "timeout": {
+        "type": "None | float",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "60",
+        "factory": null
+      },
+      "env": {
+        "type": "dict[str, str]",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": null,
+        "factory": "dict"
+      },
+      "use_shell": {
+        "type": "bool",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "False",
+        "factory": null
+      }
+    },
+    "CommandResult": {
+      "exit_code": {
+        "type": "int",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "stdout": {
+        "type": "str",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "''",
+        "factory": null
+      },
+      "stderr": {
+        "type": "str",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "''",
+        "factory": null
+      },
+      "duration_ms": {
+        "type": "int",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "0",
+        "factory": null
+      },
+      "timed_out": {
+        "type": "bool",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "False",
+        "factory": null
+      },
+      "stdout_path": {
+        "type": "None | str",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "None",
+        "factory": null
+      },
+      "stderr_path": {
+        "type": "None | str",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "None",
+        "factory": null
+      }
+    },
+    "InputProviderResult": {
+      "messages": {
+        "type": "list[dict[str, Any]]",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "artifacts": {
+        "type": "list[object]",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": null,
+        "factory": "list"
+      },
+      "metadata": {
+        "type": "dict[str, Any]",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": null,
+        "factory": "dict"
+      }
+    }
+  },
+  "enums": {
+    "SendMessageStatus": {
+      "ACCEPTED": "accepted",
+      "PROCESSED": "processed",
+      "UNPROCESSED": "unprocessed"
+    },
+    "EventType": {
+      "STREAM_START": "stream_start",
+      "STREAM_DELTA": "stream_delta",
+      "STREAM_END": "stream_end",
+      "THINKING_START": "thinking_start",
+      "THINKING_DELTA": "thinking_delta",
+      "THINKING_END": "thinking_end",
+      "TOOL_CALL": "tool_call",
+      "TOOL_RESULT": "tool_result",
+      "TOOL_ARGS_PREVIEW": "tool_args_preview",
+      "CACHE_HIT": "cache_hit",
+      "COST_UPDATE": "cost_update",
+      "STATE_CHANGE": "state_change",
+      "CONTEXT_COMPACTED": "context_compacted",
+      "CONTEXT_COMPACTION_FAILED": "context_compaction_failed",
+      "PLAN_CREATED": "plan_created",
+      "STEP_START": "step_start",
+      "STEP_COMPLETED": "step_completed",
+      "SUB_AGENT_START": "sub_agent_start",
+      "SUB_AGENT_STEP": "sub_agent_step",
+      "SUB_AGENT_COMPLETE": "sub_agent_complete",
+      "ERROR": "error",
+      "CANCELLED": "cancelled",
+      "DONE": "done"
+    },
+    "CheckpointStatus": {
+      "RUNNING": "running",
+      "COMPLETED": "completed",
+      "FAILED": "failed",
+      "INTERRUPTED": "interrupted"
+    },
+    "TaskStatus": {
+      "DRAFT": "draft",
+      "READY": "ready",
+      "RUNNING": "running",
+      "SUBMITTED": "submitted",
+      "VERIFYING": "verifying",
+      "ACCEPTED": "accepted",
+      "BLOCKED": "blocked",
+      "FAILED": "failed",
+      "CANCEL_REQUESTED": "cancel_requested",
+      "CANCELLED": "cancelled",
+      "SUPERSEDED": "superseded"
+    },
+    "AttemptStatus": {
+      "RUNNING": "running",
+      "FINISHED": "finished",
+      "FAILED": "failed",
+      "CANCELLED": "cancelled",
+      "INTERRUPTED": "interrupted"
+    },
+    "SettlementStatus": {
+      "KNOWN": "known",
+      "UNKNOWN": "outcome_unknown"
+    },
+    "EffectResolution": {
+      "SAFE_TO_RETRY": "safe_to_retry",
+      "STOP_WITH_KNOWN_EFFECTS": "stop_with_known_effects"
+    },
+    "AuditEventType": {
+      "TOOL_CALL_STARTED": "tool_call_started",
+      "TOOL_CALL_COMPLETED": "tool_call_completed",
+      "TOOL_CALL_REJECTED": "tool_call_rejected",
+      "TOOL_CALL_FAILED": "tool_call_failed"
+    },
+    "TaskErrorCode": {
+      "INVALID_CONTRACT": "invalid_contract",
+      "NO_RESULT": "no_result_submitted",
+      "SUBMISSION_LIMIT": "result_submission_limit",
+      "MISSING_REFERENCE": "missing_reference",
+      "REVISION_CONFLICT": "revision_conflict",
+      "OWNERSHIP_CONFLICT": "ownership_conflict",
+      "INVALID_TRANSITION": "invalid_transition",
+      "DEPENDENCY_CYCLE": "dependency_cycle",
+      "IDEMPOTENCY_CONFLICT": "idempotency_conflict",
+      "REQUIRED_INPUT_OVERFLOW": "required_input_overflow",
+      "VERIFICATION_REJECTED": "verification_rejected",
+      "OUTCOME_UNKNOWN": "outcome_unknown",
+      "ARTIFACT_MISMATCH": "artifact_mismatch",
+      "FORBIDDEN": "forbidden",
+      "WAIT_TIMEOUT": "wait_timeout"
+    }
+  },
+  "constructors": {
+    "GitWorktreeProvider": {
+      "parameters": [
+        {
+          "name": "repository",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "Path"
+        },
+        {
+          "name": "worktree_root",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "Path"
+        },
+        {
+          "name": "executor_factory",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "Callable[[TaskContract, str], CommandExecutor] | None",
+          "default": "None"
+        },
+        {
+          "name": "contains_effects",
+          "kind": "KEYWORD_ONLY",
+          "type": "bool",
+          "default": "False"
+        },
+        {
+          "name": "program_executor_factory",
+          "kind": "KEYWORD_ONLY",
+          "type": "Callable[[TaskContract, str], ProgramExecutor] | None",
+          "default": "None"
+        }
+      ],
+      "return": "None"
+    },
+    "ProgramRequest": {
+      "parameters": [
+        {
+          "name": "code",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "str"
+        },
+        {
+          "name": "workspace",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "str"
+        },
+        {
+          "name": "timeout",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "float",
+          "default": "60"
+        },
+        {
+          "name": "max_output_bytes",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "int",
+          "default": "65536"
+        }
+      ],
+      "return": "None"
+    },
+    "ProgramResult": {
+      "parameters": [
+        {
+          "name": "stdout",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "str"
+        },
+        {
+          "name": "stderr",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "str"
+        },
+        {
+          "name": "exit_code",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "int"
+        }
+      ],
+      "return": "None"
+    },
+    "LocalPythonProgramExecutor": {
+      "parameters": [
+        {
+          "name": "python",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "None | str",
+          "default": "None"
+        }
+      ],
+      "return": "None"
+    },
+    "HostServices": {
+      "parameters": [
+        {
+          "name": "checkpoint_store",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "CheckpointStore | None",
+          "default": "None"
+        },
+        {
+          "name": "message_store",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "MessagePersistence | None",
+          "default": "None"
+        },
+        {
+          "name": "kv_store",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "KVStore | None",
+          "default": "None"
+        },
+        {
+          "name": "span_store",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "None | SpanStore",
+          "default": "None"
+        },
+        {
+          "name": "artifact_store",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "ArtifactStore | None",
+          "default": "None"
+        },
+        {
+          "name": "audit_sink",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "AuditSink | None",
+          "default": "None"
+        },
+        {
+          "name": "message_bus",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "MessageBus | None",
+          "default": "None"
+        },
+        {
+          "name": "command_executor",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "CommandExecutor | None",
+          "default": "None"
+        },
+        {
+          "name": "policy_evaluator",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "None | PolicyEvaluator",
+          "default": "None"
+        },
+        {
+          "name": "input_provider",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "InputProvider | None",
+          "default": "None"
+        }
+      ],
+      "return": "None"
+    },
+    "ConcurrencyConfig": {
+      "parameters": [
+        {
+          "name": "max_concurrent_runs",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "None | int",
+          "default": "None"
+        },
+        {
+          "name": "queue_timeout",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "None | float",
+          "default": "None"
+        }
+      ],
+      "return": "None"
+    },
+    "RunOptions": {
+      "parameters": [
+        {
+          "name": "run_id",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "None | str",
+          "default": "None"
+        },
+        {
+          "name": "stream_idle_timeout",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "None | int",
+          "default": "None"
+        },
+        {
+          "name": "interaction_channel",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "InteractionChannel | None",
+          "default": "None"
+        },
+        {
+          "name": "stream",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "None | bool",
+          "default": "None"
+        },
+        {
+          "name": "model_options",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "dict[str, Any]",
+          "default": "<factory>"
+        },
+        {
+          "name": "metadata",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "dict[str, Any]",
+          "default": "<factory>"
+        }
+      ],
+      "return": "None"
+    },
+    "LLMConfig": {
+      "parameters": [
+        {
+          "name": "base_url",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "str"
+        },
+        {
+          "name": "api_key",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "str"
+        },
+        {
+          "name": "model",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "str"
+        },
+        {
+          "name": "temperature",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "float",
+          "default": "0.7"
+        },
+        {
+          "name": "max_tokens",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "None | int",
+          "default": "None"
+        },
+        {
+          "name": "timeout",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "int",
+          "default": "120"
+        },
+        {
+          "name": "extra_params",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "dict[str, Any]",
+          "default": "<factory>"
+        },
+        {
+          "name": "tool_name_mapping",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "None | ToolNameMappingConfig",
+          "default": "<factory>"
+        },
+        {
+          "name": "max_concurrent_requests",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "None | int",
+          "default": "None"
+        },
+        {
+          "name": "requests_per_minute",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "None | int",
+          "default": "None"
+        },
+        {
+          "name": "rate_limit_queue_timeout",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "None | float",
+          "default": "None"
+        }
+      ],
+      "return": "None"
+    },
+    "AgentModels": {
+      "parameters": [
+        {
+          "name": "default",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "LLMProvider"
+        },
+        {
+          "name": "utility",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "LLMProvider | None",
+          "default": "None"
+        },
+        {
+          "name": "fallback",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "LLMProvider | None",
+          "default": "None"
+        }
+      ],
+      "return": "None"
+    },
+    "TaskResources": {
+      "parameters": [
+        {
+          "name": "scope_id",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "str"
+        },
+        {
+          "name": "store",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "TaskStore"
+        },
+        {
+          "name": "artifacts",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "TaskArtifactStore"
+        },
+        {
+          "name": "verifiers",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "VerifierRegistry"
+        },
+        {
+          "name": "max_concurrent",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "int",
+          "default": "4"
+        },
+        {
+          "name": "worker_id",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "None | str",
+          "default": "None"
+        },
+        {
+          "name": "workspaces",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "None | WorkspaceProvider",
+          "default": "None"
+        },
+        {
+          "name": "run_options",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "None | TaskRunOptionsFactory",
+          "default": "None"
+        }
+      ],
+      "return": "None"
+    },
+    "CommandSpec": {
+      "parameters": [
+        {
+          "name": "argv",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "list[str]",
+          "default": "<factory>"
+        },
+        {
+          "name": "command",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "None | str",
+          "default": "None"
+        },
+        {
+          "name": "cwd",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "None | str",
+          "default": "None"
+        },
+        {
+          "name": "timeout",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "None | float",
+          "default": "60"
+        },
+        {
+          "name": "env",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "dict[str, str]",
+          "default": "<factory>"
+        },
+        {
+          "name": "use_shell",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "bool",
+          "default": "False"
+        }
+      ],
+      "return": "None"
+    },
+    "ArtifactLifetime": {
+      "parameters": [
+        {
+          "name": "run_id",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "str",
+          "default": "''"
+        },
+        {
+          "name": "durable",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "bool",
+          "default": "False"
+        },
+        {
+          "name": "expires_at",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "None | float",
+          "default": "None"
+        }
+      ],
+      "return": "None"
+    },
+    "InMemoryCheckpointStore": {
+      "parameters": [
+        {
+          "name": "max_runs",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "None | int",
+          "default": "1000"
+        },
+        {
+          "name": "max_checkpoints_per_run",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "None | int",
+          "default": "1000"
+        }
+      ],
+      "return": "None"
+    },
+    "InMemoryKVStore": {
+      "parameters": [
+        {
+          "name": "max_size",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "int",
+          "default": "10000"
+        },
+        {
+          "name": "ttl_seconds",
+          "kind": "KEYWORD_ONLY",
+          "type": "None | float",
+          "default": "None"
+        }
+      ],
+      "return": "None"
+    },
+    "InMemoryArtifactStore": {
+      "parameters": [
+        {
+          "name": "max_entries",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "None | int",
+          "default": "500"
+        },
+        {
+          "name": "max_bytes",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "None | int",
+          "default": "52428800"
+        },
+        {
+          "name": "default_ttl_seconds",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "None | float",
+          "default": "3600"
+        }
+      ],
+      "return": "None"
+    },
+    "InMemoryMessageBus": {
+      "parameters": [
+        {
+          "name": "idle_timeout_seconds",
+          "kind": "KEYWORD_ONLY",
+          "type": "None | float",
+          "default": "None"
+        }
+      ],
+      "return": "None"
+    },
+    "RateLimitedProvider": {
+      "parameters": [
+        {
+          "name": "inner",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "LLMProvider"
+        },
+        {
+          "name": "max_concurrent",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "None | int",
+          "default": "None"
+        },
+        {
+          "name": "requests_per_minute",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "None | int",
+          "default": "None"
+        },
+        {
+          "name": "queue_timeout",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "None | float",
+          "default": "None"
+        }
+      ],
+      "return": "None"
+    },
+    "WorkspaceCommandExecutor": {
+      "parameters": [
+        {
+          "name": "workspace",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "str"
+        },
+        {
+          "name": "inner",
+          "kind": "KEYWORD_ONLY",
+          "type": "CommandExecutor | None",
+          "default": "None"
+        },
+        {
+          "name": "log_dir",
+          "kind": "KEYWORD_ONLY",
+          "type": "str",
+          "default": "'.axc/logs'"
+        }
+      ],
+      "return": "None"
+    },
+    "ToolDeclaration": {
+      "parameters": [
+        {
+          "name": "name",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "str"
+        },
+        {
+          "name": "display_name",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "str"
+        },
+        {
+          "name": "capability",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "str",
+          "default": "''"
+        },
+        {
+          "name": "risk_level",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "Literal['safe', 'moderate', 'dangerous']",
+          "default": "'safe'"
+        },
+        {
+          "name": "produces_file_changes",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "bool",
+          "default": "False"
+        },
+        {
+          "name": "description",
+          "kind": "KEYWORD_ONLY",
+          "type": "str"
+        },
+        {
+          "name": "loadable",
+          "kind": "KEYWORD_ONLY",
+          "type": "bool",
+          "default": "False"
+        },
+        {
+          "name": "condition",
+          "kind": "KEYWORD_ONLY",
+          "type": "str",
+          "default": "''"
+        }
+      ],
+      "return": "None"
+    },
+    "CapabilityDeclaration": {
+      "parameters": [
+        {
+          "name": "name",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "str"
+        },
+        {
+          "name": "risk_level",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "Literal['safe', 'moderate', 'dangerous']"
+        }
+      ],
+      "return": "None"
+    },
+    "PluginDeclaration": {
+      "parameters": [
+        {
+          "name": "name",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "str"
+        },
+        {
+          "name": "display_name",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "str"
+        },
+        {
+          "name": "tools",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "tuple[ToolDeclaration, Ellipsis]"
+        },
+        {
+          "name": "capabilities",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "tuple[CapabilityDeclaration, Ellipsis]"
+        },
+        {
+          "name": "depends_on",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "tuple[str, Ellipsis]"
+        },
+        {
+          "name": "dynamic_tools",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "bool",
+          "default": "False"
+        },
+        {
+          "name": "host_operations",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "tuple[str, Ellipsis]",
+          "default": "()"
+        },
+        {
+          "name": "exclusive_host_operations",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "tuple[str, Ellipsis]",
+          "default": "()"
+        }
+      ],
+      "return": "None"
+    }
+  },
+  "methods": {
+    "ProgramExecutor": {
+      "run": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "request",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "ProgramRequest"
+          },
+          {
+            "name": "dispatch",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "Callable[[list[dict]], Awaitable[list[dict]]]"
+          }
+        ],
+        "return": "ProgramResult"
+      },
+      "attributes": {}
+    },
+    "LocalPythonProgramExecutor": {
+      "run": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "request",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "ProgramRequest"
+          },
+          {
+            "name": "dispatch",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "Callable[[list[dict]], Awaitable[list[dict]]]"
+          }
+        ],
+        "return": "ProgramResult"
+      },
+      "attributes": {}
+    },
+    "Host": {
+      "cancel_run": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "run_id",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "str"
+          },
+          {
+            "name": "reason",
+            "kind": "KEYWORD_ONLY",
+            "type": "str"
+          }
+        ],
+        "return": "RunCancellation"
+      },
+      "close": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          }
+        ],
+        "return": "None"
+      },
+      "find_agent": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "name",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "str"
+          }
+        ],
+        "return": "Agent | None"
+      },
+      "get_agent": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "name",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "str"
+          }
+        ],
+        "return": "Agent"
+      },
+      "list_agents": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          }
+        ],
+        "return": "list[Agent]"
+      },
+      "load_agent_template": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "yaml_path",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "Path | str"
+          }
+        ],
+        "return": "AgentTemplate"
+      },
+      "tasks": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          }
+        ],
+        "return": "TaskRuntime"
+      },
+      "unload_agent": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "name",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "str"
+          }
+        ],
+        "return": "None"
+      },
+      "attributes": {
+        "events": "Queue[Event]"
+      }
+    },
+    "Agent": {
+      "can_rewind": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "session_id",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "str"
+          },
+          {
+            "name": "before_run_id",
+            "kind": "KEYWORD_ONLY",
+            "type": "str"
+          }
+        ],
+        "return": "bool"
+      },
+      "clear_sessions": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          }
+        ],
+        "return": "None"
+      },
+      "close": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          }
+        ],
+        "return": "None"
+      },
+      "compact_session": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "session_id",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "str"
+          }
+        ],
+        "return": "CompactionState"
+      },
+      "discard_fork": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "branch_run_id",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "str"
+          },
+          {
+            "name": "branch_session_id",
+            "kind": "KEYWORD_ONLY",
+            "type": "str"
+          }
+        ],
+        "return": "ForkCleanupResult"
+      },
+      "find_compaction_state": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "session_id",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "str"
+          }
+        ],
+        "return": "CompactionState | None"
+      },
+      "find_session": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "session_id",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "str"
+          }
+        ],
+        "return": "None | Session"
+      },
+      "fork_run": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "run_id",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "str"
+          },
+          {
+            "name": "checkpoint_id",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "str"
+          },
+          {
+            "name": "metadata",
+            "kind": "KEYWORD_ONLY",
+            "type": "None | dict",
+            "default": "None"
+          }
+        ],
+        "return": "ForkedRun"
+      },
+      "get_compaction_state": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "session_id",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "str"
+          }
+        ],
+        "return": "CompactionState"
+      },
+      "get_session": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "session_id",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "str"
+          }
+        ],
+        "return": "Session"
+      },
+      "inspect": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          }
+        ],
+        "return": "AgentDescription"
+      },
+      "registered_name": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          }
+        ],
+        "return": "str"
+      },
+      "reset_session": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "session_id",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "str"
+          }
+        ],
+        "return": "None"
+      },
+      "resume_run": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "run_id",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "str"
+          },
+          {
+            "name": "input",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "None | str",
+            "default": "None"
+          },
+          {
+            "name": "options",
+            "kind": "KEYWORD_ONLY",
+            "type": "None | RunOptions",
+            "default": "None"
+          }
+        ],
+        "return": "str"
+      },
+      "rewind_session": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "session_id",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "str"
+          },
+          {
+            "name": "before_run_id",
+            "kind": "KEYWORD_ONLY",
+            "type": "str"
+          }
+        ],
+        "return": "RewindResult"
+      },
+      "run": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "input",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "list[LLMMessage] | str"
+          },
+          {
+            "name": "session_id",
+            "kind": "KEYWORD_ONLY",
+            "type": "None | str",
+            "default": "None"
+          },
+          {
+            "name": "options",
+            "kind": "KEYWORD_ONLY",
+            "type": "None | RunOptions",
+            "default": "None"
+          }
+        ],
+        "return": "str"
+      },
+      "send_message": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "run_id",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "str"
+          },
+          {
+            "name": "text",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "str"
+          },
+          {
+            "name": "message_id",
+            "kind": "KEYWORD_ONLY",
+            "type": "str"
+          },
+          {
+            "name": "session_id",
+            "kind": "KEYWORD_ONLY",
+            "type": "None | str",
+            "default": "None"
+          }
+        ],
+        "return": "SendMessageStatus"
+      },
+      "strategy_name": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          }
+        ],
+        "return": "str"
+      },
+      "stream_resume_run": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "run_id",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "str"
+          },
+          {
+            "name": "input",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "None | str",
+            "default": "None"
+          },
+          {
+            "name": "options",
+            "kind": "KEYWORD_ONLY",
+            "type": "None | RunOptions",
+            "default": "None"
+          }
+        ],
+        "return": "AsyncIterator[Event]"
+      },
+      "stream_run": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "input",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "list[LLMMessage] | str"
+          },
+          {
+            "name": "session_id",
+            "kind": "KEYWORD_ONLY",
+            "type": "None | str",
+            "default": "None"
+          },
+          {
+            "name": "options",
+            "kind": "KEYWORD_ONLY",
+            "type": "None | RunOptions",
+            "default": "None"
+          }
+        ],
+        "return": "AsyncIterator[Event]"
+      },
+      "tools": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          }
+        ],
+        "return": "ToolCatalog"
+      },
+      "attributes": {
+        "name": "str",
+        "description": "str"
+      }
+    },
+    "AgentTemplate": {
+      "instantiate": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "models",
+            "kind": "KEYWORD_ONLY",
+            "type": "AgentModels"
+          },
+          {
+            "name": "mounts",
+            "kind": "KEYWORD_ONLY",
+            "type": "None | dict[str, object]",
+            "default": "None"
+          },
+          {
+            "name": "metadata",
+            "kind": "KEYWORD_ONLY",
+            "type": "None | dict[str, object]",
+            "default": "None"
+          },
+          {
+            "name": "overrides",
+            "kind": "KEYWORD_ONLY",
+            "type": "None | dict[str, object]",
+            "default": "None"
+          }
+        ],
+        "return": "Agent"
+      },
+      "attributes": {
+        "config": "AgentConfig"
+      }
+    },
+    "TaskRuntime": {
+      "cancel_task": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "task_id",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "str"
+          },
+          {
+            "name": "expected_version",
+            "kind": "KEYWORD_ONLY",
+            "type": "int"
+          },
+          {
+            "name": "reason",
+            "kind": "KEYWORD_ONLY",
+            "type": "str"
+          }
+        ],
+        "return": "TaskRecord"
+      },
+      "check_requirements": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "task_id",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "str"
+          }
+        ],
+        "return": "RequirementCheck"
+      },
+      "execute_task": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "task_id",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "str"
+          }
+        ],
+        "return": "TaskRecord"
+      },
+      "execute_tasks": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "task_ids",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "tuple[str, Ellipsis]"
+          }
+        ],
+        "return": "list[TaskRecord]"
+      },
+      "find_task": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "task_id",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "str"
+          }
+        ],
+        "return": "None | TaskRecord"
+      },
+      "get_task": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "task_id",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "str"
+          }
+        ],
+        "return": "TaskRecord"
+      },
+      "get_task_events": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "task_id",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "str"
+          },
+          {
+            "name": "after_sequence",
+            "kind": "KEYWORD_ONLY",
+            "type": "int",
+            "default": "0"
+          }
+        ],
+        "return": "list[TaskEvent]"
+      },
+      "reconcile_effects": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "task_id",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "str"
+          },
+          {
+            "name": "expected_version",
+            "kind": "KEYWORD_ONLY",
+            "type": "int"
+          },
+          {
+            "name": "resolution",
+            "kind": "KEYWORD_ONLY",
+            "type": "EffectResolution"
+          }
+        ],
+        "return": "TaskRecord"
+      },
+      "recover_tasks": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          }
+        ],
+        "return": "list[TaskRecord]"
+      },
+      "release_workspace": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "task_id",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "str"
+          },
+          {
+            "name": "attempt_id",
+            "kind": "KEYWORD_ONLY",
+            "type": "str"
+          }
+        ],
+        "return": "WorkspaceRecord"
+      },
+      "requirements": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          }
+        ],
+        "return": "Requirements"
+      },
+      "run_workers": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "poll_interval_seconds",
+            "kind": "KEYWORD_ONLY",
+            "type": "float",
+            "default": "0.1"
+          }
+        ],
+        "return": "None"
+      },
+      "submit_task": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "contract",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "TaskContract"
+          },
+          {
+            "name": "idempotency_key",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "str"
+          }
+        ],
+        "return": "TaskRecord"
+      },
+      "submit_tasks": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "submissions",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "tuple[TaskSubmission, Ellipsis]"
+          }
+        ],
+        "return": "list[TaskRecord]"
+      },
+      "wait_task": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "task_id",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "str"
+          },
+          {
+            "name": "timeout_seconds",
+            "kind": "KEYWORD_ONLY",
+            "type": "None | float",
+            "default": "None"
+          }
+        ],
+        "return": "TaskRecord"
+      },
+      "attributes": {}
+    },
+    "Requirements": {
+      "create": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "requirement",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "RequirementRevision"
+          }
+        ],
+        "return": "RequirementRevision"
+      },
+      "get_latest": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "requirement_id",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "str"
+          }
+        ],
+        "return": "RequirementRevision"
+      },
+      "get_revision": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "requirement_id",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "str"
+          },
+          {
+            "name": "revision",
+            "kind": "KEYWORD_ONLY",
+            "type": "int"
+          }
+        ],
+        "return": "RequirementRevision"
+      },
+      "revise": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "requirement",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "RequirementRevision"
+          },
+          {
+            "name": "expected_revision",
+            "kind": "KEYWORD_ONLY",
+            "type": "int"
+          }
+        ],
+        "return": "RequirementRevision"
+      },
+      "attributes": {}
+    },
+    "PluginRegistry": {
+      "create_plugin": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "name",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "str"
+          }
+        ],
+        "return": "BasePlugin"
+      },
+      "find_factory": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "name",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "str"
+          }
+        ],
+        "return": "Callable[[], BasePlugin] | None"
+      },
+      "get_factory": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "name",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "str"
+          }
+        ],
+        "return": "Callable[[], BasePlugin]"
+      },
+      "get_plugin_config_schema": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "plugin_name",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "str"
+          }
+        ],
+        "return": "PluginConfigSchema"
+      },
+      "get_plugin_declaration": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "plugin_name",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "str"
+          }
+        ],
+        "return": "PluginDeclaration"
+      },
+      "get_plugin_dependencies": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "plugin_name",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "str"
+          }
+        ],
+        "return": "list[str]"
+      },
+      "get_plugin_manifest": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "plugin_name",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "str"
+          }
+        ],
+        "return": "PluginManifest"
+      },
+      "list_plugin_config_schemas": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          }
+        ],
+        "return": "dict[str, PluginConfigSchema]"
+      },
+      "list_plugin_ids": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          }
+        ],
+        "return": "list[str]"
+      },
+      "register_factory": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "name",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "str"
+          },
+          {
+            "name": "factory",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "Callable[[], BasePlugin]"
+          },
+          {
+            "name": "plugin_cls",
+            "kind": "KEYWORD_ONLY",
+            "type": "None | type[BasePlugin]",
+            "default": "None"
+          }
+        ],
+        "return": "None"
+      },
+      "register_plugin": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "plugin_cls",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "type[BasePlugin]"
+          }
+        ],
+        "return": "None"
+      },
+      "register_plugins": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "plugin_classes",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "Iterable[type[BasePlugin]]"
+          }
+        ],
+        "return": "None"
+      },
+      "attributes": {}
+    },
+    "ToolCatalog": {
+      "find_tool": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "name",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "str"
+          }
+        ],
+        "return": "None | ToolDescription"
+      },
+      "get_tool": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "name",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "str"
+          }
+        ],
+        "return": "ToolDescription"
+      },
+      "list_tools": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          }
+        ],
+        "return": "tuple[ToolDescription, Ellipsis]"
+      },
+      "attributes": {}
+    },
+    "InteractionChannel": {
+      "closed": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          }
+        ],
+        "return": "bool"
+      },
+      "reply_to_request": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "request_id",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "str"
+          },
+          {
+            "name": "reply",
+            "kind": "KEYWORD_ONLY",
+            "type": "ApprovalReply | QuestionReply"
+          }
+        ],
+        "return": "None"
+      },
+      "request_interaction": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "kind",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "Literal['approval_request', 'question']"
+          },
+          {
+            "name": "fields",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "dict[str, Any]"
+          },
+          {
+            "name": "timeout",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "float"
+          }
+        ],
+        "return": "InteractionReply"
+      },
+      "attributes": {}
+    },
+    "VerifierRegistry": {
+      "get_verifier": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "verifier_id",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "str"
+          }
+        ],
+        "return": "Callable[[VerificationInput], Awaitable[VerificationRecord]]"
+      },
+      "register_verifier": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "verifier_id",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "str"
+          },
+          {
+            "name": "verifier",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "Callable[[VerificationInput], Awaitable[VerificationRecord]]"
+          },
+          {
+            "name": "description",
+            "kind": "KEYWORD_ONLY",
+            "type": "str"
+          },
+          {
+            "name": "rule_schema",
+            "kind": "KEYWORD_ONLY",
+            "type": "dict"
+          }
+        ],
+        "return": "None"
+      },
+      "attributes": {}
+    },
+    "CheckpointStore": {
+      "delete_run": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "run_id",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "str"
+          }
+        ],
+        "return": "None"
+      },
+      "find_latest_checkpoint": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "run_id",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "str"
+          }
+        ],
+        "return": "Checkpoint | None"
+      },
+      "get_latest_checkpoint": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "run_id",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "str"
+          }
+        ],
+        "return": "Checkpoint"
+      },
+      "list_checkpoints": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "run_id",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "str"
+          }
+        ],
+        "return": "list[Checkpoint]"
+      },
+      "list_runs": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "status",
+            "kind": "KEYWORD_ONLY",
+            "type": "CheckpointStatus | None",
+            "default": "None"
+          },
+          {
+            "name": "kind",
+            "kind": "KEYWORD_ONLY",
+            "type": "None | str",
+            "default": "None"
+          }
+        ],
+        "return": "list[str]"
+      },
+      "save_checkpoint": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "checkpoint",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "Checkpoint"
+          }
+        ],
+        "return": "None"
+      },
+      "attributes": {}
+    },
+    "ArtifactStore": {
+      "collect_garbage": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "now",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "None | float",
+            "default": "None"
+          }
+        ],
+        "return": "ArtifactCollectionResult"
+      },
+      "delete_artifact": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "artifact_id",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "str"
+          }
+        ],
+        "return": "None"
+      },
+      "delete_run_artifacts": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "run_id",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "str"
+          }
+        ],
+        "return": "None"
+      },
+      "find_artifact": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "artifact_id",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "str"
+          }
+        ],
+        "return": "None | ToolArtifactRef"
+      },
+      "get_artifact": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "artifact_id",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "str"
+          }
+        ],
+        "return": "ToolArtifactRef"
+      },
+      "get_stats": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          }
+        ],
+        "return": "ArtifactStats"
+      },
+      "read_artifact": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "artifact_id",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "str"
+          },
+          {
+            "name": "offset",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "int",
+            "default": "0"
+          },
+          {
+            "name": "limit",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "int",
+            "default": "4000"
+          }
+        ],
+        "return": "ArtifactRead"
+      },
+      "read_artifact_page": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "artifact_id",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "str"
+          },
+          {
+            "name": "page",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "int",
+            "default": "1"
+          },
+          {
+            "name": "page_size",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "int",
+            "default": "4000"
+          }
+        ],
+        "return": "ArtifactRead"
+      },
+      "register_file": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "path",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "str"
+          },
+          {
+            "name": "metadata",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "None | dict[str, Any]",
+            "default": "None"
+          },
+          {
+            "name": "kind",
+            "kind": "KEYWORD_ONLY",
+            "type": "str",
+            "default": "'file'"
+          },
+          {
+            "name": "lifetime",
+            "kind": "KEYWORD_ONLY",
+            "type": "ArtifactLifetime | None",
+            "default": "None"
+          }
+        ],
+        "return": "ToolArtifactRef"
+      },
+      "search_artifact": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "artifact_id",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "str"
+          },
+          {
+            "name": "query",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "str"
+          },
+          {
+            "name": "max_results",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "int",
+            "default": "20"
+          }
+        ],
+        "return": "list[ArtifactSearchMatch]"
+      },
+      "write_bytes": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "content",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "bytes"
+          },
+          {
+            "name": "metadata",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "None | dict[str, Any]",
+            "default": "None"
+          },
+          {
+            "name": "kind",
+            "kind": "KEYWORD_ONLY",
+            "type": "str",
+            "default": "'binary'"
+          },
+          {
+            "name": "lifetime",
+            "kind": "KEYWORD_ONLY",
+            "type": "ArtifactLifetime | None",
+            "default": "None"
+          }
+        ],
+        "return": "ToolArtifactRef"
+      },
+      "write_text": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "content",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "str"
+          },
+          {
+            "name": "metadata",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "None | dict[str, Any]",
+            "default": "None"
+          },
+          {
+            "name": "kind",
+            "kind": "KEYWORD_ONLY",
+            "type": "str",
+            "default": "'text'"
+          },
+          {
+            "name": "lifetime",
+            "kind": "KEYWORD_ONLY",
+            "type": "ArtifactLifetime | None",
+            "default": "None"
+          }
+        ],
+        "return": "ToolArtifactRef"
+      },
+      "attributes": {}
+    },
+    "KVStore": {
+      "delete_value": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "key",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "str"
+          }
+        ],
+        "return": "None"
+      },
+      "find_value": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "key",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "str"
+          }
+        ],
+        "return": "None | dict[str, Any]"
+      },
+      "get_value": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "key",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "str"
+          }
+        ],
+        "return": "dict[str, Any]"
+      },
+      "list_keys": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "prefix",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "None | str",
+            "default": "None"
+          }
+        ],
+        "return": "list[str]"
+      },
+      "set_value": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "key",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "str"
+          },
+          {
+            "name": "value",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "dict[str, Any]"
+          }
+        ],
+        "return": "None"
+      },
+      "attributes": {}
+    },
+    "MessagePersistence": {
+      "clear": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "scope_id",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "str"
+          }
+        ],
+        "return": "None"
+      },
+      "delete": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "scope_id",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "str"
+          },
+          {
+            "name": "session_id",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "str"
+          }
+        ],
+        "return": "None"
+      },
+      "load": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "scope_id",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "str"
+          },
+          {
+            "name": "session_id",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "str"
+          }
+        ],
+        "return": "list[dict[str, Any]]"
+      },
+      "save": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "scope_id",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "str"
+          },
+          {
+            "name": "session_id",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "str"
+          },
+          {
+            "name": "messages",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "list[dict[str, Any]]"
+          }
+        ],
+        "return": "None"
+      },
+      "attributes": {}
+    },
+    "SpanStore": {
+      "query_by_session": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "session_id",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "str"
+          },
+          {
+            "name": "limit",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "int",
+            "default": "50"
+          }
+        ],
+        "return": "list[dict[str, Any]]"
+      },
+      "query_by_trace": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "trace_id",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "str"
+          }
+        ],
+        "return": "list[dict[str, Any]]"
+      },
+      "save_span": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "span",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "dict[str, Any]"
+          }
+        ],
+        "return": "None"
+      },
+      "attributes": {}
+    },
+    "VectorStore": {
+      "add": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "texts",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "list[str]"
+          },
+          {
+            "name": "embeddings",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "list[list[float]]"
+          },
+          {
+            "name": "metadata",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "list[dict[str, Any]]"
+          }
+        ],
+        "return": "list[str]"
+      },
+      "delete": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "ids",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "list[str]"
+          }
+        ],
+        "return": "None"
+      },
+      "search": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "embedding",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "list[float]"
+          },
+          {
+            "name": "top_k",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "int",
+            "default": "5"
+          }
+        ],
+        "return": "list[VectorSearchMatch]"
+      },
+      "attributes": {}
+    },
+    "MessageBus": {
+      "publish": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "channel",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "str"
+          },
+          {
+            "name": "message",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "dict[str, Any]"
+          }
+        ],
+        "return": "None"
+      },
+      "request": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "channel",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "str"
+          },
+          {
+            "name": "message",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "dict[str, Any]"
+          },
+          {
+            "name": "timeout",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "float",
+            "default": "30"
+          }
+        ],
+        "return": "dict[str, Any]"
+      },
+      "subscribe": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "channel",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "str"
+          }
+        ],
+        "return": "AsyncIterator[dict[str, Any]]"
+      },
+      "attributes": {}
+    },
+    "AuditSink": {
+      "record": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "event",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "AuditEvent"
+          }
+        ],
+        "return": "None"
+      },
+      "attributes": {}
+    },
+    "CommandExecutor": {
+      "run": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "spec",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "CommandSpec"
+          }
+        ],
+        "return": "CommandResult"
+      },
+      "attributes": {}
+    },
+    "WorkspaceCommandExecutor": {
+      "run": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "spec",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "CommandSpec"
+          }
+        ],
+        "return": "CommandResult"
+      },
+      "attributes": {}
+    },
+    "InputProvider": {
+      "process": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "messages",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "list[dict[str, Any]]"
+          },
+          {
+            "name": "context",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "dict[str, Any]"
+          }
+        ],
+        "return": "InputProviderResult"
+      },
+      "attributes": {}
+    },
+    "LLMProvider": {
+      "ask": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "prompt",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "str"
+          },
+          {
+            "name": "kwargs",
+            "kind": "VAR_KEYWORD",
+            "type": "Any"
+          }
+        ],
+        "return": "str"
+      },
+      "chat": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "messages",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "list[dict]"
+          },
+          {
+            "name": "tools",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "None | list[dict]",
+            "default": "None"
+          },
+          {
+            "name": "kwargs",
+            "kind": "VAR_KEYWORD",
+            "type": "Any"
+          }
+        ],
+        "return": "LLMResponse"
+      },
+      "close": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          }
+        ],
+        "return": "None"
+      },
+      "model": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          }
+        ],
+        "return": "str"
+      },
+      "stream": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "messages",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "list[dict]"
+          },
+          {
+            "name": "tools",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "None | list[dict]",
+            "default": "None"
+          },
+          {
+            "name": "kwargs",
+            "kind": "VAR_KEYWORD",
+            "type": "Any"
+          }
+        ],
+        "return": "AsyncIterator[LLMStreamChunk]"
+      },
+      "tool_name_mapping": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          }
+        ],
+        "return": "None | ToolNameMappingConfig"
+      },
+      "attributes": {}
+    },
+    "TaskStore": {
+      "read": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "scope_id",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "str"
+          },
+          {
+            "name": "operation",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "Callable[[TaskTransaction], T]"
+          }
+        ],
+        "return": "T"
+      },
+      "transact": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "scope_id",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "str"
+          },
+          {
+            "name": "operation",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "Callable[[TaskTransaction], T]"
+          }
+        ],
+        "return": "T"
+      },
+      "attributes": {}
+    },
+    "TaskArtifactStore": {
+      "put": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "ref",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "ArtifactRef"
+          },
+          {
+            "name": "content",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "bytes"
+          }
+        ],
+        "return": "None"
+      },
+      "read": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "ref",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "ArtifactRef"
+          }
+        ],
+        "return": "bytes"
+      },
+      "attributes": {}
+    },
+    "WorkspaceProvider": {
+      "integrate": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "handle",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "WorkspaceHandle"
+          },
+          {
+            "name": "patches",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "tuple[bytes, Ellipsis]"
+          }
+        ],
+        "return": "None"
+      },
+      "prepare": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "contract",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "TaskContract"
+          },
+          {
+            "name": "lease",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "TaskLease"
+          }
+        ],
+        "return": "WorkspaceHandle"
+      },
+      "release": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "handle",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "WorkspaceHandle"
+          }
+        ],
+        "return": "None"
+      },
+      "snapshot": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "handle",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "WorkspaceHandle"
+          }
+        ],
+        "return": "bytes"
+      },
+      "attributes": {}
+    }
+  }
+}

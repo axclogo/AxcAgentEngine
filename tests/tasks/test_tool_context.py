@@ -10,29 +10,29 @@ from unittest.mock import AsyncMock
 import pytest
 import yaml
 
+from axc_agent_engine.extensions.agent_ports import Host
 from axc_agent_engine.extensions.context import PluginContext
 from axc_agent_engine.extensions.execution import ExecutionConfig, ExecutionContext
 from axc_agent_engine.extensions.models import AgentModels
 from axc_agent_engine.extensions.schema import LLMResponse, ToolDefinition
 from axc_agent_engine.extensions.tool_output import ToolOutput
 from axc_agent_engine.plugin_support.context_budget import message_tokens
-from axc_agent_engine.plugins.agent_runtime.host import AgentHost
-from axc_agent_engine.plugins.agent_runtime.plugin_manager import PluginManager
-from axc_agent_engine.plugins.compress.plugin import CompressPlugin
-from axc_agent_engine.plugins.model_runtime.caller import LLMCaller
-from axc_agent_engine.plugins.session_runtime.messages import MessageStore
-from axc_agent_engine.plugins.task_runtime.contracts import TASKS
-from axc_agent_engine.plugins.task_runtime.domain.artifacts import artifact_reference
-from axc_agent_engine.plugins.task_runtime.domain.binding import current_binding
-from axc_agent_engine.plugins.task_runtime.domain.context import TASK_PROMPT_PREFIX
-from axc_agent_engine.plugins.task_runtime.domain.context_encoding import decode_context
-from axc_agent_engine.plugins.task_runtime.domain.tool_context import PERSISTENT_TOOL_RESULTS_PREFIX
-from axc_agent_engine.plugins.task_runtime.errors import TaskError
-from axc_agent_engine.plugins.task_runtime.models import RequirementRevision, VerificationRecord
-from axc_agent_engine.plugins.task_runtime.ports import TaskStore
-from axc_agent_engine.plugins.task_runtime.schema import canonical_json
-from axc_agent_engine.plugins.task_runtime.verification import VerificationInput, VerifierRegistry, result_hash
-from axc_agent_engine.plugins.tool_runtime.tools.registry import ToolRegistry
+from axc_agent_engine.plugins.general.context.compress.plugin import CompressPlugin
+from axc_agent_engine.plugins.runtime.agent_runtime.plugin_manager import PluginManager
+from axc_agent_engine.plugins.runtime.model_runtime.caller import LLMCaller
+from axc_agent_engine.plugins.runtime.session_runtime.messages import MessageStore
+from axc_agent_engine.plugins.runtime.task_runtime.contracts import TASKS
+from axc_agent_engine.plugins.runtime.task_runtime.domain.artifacts import artifact_reference
+from axc_agent_engine.plugins.runtime.task_runtime.domain.binding import current_binding
+from axc_agent_engine.plugins.runtime.task_runtime.domain.context import TASK_PROMPT_PREFIX
+from axc_agent_engine.plugins.runtime.task_runtime.domain.context_encoding import decode_context
+from axc_agent_engine.plugins.runtime.task_runtime.domain.tool_context import PERSISTENT_TOOL_RESULTS_PREFIX
+from axc_agent_engine.plugins.runtime.task_runtime.errors import TaskError
+from axc_agent_engine.plugins.runtime.task_runtime.models import RequirementRevision, VerificationRecord
+from axc_agent_engine.plugins.runtime.task_runtime.ports import TaskStore
+from axc_agent_engine.plugins.runtime.task_runtime.schema import canonical_json
+from axc_agent_engine.plugins.runtime.task_runtime.verification import VerificationInput, VerifierRegistry, result_hash
+from axc_agent_engine.plugins.runtime.tool_runtime.tools.registry import ToolRegistry
 from tests.engine.test_engine_task_lifecycle import SequenceLLMProvider, _response
 from tests.manifests import behavior_manifest
 from tests.models import TextProvider
@@ -115,8 +115,8 @@ async def verify_artifacts(request: VerificationInput) -> VerificationRecord:
 	)
 
 
-def load_compressed(
-	engine: AgentHost, path: Path, name: str, provider: SequenceLLMProvider, utility: SequenceLLMProvider
+async def load_compressed(
+	engine: Host, path: Path, name: str, provider: SequenceLLMProvider, utility: SequenceLLMProvider
 ) -> None:
 	path.write_text(
 		yaml.safe_dump(
@@ -134,14 +134,14 @@ def load_compressed(
 			}
 		)
 	)
-	engine.load_agent_template(str(path)).instantiate(
+	await engine.load_agent_template(str(path)).instantiate(
 		models=AgentModels(default=provider, utility=TextProvider(utility.ask))
 	)
 
 
 async def test_many_artifacts_survive_summaries_and_parent_forwarding(store: TaskStore, tmp_path: Path) -> None:
 	registry = VerifierRegistry()
-	registry.register(
+	registry.register_verifier(
 		"test_verifier",
 		verify_artifacts,
 		description="Verify the fixture contract independently",
@@ -157,12 +157,12 @@ async def test_many_artifacts_survive_summaries_and_parent_forwarding(store: Tas
 	}
 	try:
 		for name, provider in providers.items():
-			load_compressed(engine, tmp_path / f"{name}.yaml", name, provider, utility)
+			await load_compressed(engine, tmp_path / f"{name}.yaml", name, provider, utility)
 		await engine.capabilities.require(TASKS).requirements.create(
 			RequirementRevision(scope_id="project", requirement_id="R1", revision=1, source_text="计数必须为 1。")
 		)
-		await engine.capabilities.require(TASKS).submit(work("lead"), "root")
-		root = await engine.capabilities.require(TASKS).execute("lead")
+		await engine.capabilities.require(TASKS).submit_task(work("lead"), "root")
+		root = await engine.capabilities.require(TASKS).execute_task("lead")
 		assert root.status == "accepted"
 		assert [ref.model_dump(mode="json") for ref in root.attempts[-1].result.artifacts] == providers[
 			"coder"
@@ -232,7 +232,7 @@ async def test_required_receipts_over_budget_fail_without_summarizing() -> None:
 
 async def test_published_receipts_count_toward_task_utf8_budget(store: TaskStore, tmp_path: Path) -> None:
 	registry = VerifierRegistry()
-	registry.register(
+	registry.register_verifier(
 		"test_verifier",
 		verify_artifacts,
 		description="Verify the fixture contract independently",
@@ -242,17 +242,17 @@ async def test_published_receipts_count_toward_task_utf8_budget(store: TaskStore
 	provider = PublishingModel(14)
 	utility = SequenceLLMProvider([done()])
 	try:
-		load_compressed(engine, tmp_path / "coder.yaml", "coder", provider, utility)
+		await load_compressed(engine, tmp_path / "coder.yaml", "coder", provider, utility)
 		await engine.capabilities.require(TASKS).requirements.create(
 			RequirementRevision(scope_id="project", requirement_id="R1", revision=1, source_text="计数必须为 1。")
 		)
 		item = work("coder")
 		item = item.model_copy(update={"policy": item.policy.model_copy(update={"required_input_bytes": 5000})})
-		await engine.capabilities.require(TASKS).submit(item, "root")
+		await engine.capabilities.require(TASKS).submit_task(item, "root")
 		with pytest.raises(TaskError, match="UTF-8 byte budget"):
-			await engine.capabilities.require(TASKS).execute("coder")
+			await engine.capabilities.require(TASKS).execute_task("coder")
 		assert 1 < len(provider.calls) < 15
-		assert (await engine.capabilities.require(TASKS).get("coder")).status == "blocked"
+		assert (await engine.capabilities.require(TASKS).get_task("coder")).status == "blocked"
 	finally:
 		await engine.close()
 
@@ -309,7 +309,7 @@ async def test_original_task_context_survives_moving_out_of_recent_window(rounds
 
 
 async def test_required_protocol_is_not_replaced_by_generic_artifact_pointer() -> None:
-	from axc_agent_engine.plugins.compress.context.tool_result import externalize_large_tool_output
+	from axc_agent_engine.plugins.general.context.compress.context.tool_result import externalize_large_tool_output
 
 	value = {"candidate": "full result " * 2000, "verifications": [{"passed": False, "detail": "not accepted"}]}
 	output = ToolOutput(content=value, context_records={"task:child": value})

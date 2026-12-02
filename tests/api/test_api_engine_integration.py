@@ -12,7 +12,7 @@ from axc_agent_engine.extensions.config_schema import config_schema
 from axc_agent_engine.extensions.models import AgentModels
 from axc_agent_engine.extensions.schema import LLMStreamChunk, LLMUsage, ToolDefinition
 from axc_agent_engine.extensions.tool_output import ToolOutput
-from axc_agent_engine.plugins.agent_runtime.registry import PluginRegistry
+from axc_agent_engine.plugins.runtime.agent_runtime.registry import PluginRegistry
 from tests.host import host_engine
 from tests.manifests import behavior_manifest
 
@@ -94,7 +94,7 @@ plugins:
 		encoding="utf-8",
 	)
 	registry = PluginRegistry()
-	registry.register(APIEchoPlugin)
+	registry.register_plugin(APIEchoPlugin)
 	engine = host_engine(plugin_registry=registry)
 	provider = APISequenceProvider()
 	app = create_app(engine, models=AgentModels(default=provider), agents_dir=str(tmp_path))

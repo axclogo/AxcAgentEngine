@@ -6,7 +6,7 @@ from axc_agent_engine.extensions.run_context import (
 	normalize_run_context,
 	sync_run_id,
 )
-from axc_agent_engine.extensions.run_request import RunContext, RunRequest
+from axc_agent_engine.extensions.run_request import RunOptions, RunRequest
 
 
 def test_dict_or_empty_rejects_non_dict_values():
@@ -60,9 +60,8 @@ def test_run_request_create_copies_mutable_context():
 	metadata = {"trace": {"id": "original"}}
 
 	request = RunRequest.create(
-		user_message="hi",
-		messages=messages,
-		context=RunContext(llm_options=llm_options, run_options=run_options, metadata=metadata),
+		[LLMMessage(**message) for message in messages],
+		options=RunOptions(model_options=llm_options, **run_options, metadata=metadata),
 	)
 	messages[0]["content"][0]["text"] = "mutated"
 	llm_options["extra"]["value"] = "mutated"
@@ -77,5 +76,8 @@ def test_run_request_create_copies_mutable_context():
 
 @pytest.mark.parametrize("value", [True, 1.5, ["run"], {"id": "run"}])
 def test_run_identity_rejects_untyped_values(value):
-	with pytest.raises(TypeError, match="run_id"):
-		RunRequest.create(user_message="go", context=RunContext(metadata={"run_id": value}))
+	with pytest.raises(ValueError, match="run_id"):
+		RunRequest.create(input="go", options=RunOptions(run_id=value))
+
+
+from axc_agent_engine.extensions.schema import LLMMessage

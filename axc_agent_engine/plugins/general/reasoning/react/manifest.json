@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "id": "react",
+  "name": "ReAct",
+  "description": "Reason, call tools and observe results one round at a time. Focus: adaptive next actions, without mandatory upfront plans or separate candidate evaluation. Suitable for interactive assistance, exploration and short tool tasks. 逐轮判断、调用工具并观察，侧重灵活推进，适合交互问答、探索和短工具任务；不强制预先规划或独立验收。",
+  "version": "0.1.0",
+  "entrypoints": {
+    "behavior": {
+      "id": "react",
+      "dependencies": [],
+      "provides": [],
+      "requires": [
+        "runtime.model_turn"
+      ]
+    },
+    "runtime": {
+      "id": "react_runtime",
+      "dependencies": [],
+      "provides": [
+        "runtime.model_turn",
+        "runtime.react_loop_factory",
+        "runtime.react_step_factory"
+      ],
+      "requires": [
+        "runtime.tool_executor"
+      ]
+    }
+  }
+}

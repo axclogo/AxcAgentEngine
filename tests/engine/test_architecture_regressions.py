@@ -6,18 +6,18 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from axc_agent_engine.bundles.default import create_agent_host
+from axc_agent_engine.bundles.default import create_host
 from axc_agent_engine.extensions.base import BasePlugin
-from axc_agent_engine.extensions.errors import CancelledError, ConfigError, PluginInitError
+from axc_agent_engine.extensions.errors import ExecutionCancelledError, PluginInitError, StateConflictError
 from axc_agent_engine.extensions.execution import ExecutionConfig, ExecutionContext
 from axc_agent_engine.extensions.models import AgentModels
 from axc_agent_engine.extensions.schema import LLMMessage, LLMResponse, LLMUsage
 from axc_agent_engine.kernel import Scope
-from axc_agent_engine.plugins.agent_runtime.loader import adopt_plugins
-from axc_agent_engine.plugins.agent_runtime.plugin_manager import PluginManager
-from axc_agent_engine.plugins.agent_runtime.registry import PluginRegistry
-from axc_agent_engine.plugins.model_runtime.caller import LLMCaller
-from axc_agent_engine.plugins.react.plugin import ReActPlugin
+from axc_agent_engine.plugins.general.reasoning.react.plugin import ReActPlugin
+from axc_agent_engine.plugins.runtime.agent_runtime.loader import adopt_plugins
+from axc_agent_engine.plugins.runtime.agent_runtime.plugin_manager import PluginManager
+from axc_agent_engine.plugins.runtime.agent_runtime.registry import PluginRegistry
+from axc_agent_engine.plugins.runtime.model_runtime.caller import LLMCaller
 from tests.manifests import behavior_manifest
 
 
@@ -52,55 +52,58 @@ class Resource(BasePlugin):
 		self.close = AsyncMock()
 
 
-def configured(tmp_path, *, registry=None, **options):
+async def configured(tmp_path, *, registry=None, **options):
 	if registry is None:
 		registry = PluginRegistry()
-		registry.register_many([ReActPlugin, Resource])
+		registry.register_plugins([ReActPlugin, Resource])
 	path = tmp_path / "explicit.yaml"
 	path.write_text(
 		"name: worker\nruntime: {strategy: react}\nplugins:\n  react: {enabled: true}\n  resource: {enabled: true}\n"
 	)
-	engine = create_agent_host(plugin_registry=registry, **options)
+	engine = create_host(plugin_registry=registry, **options)
 	model = Provider()
-	agent = engine.load_agent_template(str(path)).instantiate(models=AgentModels(default=model))
+	agent = await engine.load_agent_template(str(path)).instantiate(models=AgentModels(default=model))
 	return engine, agent, model
 
 
 async def test_close_joins_running_and_queued_runs_before_plugins(tmp_path):
 	from axc_agent_engine.extensions.host import ConcurrencyConfig
 
-	engine, agent, model = configured(tmp_path, concurrency=ConcurrencyConfig(max_engine_concurrent_runs=1))
+	engine, agent, model = await configured(tmp_path, concurrency=ConcurrencyConfig(max_concurrent_runs=1))
 	resource = next(p for p in agent._plugin_manager.plugins if p.name == "resource")
 	model.release.clear()
-	first = asyncio.create_task(agent.chat("first"))
+	first = asyncio.create_task(agent.run("first"))
 	await model.started.wait()
-	second = asyncio.create_task(agent.chat("queued"))
+	second = asyncio.create_task(agent.run("queued"))
 	await asyncio.sleep(0)
 	await asyncio.wait_for(engine.close(), 2)
-	assert all(isinstance(item, CancelledError) for item in await asyncio.gather(first, second, return_exceptions=True))
+	assert all(
+		isinstance(item, ExecutionCancelledError)
+		for item in await asyncio.gather(first, second, return_exceptions=True)
+	)
 	assert model.calls == 1
 	resource.close.assert_awaited_once()
 	with pytest.raises(RuntimeError, match="closed"):
-		await agent.chat("after shutdown")
+		await agent.run("after shutdown")
 	await engine.close()
 	resource.close.assert_awaited_once()
 
 
 async def test_duplicate_name_never_constructs_second_plugin(tmp_path):
-	engine, agent, model = configured(tmp_path)
+	engine, agent, model = await configured(tmp_path)
 	resource = next(p for p in agent._plugin_manager.plugins if p.name == "resource")
 	template = engine.load_agent_template(str(tmp_path / "explicit.yaml"))
-	with pytest.raises(ConfigError, match="already loaded"):
-		template.instantiate(models=AgentModels(default=model))
+	with pytest.raises(StateConflictError, match="already loaded"):
+		await template.instantiate(models=AgentModels(default=model))
 	assert engine.get_agent("worker") is agent
 	await engine.close()
 	resource.close.assert_awaited_once()
 	with pytest.raises(RuntimeError, match="closed"):
-		template.instantiate(models=AgentModels(default=model))
+		await template.instantiate(models=AgentModels(default=model))
 
 
 async def test_cleanup_failure_retained_and_retried_without_reclosing_successes(tmp_path):
-	engine, agent, _ = configured(tmp_path)
+	engine, agent, _ = await configured(tmp_path)
 	resource = next(p for p in agent._plugin_manager.plugins if p.name == "resource")
 	resource.close.side_effect = OSError("resource busy")
 	with pytest.raises(ExceptionGroup):
@@ -109,12 +112,12 @@ async def test_cleanup_failure_retained_and_retried_without_reclosing_successes(
 	assert resource in agent._plugin_manager.plugins
 	resource.close.side_effect = None
 	await engine.close()
-	assert engine.get_agent("worker") is None
+	assert engine.find_agent("worker") is None
 	assert resource.close.await_count == 2
 
 
 async def test_cancelled_close_waiter_does_not_cancel_resource_cleanup(tmp_path):
-	engine, agent, _ = configured(tmp_path)
+	engine, agent, _ = await configured(tmp_path)
 	started, release = asyncio.Event(), asyncio.Event()
 	resource = next(p for p in agent._plugin_manager.plugins if p.name == "resource")
 
@@ -134,8 +137,8 @@ async def test_cancelled_close_waiter_does_not_cancel_resource_cleanup(tmp_path)
 
 
 async def test_idle_stream_is_joined_without_cancelling_its_consumer(tmp_path):
-	engine, agent, _ = configured(tmp_path)
-	stream = agent.stream("first")
+	engine, agent, _ = await configured(tmp_path)
+	stream = agent.stream_run("first")
 	await anext(stream)
 	await asyncio.wait_for(engine.close(), 2)
 	assert asyncio.current_task().cancelling() == 0
@@ -143,7 +146,7 @@ async def test_idle_stream_is_joined_without_cancelling_its_consumer(tmp_path):
 
 
 async def test_concurrent_close_waiters_share_cleanup(tmp_path):
-	engine, agent, _ = configured(tmp_path)
+	engine, agent, _ = await configured(tmp_path)
 	resource = next(p for p in agent._plugin_manager.plugins if p.name == "resource")
 	await asyncio.gather(*(engine.close() for _ in range(20)))
 	resource.close.assert_awaited_once()
@@ -170,14 +173,14 @@ async def test_plugin_cleanup_keeps_dependencies_until_failed_close_recovers(err
 
 
 @pytest.mark.parametrize("configured_plugins", ["{}", "{react: {enabled: false}}"])
-def test_engine_never_imports_or_activates_an_implicit_strategy(tmp_path, configured_plugins):
+async def test_engine_never_imports_or_activates_an_implicit_strategy(tmp_path, configured_plugins):
 	registry = PluginRegistry()
-	registry.register(ReActPlugin)
-	engine = create_agent_host(plugin_registry=registry)
+	registry.register_plugin(ReActPlugin)
+	engine = create_host(plugin_registry=registry)
 	path = tmp_path / "empty.yaml"
 	path.write_text(f"name: missing\nplugins: {configured_plugins}\n")
 	with pytest.raises(PluginInitError, match="strategy"):
-		engine.load_agent_template(str(path)).instantiate(models=AgentModels(default=Provider()))
+		await engine.load_agent_template(str(path)).instantiate(models=AgentModels(default=Provider()))
 
 
 @pytest.mark.parametrize("in_hook", [False, True])
@@ -200,7 +203,7 @@ async def test_schema_budget_checked_after_hooks_before_provider(in_hook):
 
 
 async def test_shutdown_joins_generic_host_operation_before_plugin_close(tmp_path):
-	engine, agent, _ = configured(tmp_path)
+	engine, agent, _ = await configured(tmp_path)
 	resource = next(p for p in agent._plugin_manager.plugins if p.name == "resource")
 	resource.host_operations = ("refresh_index",)
 	resource.exclusive_host_operations = ("refresh_index",)
@@ -218,36 +221,36 @@ async def test_shutdown_joins_generic_host_operation_before_plugin_close(tmp_pat
 
 	resource.call_host_operation = operation
 	resource.close = closing
-	pending = asyncio.create_task(agent.call_host_operation("refresh_index", "s"))
+	pending = asyncio.create_task(agent._call_host_operation("refresh_index", "s"))
 	await entered.wait()
 	with pytest.raises(RuntimeError, match="busy"):
-		await agent.call_host_operation("refresh_index", "s")
+		await agent._call_host_operation("refresh_index", "s")
 	await asyncio.wait_for(engine.close(), 2)
 	assert isinstance((await asyncio.gather(pending, return_exceptions=True))[0], asyncio.CancelledError)
 	with pytest.raises(RuntimeError, match="closed"):
-		await agent.call_host_operation("refresh_index", "s")
+		await agent._call_host_operation("refresh_index", "s")
 
 
 async def test_self_shutdown_is_rejected_without_closing_other_agents(tmp_path):
-	engine, agent, _ = configured(tmp_path)
+	engine, agent, _ = await configured(tmp_path)
 	path = tmp_path / "second.yaml"
 	path.write_text("name: second\nplugins: {react: {enabled: true}}")
-	second = engine.load_agent_template(str(path)).instantiate(models=AgentModels(default=Provider()))
+	second = await engine.load_agent_template(str(path)).instantiate(models=AgentModels(default=Provider()))
 
 	async def started(ctx):
 		with pytest.raises(RuntimeError, match="own Agent"):
 			await engine.close()
 
 	agent._plugin_manager.plugins[-1].on_execution_start = started
-	assert await agent.chat("self close") == "ok"
-	assert await second.chat("still open") == "ok"
+	assert await agent.run("self close") == "ok"
+	assert await second.run("still open") == "ok"
 	await engine.close()
 
 
 async def test_tool_budget_reservation_drops_optional_history_before_dispatch():
 	from axc_agent_engine.extensions.context import PluginContext
 	from axc_agent_engine.plugin_support.context_budget import estimate_tokens, message_tokens
-	from axc_agent_engine.plugins.compress.plugin import CompressPlugin
+	from axc_agent_engine.plugins.general.context.compress.plugin import CompressPlugin
 
 	plugin = CompressPlugin()
 	plugin.initialize({"context_window": {"max_input_tokens": 140, "reserve_output_tokens": 10}}, PluginContext())
@@ -281,12 +284,12 @@ async def test_failed_initialization_reports_both_errors_and_retries_owned_rollb
 				raise OSError("cleanup failed")
 
 	registry = PluginRegistry()
-	registry.register_many([ReActPlugin, BadResource])
-	engine = create_agent_host(plugin_registry=registry)
+	registry.register_plugins([ReActPlugin, BadResource])
+	engine = create_host(plugin_registry=registry)
 	path = tmp_path / "broken.yaml"
 	path.write_text("name: broken\nplugins: {react: {enabled: true}, resource: {enabled: true}}")
 	with pytest.raises(ExceptionGroup, match="initialization and rollback") as error:
-		await engine.load_agent_template(str(path)).instantiate_async(models=AgentModels(default=Provider()))
+		await engine.load_agent_template(str(path)).instantiate(models=AgentModels(default=Provider()))
 	assert isinstance(error.value.exceptions[0], PluginInitError)
 	assert engine.list_agents() == [] and len(engine._pending_plugin_closes) == 1
 	await asyncio.gather(*(engine.close() for _ in range(5)))

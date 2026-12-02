@@ -79,7 +79,7 @@ async def test_chat_stream_loop(monkeypatch, capsys):
 	class Agent:
 		name = "demo"
 
-		async def stream(self, message):
+		async def stream_run(self, message):
 			yield Event.delta("hi")
 			yield Event(type=EventType.STREAM_END, content="")
 			yield Event.tool_call("tool", "1", {})
@@ -92,7 +92,7 @@ async def test_chat_stream_loop(monkeypatch, capsys):
 
 		def load_agent_template(self, path):
 			class Template:
-				def instantiate(self, *, models, mounts=None, metadata=None, overrides=None):
+				async def instantiate(self, *, models, mounts=None, metadata=None, overrides=None):
 					return Agent()
 
 			return Template()
@@ -102,7 +102,7 @@ async def test_chat_stream_loop(monkeypatch, capsys):
 
 	monkeypatch.setenv("AXC_LLM_BASE_URL", "http://x")
 	monkeypatch.setenv("AXC_LLM_API_KEY", "k")
-	monkeypatch.setattr(cli, "create_agent_host", Engine)
+	monkeypatch.setattr(cli, "create_host", Engine)
 	inputs = iter(["hello", "/quit"])
 	monkeypatch.setattr(builtins, "input", lambda prompt: next(inputs))
 	await cli._chat("agent.yaml")
@@ -115,13 +115,13 @@ async def test_chat_ignores_empty_input_done_empty_and_handles_eof(monkeypatch, 
 	class Agent:
 		name = "demo"
 
-		async def stream(self, message):
+		async def stream_run(self, message):
 			yield Event.done("")
 
 	class Engine:
 		def load_agent_template(self, path):
 			class Template:
-				def instantiate(self, *, models, mounts=None, metadata=None, overrides=None):
+				async def instantiate(self, *, models, mounts=None, metadata=None, overrides=None):
 					return Agent()
 
 			return Template()
@@ -131,7 +131,7 @@ async def test_chat_ignores_empty_input_done_empty_and_handles_eof(monkeypatch, 
 
 	monkeypatch.setenv("AXC_LLM_BASE_URL", "http://x")
 	monkeypatch.setenv("AXC_LLM_API_KEY", "k")
-	monkeypatch.setattr(cli, "create_agent_host", lambda *args, **kwargs: Engine())
+	monkeypatch.setattr(cli, "create_host", lambda *args, **kwargs: Engine())
 	inputs = iter(["", "hello"])
 
 	def fake_input(prompt):
@@ -153,7 +153,7 @@ def test_serve_success_invokes_uvicorn(monkeypatch, tmp_path, capsys):
 	agent_path.write_text("name: a", encoding="utf-8")
 
 	class Template:
-		def instantiate(self, *, models, mounts=None, metadata=None, overrides=None):
+		async def instantiate(self, *, models, mounts=None, metadata=None, overrides=None):
 			calls["instantiated"] = True
 
 	class Engine:
@@ -164,14 +164,25 @@ def test_serve_success_invokes_uvicorn(monkeypatch, tmp_path, capsys):
 			calls["path"] = path
 			return Template()
 
-	def fake_create_app(engine, models=None, agents_dir=""):
+		async def close(self):
+			calls["closed"] = True
+
+	def fake_create_app(host, models=None, agents_dir=None):
 		calls["agents_dir"] = agents_dir
 		return "app"
 
 	class Uvicorn:
 		@staticmethod
-		def run(app, host, port, log_level):
+		def Config(app, host, port, log_level):
 			calls["uvicorn"] = (app, host, port, log_level)
+			return app
+
+		class Server:
+			def __init__(self, config):
+				self.config = config
+
+			async def serve(self):
+				pass
 
 	monkeypatch.setenv("AXC_LLM_BASE_URL", "http://x")
 	monkeypatch.setenv("AXC_LLM_API_KEY", "k")
@@ -179,7 +190,7 @@ def test_serve_success_invokes_uvicorn(monkeypatch, tmp_path, capsys):
 	monkeypatch.setitem(
 		sys.modules, "axc_agent_engine.adapters.api.app", type("AppMod", (), {"create_app": fake_create_app})
 	)
-	monkeypatch.setattr(cli, "create_agent_host", Engine)
+	monkeypatch.setattr(cli, "create_host", Engine)
 
 	cli._serve(str(agent_path), 1234, host="127.0.0.1")
 
@@ -211,7 +222,7 @@ def test_provider_from_config_wraps_rate_limited_when_configured(monkeypatch):
 
 def test_cli_plugin_registry_contains_builtins():
 	registry = cli._cli_plugin_registry()
-	assert registry.get("safety") is not None
+	assert registry.get_factory("safety") is not None
 
 
 @pytest.mark.parametrize(

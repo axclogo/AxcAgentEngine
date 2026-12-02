@@ -1,95 +1,93 @@
-"""Offline durable protocol example with an independently checked result. 使用独立结果验收的离线持久协议示例。"""
+"""Submit an Agent candidate to independent acceptance. 提交 Agent 候选并独立验收。"""
 
 import asyncio
 import tempfile
 from pathlib import Path
 
-from axc_agent_engine.adapters.storage.sqlite_tasks import SQLiteTaskStore
-from axc_agent_engine.adapters.storage.task_artifacts import FileTaskArtifactStore
-from axc_agent_engine.plugins.task_runtime.domain.execution import TaskExecution
-from axc_agent_engine.plugins.task_runtime.domain.runtime import TaskRuntime
-from axc_agent_engine.plugins.task_runtime.models import (
+from axc_agent_engine.host import (
 	AcceptanceCheck,
+	AgentModels,
+	FileTaskArtifactStore,
+	PluginRegistry,
+	ReActPlugin,
 	RequirementRef,
 	RequirementRevision,
+	SQLiteTaskStore,
 	TaskContract,
-	TaskResult,
+	TaskResources,
+	TaskStatus,
+	VerificationInput,
 	VerificationRecord,
+	VerifierRegistry,
+	create_host,
+	result_hash,
+	task_runtime_plugin,
 )
-from axc_agent_engine.plugins.task_runtime.resources import TaskResources
-from axc_agent_engine.plugins.task_runtime.verification import VerificationInput, VerifierRegistry, result_hash
+from examples.model_host import model_from_environment
 
 
-class ArithmeticExecutor:
-	def require_agent(self, agent_name: str) -> None:
-		if agent_name != "arithmetic":
-			raise ValueError(f"Unknown agent: {agent_name}")
-
-	async def execute(self, execution: TaskExecution) -> TaskResult:
-		return TaskResult(
-			task_id=execution.lease.task_id,
-			attempt_id=execution.lease.attempt_id,
-			contract_hash=execution.record.contract.digest,
-			output={"sum": 2 + 3},
-			completed_requirements=("sum",),
-		)
+def contract() -> TaskContract:
+	return TaskContract(
+		scope_id="demo",
+		task_id="sum-task",
+		agent_name="arithmetic",
+		objective="Calculate 2 + 3 and submit the result.",
+		requirements=(RequirementRef(requirement_id="sum", revision=1),),
+		output_schema={"type": "integer"},
+		checks=(AcceptanceCheck(check_id="sum-check", verifier_id="sum_verifier", requirement_ids=("sum",)),),
+	)
 
 
 async def verify_sum(request: VerificationInput) -> VerificationRecord:
 	result = request.record.attempts[-1].result
-	if result is None:
-		raise ValueError("Candidate is missing")
 	return VerificationRecord(
 		check_id=request.check.check_id,
 		verifier_id=request.check.verifier_id,
 		contract_hash=request.record.contract.digest,
 		result_hash=result_hash(result),
-		passed=result.output == {"sum": 5},
+		passed=result.output == 5,
 		detail="Independent expected-value comparison: 2 + 3 = 5",
 	)
 
 
-async def main() -> None:
-	with tempfile.TemporaryDirectory() as directory:
-		root = Path(directory)
-		store = SQLiteTaskStore(root / "tasks.sqlite")
-		await store.initialize()
-		verifiers = VerifierRegistry()
-		verifiers.register(
-			"sum_verifier",
-			verify_sum,
-			description="Compare the arithmetic result with the exact expected sum",
-			rule_schema={"type": "object", "additionalProperties": False},
+async def execute(models: AgentModels, directory: Path):
+	store = SQLiteTaskStore(directory / "tasks.sqlite")
+	await store.initialize()
+	verifiers = VerifierRegistry()
+	verifiers.register_verifier(
+		"sum_verifier",
+		verify_sum,
+		description="Check exact integer 5",
+		rule_schema={"type": "object"},
+	)
+	registry = PluginRegistry()
+	registry.register_plugin(ReActPlugin)
+	resources = TaskResources("demo", store, FileTaskArtifactStore(directory), verifiers)
+	host = create_host(plugin_registry=registry, runtime_plugins=(task_runtime_plugin(resources),))
+	try:
+		await host.load_agent_template(str(Path(__file__).with_name("agent.yaml"))).instantiate(models=models)
+		await host.tasks.requirements.create(
+			RequirementRevision(scope_id="demo", requirement_id="sum", revision=1, source_text="2 + 3 must equal 5"),
 		)
-		runtime = TaskRuntime(
-			TaskResources("demo", store, FileTaskArtifactStore(root), verifiers), ArithmeticExecutor()
-		)
-		await runtime.requirements.create(
-			RequirementRevision(
-				scope_id="demo",
-				requirement_id="sum",
-				revision=1,
-				source_text="输入 2 和 3 必须得到 5。",
-			)
-		)
-		contract = TaskContract(
-			scope_id="demo",
-			task_id="sum-task",
-			agent_name="arithmetic",
-			objective="计算并提交 sum",
-			requirements=(RequirementRef(requirement_id="sum", revision=1),),
-			output_schema={
-				"type": "object",
-				"properties": {"sum": {"type": "integer"}},
-				"required": ["sum"],
-				"additionalProperties": False,
-			},
-			checks=(AcceptanceCheck(check_id="sum-check", verifier_id="sum_verifier", requirement_ids=("sum",)),),
-		)
-		await runtime.submit(contract, "logical-request-1")
-		result = await runtime.execute("sum-task")
-		print(result.model_dump_json(indent=2))
-		await runtime.close()
+		await host.tasks.submit_task(contract(), "logical-request-1")
+		result = await host.tasks.execute_task("sum-task")
+		if result.status != TaskStatus.ACCEPTED:
+			raise RuntimeError(f"Independent acceptance failed: {result.status}")
+		print(result.status.value)
+		return result
+	finally:
+		await host.close()
+
+
+async def main(models: AgentModels | None = None):
+	owned_model = models is None
+	models = model_from_environment() if models is None else models
+	try:
+		with tempfile.TemporaryDirectory() as directory:
+			return await execute(models, Path(directory))
+	finally:
+		if owned_model:
+			await models.default.close()
 
 
 if __name__ == "__main__":

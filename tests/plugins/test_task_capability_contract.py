@@ -5,13 +5,15 @@ import subprocess
 import sys
 from pathlib import Path
 
+import axc_agent_engine
 from axc_agent_engine.extensions.context import PluginContext
 from axc_agent_engine.extensions.schema import ToolDefinition
 from axc_agent_engine.extensions.tool_output import ToolOutput
 from axc_agent_engine.kernel import Scope
-from axc_agent_engine.plugins.collaboration.plugin import CollaborationPlugin
-from axc_agent_engine.plugins.swarm.plugin import SwarmPlugin
-from axc_agent_engine.plugins.task_runtime.contracts import TASKS
+from axc_agent_engine.plugins.general.coordination.collaboration.plugin import CollaborationPlugin
+from axc_agent_engine.plugins.general.coordination.swarm.plugin import SwarmPlugin
+from axc_agent_engine.plugins.runtime.task_runtime.contracts import TASKS
+from tests.plugin_inventory import discover_plugins
 
 
 class ReplacementAccess:
@@ -75,27 +77,28 @@ async def test_collaboration_and_swarm_accept_non_inheriting_task_provider():
 def test_public_task_types_do_not_import_private_runtime():
 	code = """
 import sys
-from axc_agent_engine.plugins.task_runtime.contracts import TASKS, TaskRuntimePort, DelegationPort
-from axc_agent_engine.plugins.task_runtime.models import TaskContract
-from axc_agent_engine.plugins.task_runtime.resources import TaskResources
-from axc_agent_engine.plugins.task_runtime.verification import VerificationInput, VerifierRegistry
-assert not any(name.startswith('axc_agent_engine.plugins.task_runtime.domain') for name in sys.modules)
-assert 'resources' not in TaskRuntimePort.__dict__
-assert 'service' not in TaskRuntimePort.__dict__
+from axc_agent_engine.plugins.runtime.task_runtime.contracts import TASKS, TaskRuntime, DelegationPort
+from axc_agent_engine.plugins.runtime.task_runtime.models import TaskContract
+from axc_agent_engine.plugins.runtime.task_runtime.resources import TaskResources
+from axc_agent_engine.plugins.runtime.task_runtime.verification import VerificationInput, VerifierRegistry
+assert not any(name.startswith('axc_agent_engine.plugins.runtime.task_runtime.domain') for name in sys.modules)
+assert 'resources' not in TaskRuntime.__dict__
+assert 'service' not in TaskRuntime.__dict__
 """
 	result = subprocess.run([sys.executable, "-c", code], check=False, capture_output=True, text=True, timeout=20)
 	assert result.returncode == 0, result.stderr
 
 
 def test_task_consumers_never_import_private_task_or_react_implementation():
-	root = Path(__file__).resolve().parents[2] / "axc_agent_engine" / "plugins"
+	root = Path(axc_agent_engine.__file__).resolve().parent / "plugins"
+	packages = {item.entries[0].package_id: item for item in discover_plugins(root)}
 	for name in ("collaboration", "swarm", "por"):
-		for path in (root / name).rglob("*.py"):
+		for path in packages[name].root.rglob("*.py"):
 			for node in ast.walk(ast.parse(path.read_text())):
 				if isinstance(node, ast.ImportFrom):
 					assert not (node.module or "").startswith(
 						(
-							"axc_agent_engine.plugins.task_runtime.domain",
-							"axc_agent_engine.plugins.react",
+							f"{packages['task_runtime'].module}.domain",
+							packages["react"].module,
 						)
 					), path

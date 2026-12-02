@@ -7,19 +7,19 @@ import yaml
 
 from axc_agent_engine.adapters.storage.in_memory import InMemoryKVStore, InMemoryMessageBus, InMemorySpanStore
 from axc_agent_engine.bundles.builtin import (
-	AVAILABLE_BUILTIN_PLUGINS,
+	BUILTIN_PLUGINS,
 	OutputFormatPlugin,
 	PostProcessPlugin,
 	ReActPlugin,
 )
 from axc_agent_engine.extensions.events import EventType
-from axc_agent_engine.extensions.execution import ExecutionServices
-from axc_agent_engine.extensions.host import HostServices, HostStorage
+from axc_agent_engine.extensions.host import HostServices
 from axc_agent_engine.extensions.models import AgentModels
-from axc_agent_engine.plugins.agent_runtime.registry import PluginRegistry
-from axc_agent_engine.plugins.graph.support import InMemoryGraphStore
-from axc_agent_engine.plugins.output_format.plugin import OutputContractError
-from axc_agent_engine.plugins.task_runtime.plugin import task_runtime_plugin
+from axc_agent_engine.host import LocalPythonProgramExecutor
+from axc_agent_engine.plugins.general.context.graph.host import InMemoryGraphStore
+from axc_agent_engine.plugins.general.output.output_format.host import OutputContractError
+from axc_agent_engine.plugins.runtime.agent_runtime.registry import PluginRegistry
+from axc_agent_engine.plugins.runtime.task_runtime.plugin import task_runtime_plugin
 from tests.engine.test_engine_task_lifecycle import SequenceLLMProvider, _response
 from tests.host import host_engine
 from tests.planning.test_routing_integration import PLAN_CONTENT
@@ -32,16 +32,15 @@ async def builtin_host(tmp_path):
 	from tests.tasks.test_runtime import resources
 
 	registry = PluginRegistry()
-	registry.register_many(AVAILABLE_BUILTIN_PLUGINS.values())
+	registry.register_plugins(BUILTIN_PLUGINS.values())
 	engine = host_engine(
 		runtime_plugins=(task_runtime_plugin(resources(InMemoryTaskStore())),),
 		plugin_registry=registry,
 		services=HostServices(
-			storage=HostStorage(kv_store=InMemoryKVStore(), span_store=InMemorySpanStore()),
-			execution=ExecutionServices(message_bus=InMemoryMessageBus()),
+			kv_store=InMemoryKVStore(), span_store=InMemorySpanStore(), message_bus=InMemoryMessageBus()
 		),
 	)
-	plugins = {name: {"enabled": True} for name in AVAILABLE_BUILTIN_PLUGINS}
+	plugins = {name: {"enabled": True} for name in BUILTIN_PLUGINS}
 	plugins["mcp"]["servers"] = [{"name": "local", "command": sys.executable, "args": ["-c", SERVER_CODE]}]
 	plugins["builtin_tools"]["load"] = ["get_time"]
 	plugins["post_process"]["append_stats"] = True
@@ -65,16 +64,17 @@ async def test_official_plugins_run_together(builtin_host, strategy):
 		if prompt.startswith("Extract facts worth retaining")
 		else '{"action":"done","step_ok":true,"goal_achieved":true}'
 	)
-	agent = await builtin_host.instantiate_async(
+	agent = await builtin_host.instantiate(
 		models=AgentModels(default=provider),
 		mounts={
 			"graph.store": InMemoryGraphStore(),
+			"program.executor": LocalPythonProgramExecutor(),
 			"skill.catalog": [{"name": "example", "content": "Run a task"}],
 			"knowledge.documents": [{"id": "guide", "text": "Project guide"}],
 		},
 		overrides={"runtime.strategy": strategy},
 	)
-	events = [event async for event in agent.stream("complete the task")]
+	events = [event async for event in agent.stream_run("complete the task")]
 	assert events[-1].type == EventType.DONE, events[-1]
 	assert events[-1].content.startswith("complete\n\n---\n执行统计:")
 	if strategy == "react":
@@ -86,7 +86,7 @@ async def test_official_plugins_run_together(builtin_host, strategy):
 @pytest.mark.parametrize("append_stats", [False, True])
 async def test_output_contract_checks_delivered_text(tmp_path, mock_llm, append_stats):
 	registry = PluginRegistry()
-	registry.register_many([OutputFormatPlugin, PostProcessPlugin, ReActPlugin])
+	registry.register_plugins([OutputFormatPlugin, PostProcessPlugin, ReActPlugin])
 	engine = host_engine(plugin_registry=registry)
 	plugins = {
 		"react": {"enabled": True},
@@ -98,11 +98,11 @@ async def test_output_contract_checks_delivered_text(tmp_path, mock_llm, append_
 	path = tmp_path / "contract.yaml"
 	path.write_text(yaml.safe_dump({"name": "contract", "plugins": plugins}), encoding="utf-8")
 	try:
-		agent = engine.load_agent_template(str(path)).instantiate(models=AgentModels(default=mock_llm))
+		agent = await engine.load_agent_template(str(path)).instantiate(models=AgentModels(default=mock_llm))
 		if append_stats:
 			with pytest.raises(OutputContractError, match="max_output_chars"):
-				await agent.chat("hello")
+				await agent.run("hello")
 		else:
-			assert await agent.chat("hello") == "hello"
+			assert await agent.run("hello") == "hello"
 	finally:
 		await engine.close()

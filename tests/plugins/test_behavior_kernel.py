@@ -8,13 +8,14 @@ from pathlib import Path
 
 import pytest
 
+import axc_agent_engine
 from axc_agent_engine.extensions.base import BasePlugin
 from axc_agent_engine.extensions.config_schema import config_schema
 from axc_agent_engine.extensions.context import PluginContext
 from axc_agent_engine.extensions.errors import PluginInitError
 from axc_agent_engine.kernel import Kernel, ServiceKey, parse_manifest
-from axc_agent_engine.plugins.agent_runtime.loader import adopt_plugins, initialized_plugins
-from axc_agent_engine.plugins.agent_runtime.registry import PluginRegistry
+from axc_agent_engine.plugins.runtime.agent_runtime.loader import adopt_plugins, initialized_plugins
+from axc_agent_engine.plugins.runtime.agent_runtime.registry import PluginRegistry
 from tests.kernel.helpers import make_plugin
 
 VALUE = ServiceKey[int]("test.value", int)
@@ -59,7 +60,7 @@ async def test_behavior_scopes_are_distinct_and_pin_declared_runtime_services():
 	parent = Kernel()
 	parent.mount_sync([make_plugin("value", lambda scope: scope.provide(VALUE, 3), provides=(VALUE,))])
 	registry = PluginRegistry()
-	registry.register_many(
+	registry.register_plugins(
 		[behavior("first", log, required=(VALUE,)), behavior("second", log, dependencies=("first",))]
 	)
 	ctx = PluginContext(capabilities=parent.scope)
@@ -80,7 +81,7 @@ async def test_behavior_scopes_are_distinct_and_pin_declared_runtime_services():
 async def test_behavior_initialization_failure_retains_kernel_rollback_owner():
 	log = []
 	registry = PluginRegistry()
-	registry.register_many([behavior("first", log), behavior("second", log, dependencies=("first",), fail=True)])
+	registry.register_plugins([behavior("first", log), behavior("second", log, dependencies=("first",), fail=True)])
 	parent = Kernel()
 	pending = set()
 	with (
@@ -128,7 +129,7 @@ async def test_adopted_instances_are_not_reinitialized_and_failed_cleanup_retrie
 def test_public_strategy_and_runtime_contracts_do_not_import_implementations():
 	paths = ["agent_ports", "runtime_services", "registry", "strategy"]
 	for name in paths:
-		tree = ast.parse(Path(f"axc_agent_engine/extensions/{name}.py").read_text())
+		tree = ast.parse((Path(axc_agent_engine.__file__).resolve().parent / "extensions" / f"{name}.py").read_text())
 		assert all(
 			not (node.module or "").startswith("axc_agent_engine.plugins")
 			for node in ast.walk(tree)
@@ -189,7 +190,7 @@ async def test_schema_failure_releases_registry_through_retained_scope():
 	log = []
 	pending = set()
 	with (
-		pytest.raises(PluginInitError, match="not registered"),
+		pytest.raises(NotFoundError, match="not registered"),
 		initialized_plugins(
 			{"unknown": {"enabled": True}},
 			PluginContext(capabilities=parent.scope),
@@ -213,7 +214,7 @@ async def test_cancelled_initializer_keeps_per_plugin_rollback_ownership():
 		raise asyncio.CancelledError("cancel initialization")
 
 	plugin_type.initialize = initialize
-	registry.register(plugin_type)
+	registry.register_plugin(plugin_type)
 	parent = Kernel()
 	pending = set()
 	with (
@@ -226,3 +227,6 @@ async def test_cancelled_initializer_keeps_per_plugin_rollback_ownership():
 	await asyncio.gather(*(cleanup.finish() for cleanup in pending))
 	assert log == ["close:cancelled"]
 	await parent.close()
+
+
+from axc_agent_engine.extensions.errors import NotFoundError

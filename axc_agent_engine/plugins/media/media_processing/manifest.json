@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "id": "media_processing",
+  "name": "Media Processing",
+  "description": "Explicit optional media processing service and Agent tools.",
+  "version": "1.0.0",
+  "entrypoints": {
+    "runtime": {
+      "id": "media_processing.runtime",
+      "dependencies": [],
+      "provides": [
+        "media.processing.v1"
+      ],
+      "requires": []
+    },
+    "behavior": {
+      "id": "media_processing",
+      "dependencies": [],
+      "provides": [],
+      "requires": [
+        "media.processing.v1"
+      ]
+    },
+    "transforms_runtime": {
+      "id": "media_transforms.runtime",
+      "dependencies": [],
+      "provides": [
+        "media.transforms.v1"
+      ],
+      "requires": []
+    }
+  }
+}

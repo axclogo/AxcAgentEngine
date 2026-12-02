@@ -6,15 +6,15 @@ pytestmark = pytest.mark.usefixtures("auxiliary_services")
 
 from axc_agent_engine.extensions import PluginContext
 from axc_agent_engine.extensions.execution import ExecutionConfig, ExecutionContext
-from axc_agent_engine.extensions.host import HostServices, HostStorage
+from axc_agent_engine.extensions.host import HostServices
 from axc_agent_engine.extensions.resources import ResourceRegistry
 from axc_agent_engine.extensions.tool_output import ToolOutput
-from axc_agent_engine.plugins.compress.context.boundary import (
+from axc_agent_engine.plugins.general.context.compress.context.boundary import (
 	CompressionBoundary,
 	InMemoryCompressionBoundaryStore,
 	KVCompressionBoundaryStore,
 )
-from axc_agent_engine.plugins.compress.plugin import CompressPlugin
+from axc_agent_engine.plugins.general.context.compress.plugin import CompressPlugin
 from tests.host import host_engine
 from tests.models import TextProvider, scripted_text_model
 
@@ -172,13 +172,13 @@ async def test_kv_boundary_store_requires_resources_and_uses_one_key_format():
 			self.data = {}
 			self.deleted = []
 
-		async def get(self, key):
+		async def find_value(self, key):
 			return self.data.get(key)
 
-		async def set(self, key, value):
+		async def set_value(self, key, value):
 			self.data[key] = value
 
-		async def delete(self, key):
+		async def delete_value(self, key):
 			self.deleted.append(key)
 			self.data.pop(key, None)
 
@@ -232,7 +232,7 @@ async def test_reset_excludes_stale_summary_from_next_model_input(tmp_path):
 	from axc_agent_engine.bundles.builtin import ReActPlugin
 	from axc_agent_engine.extensions.models import AgentModels
 	from axc_agent_engine.extensions.schema import LLMMessage, LLMResponse
-	from axc_agent_engine.plugins.agent_runtime.registry import PluginRegistry
+	from axc_agent_engine.plugins.runtime.agent_runtime.registry import PluginRegistry
 
 	class Model:
 		model = "offline"
@@ -253,13 +253,11 @@ async def test_reset_excludes_stale_summary_from_next_model_input(tmp_path):
 			return "summary-private" if "private" in prompt else "fresh-summary"
 
 	registry = PluginRegistry()
-	registry.register_many([ReActPlugin, CompressPlugin])
-	engine = host_engine(
-		plugin_registry=registry, services=HostServices(storage=HostStorage(kv_store=InMemoryKVStore()))
-	)
+	registry.register_plugins([ReActPlugin, CompressPlugin])
+	engine = host_engine(plugin_registry=registry, services=HostServices(kv_store=InMemoryKVStore()))
 	model = Model()
 
-	def agent(name, concurrent):
+	async def agent(name, concurrent):
 		path = tmp_path / f"{name}.yaml"
 		path.write_text(
 			yaml.safe_dump(
@@ -273,34 +271,35 @@ async def test_reset_excludes_stale_summary_from_next_model_input(tmp_path):
 				}
 			)
 		)
-		return engine.load_agent_template(str(path)).instantiate(models=AgentModels(default=model))
+		return await engine.load_agent_template(str(path)).instantiate(models=AgentModels(default=model))
 
 	try:
-		alpha, beta = agent("alpha", 0), agent("beta", 1)
+		alpha, beta = await agent("alpha", 0), await agent("beta", 1)
 		for target, sid in [(alpha, "a"), (alpha, "b"), (beta, "a")]:
-			await target.chat("private", session_id=sid)
+			await target.run("private", session_id=sid)
 		alpha.name = beta.name
 		await alpha.reset_session("a")
-		await alpha.chat("continue", session_id="a")
+		await alpha.run("continue", session_id="a")
 		assert "private" not in model.requests[-1]
-		await alpha.chat("continue", session_id="b")
+		await alpha.run("continue", session_id="b")
 		assert "summary-private" in model.requests[-1]
 
 		model.entered.clear()
 		model.release.clear()
-		task = asyncio.create_task(alpha.chat("private", session_id="b"))
+		task = asyncio.create_task(alpha.run("private", session_id="b"))
 		await asyncio.wait_for(model.entered.wait(), 2)
-		for sid in ("b", ""):
-			with pytest.raises(RuntimeError, match="active"):
-				await alpha.reset_session(sid)
+		with pytest.raises(RuntimeError, match="active"):
+			await alpha.reset_session("b")
+		with pytest.raises(RuntimeError, match="active"):
+			await alpha.clear_sessions()
 		await alpha.reset_session("a")
 		model.release.set()
 		await asyncio.wait_for(task, 2)
-		await alpha.reset_session()
+		await alpha.clear_sessions()
 		for sid in ("a", "b"):
-			await alpha.chat("continue", session_id=sid)
+			await alpha.run("continue", session_id=sid)
 			assert "private" not in model.requests[-1]
-		await beta.chat("continue", session_id="a")
+		await beta.run("continue", session_id="a")
 		assert "summary-private" in model.requests[-1]
 	finally:
 		model.release.set()
@@ -345,6 +344,6 @@ async def test_corrupt_stored_boundary_stops_restore(key, value):
 	from axc_agent_engine.adapters.storage.in_memory import InMemoryKVStore
 
 	kv = InMemoryKVStore()
-	await kv.set("v2:compress:boundary:a:s", {"agent_name": "a", "session_id": "s", key: value})
+	await kv.set_value("v2:compress:boundary:a:s", {"agent_name": "a", "session_id": "s", key: value})
 	with pytest.raises(ValueError, match=key):
 		await KVCompressionBoundaryStore(kv).load("a", "s")

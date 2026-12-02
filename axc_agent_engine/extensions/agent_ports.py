@@ -2,115 +2,95 @@
 
 from __future__ import annotations
 
+from asyncio import Queue
 from collections.abc import AsyncGenerator, AsyncIterator
+from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
+from axc_agent_engine.extensions.agent_description import AgentDescription, ToolCatalog
 from axc_agent_engine.extensions.base import BasePlugin, PreToolCallDecision
-from axc_agent_engine.extensions.checkpoint import ForkCleanupResult, ForkedRun, ForkFailure
+from axc_agent_engine.extensions.checkpoint import ForkCleanupResult, ForkedRun
 from axc_agent_engine.extensions.compaction import CompactionState
 from axc_agent_engine.extensions.events import Event
 from axc_agent_engine.extensions.execution import ExecutionContext
 from axc_agent_engine.extensions.models import AgentModels
 from axc_agent_engine.extensions.resources import ResourceRegistry
-from axc_agent_engine.extensions.schema import AgentConfig
+from axc_agent_engine.extensions.run_request import RunCancellation, RunOptions, SendMessageStatus
+from axc_agent_engine.extensions.schema import AgentConfig, LLMMessage
 from axc_agent_engine.extensions.session import RewindResult, Session
 from axc_agent_engine.extensions.tool_output import ToolOutput
 from axc_agent_engine.kernel import Scope
 
 if TYPE_CHECKING:
-	from axc_agent_engine.extensions.runtime_ports import MessageStorePort, ToolRegistryPort
+	from axc_agent_engine.extensions.runtime_ports import MessageStorePort
 
 
-class AgentPort(Protocol):
-	@property
-	def strategy_name(self) -> str: ...
-
+class Agent(Protocol):
 	name: str
 	description: str
 
 	@property
-	def registered_name(self) -> str: ...
-
-	def inspect(self) -> dict[str, object]: ...
+	def strategy_name(self) -> str: ...
 
 	@property
-	def registry(self) -> ToolRegistryPort: ...
+	def registered_name(self) -> str: ...
 
-	async def send_message(self, run_id: str, text: str, *, message_id: str, session_id: str) -> str: ...
+	@property
+	def tools(self) -> ToolCatalog: ...
 
-	async def chat(
-		self,
-		message: str,
-		session_id: str = "",
-		llm_options: dict | None = None,
-		run_options: dict | None = None,
-		metadata: dict | None = None,
-	) -> str: ...
+	def inspect(self) -> AgentDescription: ...
 
-	async def chat_with_messages(
-		self,
-		messages: list[dict],
-		session_id: str = "",
-		llm_options: dict | None = None,
-		run_options: dict | None = None,
-		metadata: dict | None = None,
-	) -> str: ...
+	async def run(
+		self, input: str | list[LLMMessage], *, session_id: str | None = None, options: RunOptions | None = None
+	) -> str:
+		"""Return final text; None uses no stored session. 返回最终文本；session_id=None 不读取或保存命名会话。"""
+		...
 
-	def stream(
-		self,
-		message: str,
-		session_id: str = "",
-		llm_options: dict | None = None,
-		run_options: dict | None = None,
-		metadata: dict | None = None,
-	) -> AsyncGenerator[Event, None]: ...
+	def stream_run(
+		self, input: str | list[LLMMessage], *, session_id: str | None = None, options: RunOptions | None = None
+	) -> AsyncIterator[Event]:
+		"""Yield events; None uses no stored session. 迭代事件；session_id=None 每次独立，不自动生成会话 ID。"""
+		...
 
-	def stream_with_messages(
-		self,
-		messages: list[dict],
-		session_id: str = "",
-		llm_options: dict | None = None,
-		run_options: dict | None = None,
-		metadata: dict | None = None,
-	) -> AsyncGenerator[Event, None]: ...
+	async def resume_run(self, run_id: str, input: str | None = None, *, options: RunOptions | None = None) -> str: ...
+
+	def stream_resume_run(
+		self, run_id: str, input: str | None = None, *, options: RunOptions | None = None
+	) -> AsyncIterator[Event]: ...
+
+	async def send_message(
+		self, run_id: str, text: str, *, message_id: str, session_id: str | None = None
+	) -> SendMessageStatus: ...
 
 	async def fork_run(self, run_id: str, checkpoint_id: str, *, metadata: dict | None = None) -> ForkedRun: ...
 
-	async def discard_fork(self, failure: ForkFailure) -> ForkCleanupResult: ...
+	async def discard_fork(self, branch_run_id: str, *, branch_session_id: str) -> ForkCleanupResult: ...
 
-	async def resume(
-		self,
-		run_id: str,
-		message: str = "",
-		llm_options: dict | None = None,
-		run_options: dict | None = None,
-		metadata: dict | None = None,
-	) -> str: ...
+	async def get_session(self, session_id: str) -> Session: ...
 
-	def resume_stream(
-		self,
-		run_id: str,
-		message: str = "",
-		llm_options: dict | None = None,
-		run_options: dict | None = None,
-		metadata: dict | None = None,
-	) -> AsyncIterator[Event]: ...
+	async def find_session(self, session_id: str) -> Session | None: ...
 
-	async def call_host_operation(self, operation: str, session_id: str) -> object: ...
+	async def reset_session(self, session_id: str) -> None: ...
 
-	async def get_session(self, session_id: str) -> Session | None: ...
-
-	async def reset_session(self, session_id: str = "") -> None: ...
+	async def clear_sessions(self) -> None: ...
 
 	async def rewind_session(self, session_id: str, *, before_run_id: str) -> RewindResult: ...
 
-	async def can_rewind(self, session_id: str, before_run_id: str) -> bool: ...
+	async def can_rewind(self, session_id: str, *, before_run_id: str) -> bool: ...
+
+	async def get_compaction_state(self, session_id: str) -> CompactionState: ...
+
+	async def find_compaction_state(self, session_id: str) -> CompactionState | None: ...
+
+	async def compact_session(self, session_id: str) -> CompactionState: ...
 
 	async def close(self) -> None: ...
 
-	def check_shutdown(self) -> None: ...
 
-	def stop_admission(self) -> None: ...
+class AgentLifecycle(Agent, Protocol):
+	def _check_shutdown(self) -> None: ...
+
+	def _stop_admission(self) -> None: ...
 
 
 class ExecutorPort(Protocol):
@@ -185,10 +165,26 @@ class HookManagerPort(Protocol):
 	) -> tuple[list[dict], list[dict] | None]: ...
 
 
-class AgentHostPort(Protocol):
-	async def get_compaction_state(self, agent_name: str, session_id: str) -> CompactionState | None: ...
+class Host(Protocol):
+	events: Queue[Event]
 
-	async def compact_session(self, agent_name: str, session_id: str) -> CompactionState: ...
+	def load_agent_template(self, yaml_path: str | Path) -> AgentTemplate: ...
+
+	def get_agent(self, name: str) -> Agent: ...
+
+	def find_agent(self, name: str) -> Agent | None: ...
+
+	def list_agents(self) -> list[Agent]: ...
+
+	def cancel_run(self, run_id: str, *, reason: str) -> RunCancellation: ...
+
+	async def unload_agent(self, name: str) -> None: ...
+
+	async def close(self) -> None: ...
+
+
+class HostRuntime(Host, Protocol):
+	"""Plugin composition access, separate from the host facade. 插件装配访问，与宿主门面分离。"""
 
 	@property
 	def capabilities(self) -> Scope: ...
@@ -196,39 +192,18 @@ class AgentHostPort(Protocol):
 	@property
 	def resources(self) -> ResourceRegistry: ...
 
-	def load_agent_template(self, yaml_path: str) -> AgentTemplatePort: ...
 
-	def get_agent(self, name: str) -> AgentPort | None: ...
-
-	def list_agents(self) -> list[AgentPort]: ...
-
-	def cancel_run(self, run_id: str, reason: str = "cancelled") -> bool: ...
-
-	async def unload_agent(self, name: str) -> None: ...
-
-	async def close(self) -> None: ...
-
-
-class AgentTemplatePort(Protocol):
+class AgentTemplate(Protocol):
 	config: AgentConfig
 
-	def instantiate(
+	async def instantiate(
 		self,
 		*,
 		models: AgentModels,
-		mounts: dict[str, object] | ResourceRegistry | None = None,
+		mounts: dict[str, object] | None = None,
 		metadata: dict[str, object] | None = None,
 		overrides: dict[str, object] | None = None,
-	) -> AgentPort: ...
-
-	async def instantiate_async(
-		self,
-		*,
-		models: AgentModels,
-		mounts: dict[str, object] | ResourceRegistry | None = None,
-		metadata: dict[str, object] | None = None,
-		overrides: dict[str, object] | None = None,
-	) -> AgentPort: ...
+	) -> Agent: ...
 
 
 class ModelStreamPort(Protocol):

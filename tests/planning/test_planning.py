@@ -13,23 +13,23 @@ from axc_agent_engine.extensions.events import EventType
 from axc_agent_engine.extensions.execution import ExecutionConfig, ExecutionContext, ExecutionServices
 from axc_agent_engine.extensions.schema import LLMMessage, LLMResponse, LLMUsage, StepStatus, ToolDefinition
 from axc_agent_engine.extensions.tool_output import ToolOutput
-from axc_agent_engine.plugins.agent_runtime.plugin_manager import PluginManager
-from axc_agent_engine.plugins.model_runtime.caller import LLMCaller
-from axc_agent_engine.plugins.por.planning.observer import StepOutcome, observe_step
-from axc_agent_engine.plugins.por.planning.planner import Plan, PlanStep, create_plan, validate_plan
-from axc_agent_engine.plugins.por.planning.planning_service import PlanningService
-from axc_agent_engine.plugins.por.planning.por_runner import PORRunner
-from axc_agent_engine.plugins.por.planning.replanner import replan, should_replan
-from axc_agent_engine.plugins.por.planning.runtime import PlanRuntime
-from axc_agent_engine.plugins.por.planning.scheduler import (
+from axc_agent_engine.plugins.general.reasoning.por.planning.observer import StepOutcome, observe_step
+from axc_agent_engine.plugins.general.reasoning.por.planning.planner import Plan, PlanStep, create_plan, validate_plan
+from axc_agent_engine.plugins.general.reasoning.por.planning.planning_service import PlanningService
+from axc_agent_engine.plugins.general.reasoning.por.planning.por_runner import PORRunner
+from axc_agent_engine.plugins.general.reasoning.por.planning.replanner import replan, should_replan
+from axc_agent_engine.plugins.general.reasoning.por.planning.runtime import PlanRuntime
+from axc_agent_engine.plugins.general.reasoning.por.planning.scheduler import (
 	get_next_steps,
 	get_remaining_count,
 	mark_step_done,
 	mark_step_failed,
 )
-from axc_agent_engine.plugins.por.planning.step_executor import build_step_prompt
-from axc_agent_engine.plugins.session_runtime.messages import MessageStore
-from axc_agent_engine.plugins.tool_runtime.tools.registry import ToolRegistry
+from axc_agent_engine.plugins.general.reasoning.por.planning.step_executor import build_step_prompt
+from axc_agent_engine.plugins.runtime.agent_runtime.plugin_manager import PluginManager
+from axc_agent_engine.plugins.runtime.model_runtime.caller import LLMCaller
+from axc_agent_engine.plugins.runtime.session_runtime.messages import MessageStore
+from axc_agent_engine.plugins.runtime.tool_runtime.tools.registry import ToolRegistry
 from tests.models import ObservationProvider, TextProvider
 
 

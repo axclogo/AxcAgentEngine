@@ -7,17 +7,17 @@ from typing import Protocol, runtime_checkable
 
 import pytest
 
-from axc_agent_engine.bundles.default import create_agent_host, create_runtime_kernel
+from axc_agent_engine.bundles.default import create_runtime_kernel, runtime_scope
 from axc_agent_engine.extensions.base import BasePlugin
 from axc_agent_engine.extensions.config_schema import config_schema
 from axc_agent_engine.extensions.errors import PluginInitError
-from axc_agent_engine.extensions.host import HostServices
 from axc_agent_engine.extensions.models import AgentModels
+from axc_agent_engine.extensions.runtime_services import AGENT_HOST_FACTORY
 from axc_agent_engine.extensions.schema import LLMMessage, LLMResponse, ToolDefinition
 from axc_agent_engine.extensions.tool_output import ToolOutput
 from axc_agent_engine.kernel import Plugin, ServiceKey, load_manifest
-from axc_agent_engine.plugins.agent_runtime.registry import PluginRegistry
-from axc_agent_engine.plugins.react.plugin import ReActPlugin
+from axc_agent_engine.plugins.general.reasoning.react.plugin import ReActPlugin
+from axc_agent_engine.plugins.runtime.agent_runtime.registry import PluginRegistry
 
 
 @runtime_checkable
@@ -187,10 +187,11 @@ def tool_type(directory, log, fail_initialize=False, close_failures=0):
 
 def agent_host(directory, parent, log, *, fail_initialize=False, close_failures=0):
 	registry = PluginRegistry()
-	registry.register_many(
+	registry.register_plugins(
 		[ReActPlugin, tool_type(directory, log, fail_initialize, close_failures), relay_type(directory, log)]
 	)
-	host = create_agent_host(services=HostServices(kernel=parent), plugin_registry=registry)
+	with runtime_scope(parent) as kernel:
+		host = kernel.require(AGENT_HOST_FACTORY)(kernel=kernel, plugin_registry=registry)
 	path = directory / "agent.yaml"
 	path.write_text(
 		"name: journal-agent\nplugins:\n  notes: {enabled: true}\n  react: {enabled: true}\n  relay: {enabled: true}\n"
@@ -204,8 +205,8 @@ async def test_public_agent_lifecycle_rejects_live_unload_then_reassembles(tmp_p
 	journal = FileJournal(path, blocked=True, close_failures=1)
 	await parent.mount((journal_plugin(tmp_path, journal),))
 	host, template = agent_host(tmp_path, parent, log)
-	agent = await template.instantiate_async(models=AgentModels(default=model))
-	run = asyncio.create_task(agent.chat("first"))
+	agent = await template.instantiate(models=AgentModels(default=model))
+	run = asyncio.create_task(agent.run("first"))
 	await asyncio.wait_for(journal.started.wait(), 2)
 	with pytest.raises(ValueError, match="dependants"):
 		await parent.unmount("journal")
@@ -223,8 +224,8 @@ async def test_public_agent_lifecycle_rejects_live_unload_then_reassembles(tmp_p
 		parent.require(JOURNAL)
 	replacement = FileJournal(path)
 	await parent.mount((journal_plugin(tmp_path, replacement),))
-	agent = await template.instantiate_async(models=AgentModels(default=model))
-	assert await agent.chat("second") == "recorded:second"
+	agent = await template.instantiate(models=AgentModels(default=model))
+	assert await agent.run("second") == "recorded:second"
 	await host.close()
 	await parent.unmount("journal")
 	assert path.read_text() == "first\nsecond\n"
@@ -244,8 +245,8 @@ async def test_failed_runtime_activation_rolls_back_before_real_agent_retry(tmp_
 	replacement = FileJournal(tmp_path / "replacement.txt")
 	await parent.mount((journal_plugin(tmp_path, replacement),))
 	host, template = agent_host(tmp_path, parent, log)
-	agent = await template.instantiate_async(models=AgentModels(default=model))
-	assert await agent.chat("after rollback") == "recorded:after rollback"
+	agent = await template.instantiate(models=AgentModels(default=model))
+	assert await agent.run("after rollback") == "recorded:after rollback"
 	await host.close()
 	await parent.close()
 	assert replacement.file.closed
@@ -259,7 +260,7 @@ async def test_behavior_initialization_failure_releases_runtime_borrow_for_repla
 	await parent.mount((journal_plugin(tmp_path, journal),))
 	host, template = agent_host(tmp_path, parent, log, fail_initialize=True)
 	with pytest.raises(PluginInitError, match="notes initialization interrupted"):
-		await template.instantiate_async(models=AgentModels(default=model))
+		await template.instantiate(models=AgentModels(default=model))
 	assert host.list_agents() == []
 	assert log == ["relay:start", "notes:start", "notes:close", "relay:close"]
 	await parent.unmount("journal")
@@ -268,8 +269,8 @@ async def test_behavior_initialization_failure_releases_runtime_borrow_for_repla
 	replacement = FileJournal(tmp_path / "notes.txt")
 	await parent.mount((journal_plugin(tmp_path, replacement),))
 	host, template = agent_host(tmp_path, parent, log)
-	agent = await template.instantiate_async(models=AgentModels(default=model))
-	assert await agent.chat("after failed behavior") == "recorded:after failed behavior"
+	agent = await template.instantiate(models=AgentModels(default=model))
+	assert await agent.run("after failed behavior") == "recorded:after failed behavior"
 	await host.close()
 	await parent.close()
 	assert (tmp_path / "notes.txt").read_text() == "after failed behavior\n"
@@ -282,7 +283,7 @@ async def test_failed_initialization_cleanup_keeps_borrowed_provider_until_recov
 	await parent.mount((journal_plugin(tmp_path, journal),))
 	host, template = agent_host(tmp_path, parent, log, fail_initialize=True, close_failures=1)
 	with pytest.raises(ExceptionGroup, match="initialization and rollback failed"):
-		await template.instantiate_async(models=AgentModels(default=model))
+		await template.instantiate(models=AgentModels(default=model))
 	assert log == ["relay:start", "notes:start", "notes:close-failed"]
 	with pytest.raises(ValueError, match="dependants"):
 		await parent.unmount("journal")

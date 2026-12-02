@@ -1,3 +1,5 @@
+import pytest
+
 from axc_agent_engine.extensions.errors import ExecutionError
 from axc_agent_engine.extensions.events import Event
 from axc_agent_engine.sidecar.eval import (
@@ -6,20 +8,21 @@ from axc_agent_engine.sidecar.eval import (
 	EvalCase,
 	EvalDataset,
 	EvalResult,
+	EvalRunContext,
 	EvalRunner,
 	InMemoryAnnotationStore,
 	InMemoryEvalStore,
+	LLMJudge,
+	generate_report,
 )
-from axc_agent_engine.sidecar.eval.judge import LLMJudge
-from axc_agent_engine.sidecar.eval.report import generate_report
-from axc_agent_engine.sidecar.eval.runner import EvalCaseExecutor, EvalRunContext, EvalScorer
+from axc_agent_engine.sidecar.eval.runner import EvalCaseExecutor, EvalScorer
 
 
 class FakeAgent:
 	def __init__(self):
 		self.calls = []
 
-	async def stream(self, message, **kwargs):
+	async def stream_run(self, message, **kwargs):
 		self.calls.append({"message": message, **kwargs})
 		from axc_agent_engine.extensions.events import Event
 
@@ -98,16 +101,17 @@ async def test_eval_runner_passes_run_request_context_per_case():
 	)
 
 	first, second = engine.agent.calls
-	assert first["run_options"] == {"run_id": "explicit-c1", "stream_idle_timeout": 9}
-	assert first["metadata"]["external_trace_id"] == "trace-1001"
-	assert first["metadata"]["sidecar"] == "eval"
-	assert first["metadata"]["eval_case_id"] == "override-c1"
-	assert "judge_only" not in first["metadata"]
-	assert second["run_options"]["run_id"] == "batch:case_1"
-	assert second["run_options"]["stream"] is False
-	assert second["metadata"]["eval_case_id"] == "case_1"
-	assert second["metadata"]["eval_case_index"] == 1
-	assert second["metadata"]["case_tag"] == "second"
+	assert first["options"].run_id == "explicit-c1"
+	assert first["options"].stream_idle_timeout == 9
+	assert first["options"].metadata["external_trace_id"] == "trace-1001"
+	assert first["options"].metadata["sidecar"] == "eval"
+	assert first["options"].metadata["eval_case_id"] == "override-c1"
+	assert "judge_only" not in first["options"].metadata
+	assert second["options"].run_id == "batch:case_1"
+	assert second["options"].stream is False
+	assert second["options"].metadata["eval_case_id"] == "case_1"
+	assert second["options"].metadata["eval_case_index"] == 1
+	assert second["options"].metadata["case_tag"] == "second"
 
 
 async def test_eval_runner_derives_case_run_id_from_metadata_run_id():
@@ -119,9 +123,9 @@ async def test_eval_runner_derives_case_run_id_from_metadata_run_id():
 	)
 
 	call = engine.agent.calls[0]
-	assert call["run_options"]["run_id"] == "batch:c1"
-	assert call["metadata"]["run_id"] == "batch:c1"
-	assert call["metadata"]["tenant"] == "t1"
+	assert call["options"].run_id == "batch:c1"
+	assert call["options"].run_id == "batch:c1"
+	assert call["options"].metadata["tenant"] == "t1"
 
 
 async def test_eval_runner_honors_explicit_case_metadata_run_id():
@@ -136,8 +140,8 @@ async def test_eval_runner_honors_explicit_case_metadata_run_id():
 	)
 
 	call = engine.agent.calls[0]
-	assert call["run_options"] == {"stream": False}
-	assert call["metadata"]["run_id"] == "case-meta"
+	assert call["options"].stream is False
+	assert call["options"].run_id == "case-meta"
 
 
 async def test_eval_runner_rejects_case_run_id_conflict():
@@ -182,8 +186,8 @@ async def test_eval_runner_rejects_invalid_context_factories_and_zero_run_id():
 		context=EvalRunContext(run_options={"run_id": 0}, metadata={"run_id": 0}),
 	)
 	call = runner._engine.agent.calls[-1]
-	assert call["run_options"]["run_id"] == "0:c1"
-	assert call["metadata"]["run_id"] == "0:c1"
+	assert call["options"].run_id == "0:c1"
+	assert call["options"].run_id == "0:c1"
 
 
 async def test_eval_store_replaces_results_by_case_id():
@@ -261,13 +265,15 @@ async def test_annotation_matcher_empty_candidates_vector_failures_and_helpers()
 		async def embed(self, texts):
 			raise RuntimeError("down")
 
-	assert await AnnotationMatcher(store, embedding_provider=BrokenEmbeddings(), threshold=1.1).match_all("beta") == []
+	with pytest.raises(RuntimeError):
+		await AnnotationMatcher(store, embedding_provider=BrokenEmbeddings(), threshold=1.1).match_all("beta")
 
 	class ShortEmbeddings:
 		async def embed(self, texts):
 			return [[1.0]]
 
-	assert await AnnotationMatcher(store, embedding_provider=ShortEmbeddings(), threshold=1.1).match_all("beta") == []
+	with pytest.raises(ValueError, match="one vector"):
+		await AnnotationMatcher(store, embedding_provider=ShortEmbeddings(), threshold=1.1).match_all("beta")
 
 
 async def test_eval_runner_missing_agent_and_stored_suite_errors():
@@ -284,7 +290,7 @@ async def test_eval_runner_missing_agent_and_stored_suite_errors():
 
 async def test_eval_case_executor_records_tools_usage_and_errors():
 	class Agent:
-		async def stream(self, message):
+		async def stream_run(self, message, *, options=None):
 			yield Event.tool_call("search", "1", {})
 			yield Event.cost_update(4, 5)
 			yield Event.error("bad")
@@ -298,7 +304,7 @@ async def test_eval_case_executor_records_tools_usage_and_errors():
 	assert result.actual_output == "done"
 
 	class RaisingAgent:
-		async def stream(self, message):
+		async def stream_run(self, message, *, options=None):
 			raise ExecutionError("boom")
 			yield
 
@@ -333,16 +339,15 @@ async def test_llm_judge_parse_and_error_paths():
 				raise RuntimeError("down")
 			return self.response
 
-	score, reason = await LLMJudge(LLM("1.5|great")).judge(
+	score, reason = await LLMJudge(LLM("0.8|great")).judge(
 		EvalCase(input="i", expected_output="e"), EvalResult("c", "i", "a")
 	)
-	assert score == 1.0
-	assert reason == "great"
-	assert LLMJudge._parse_response("0.4 maybe")[0] == 0.4
-	assert LLMJudge._parse_response("unclear")[0] == 0.5
-	score, reason = await LLMJudge(LLM(fail=True)).judge(EvalCase(input="i"), EvalResult("c", "i", "a"))
-	assert score == 0.0
-	assert "评估失败" in reason
+	assert (score, reason) == (0.8, "great")
+	for invalid in ("1.5|great", "0.4 maybe", "unclear", "NaN|unclear"):
+		with pytest.raises(ValueError):
+			await LLMJudge(LLM(invalid)).judge(EvalCase(input="i"), EvalResult("c", "i", "a"))
+	with pytest.raises(RuntimeError, match="down"):
+		await LLMJudge(LLM(fail=True)).judge(EvalCase(input="i"), EvalResult("c", "i", "a"))
 
 
 def test_generate_report_summary_and_empty():

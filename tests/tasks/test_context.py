@@ -3,16 +3,16 @@
 import pytest
 
 from axc_agent_engine.extensions.execution import ExecutionConfig, ExecutionContext
-from axc_agent_engine.plugins.agent_runtime.plugin_manager import PluginManager
-from axc_agent_engine.plugins.model_runtime.caller import LLMCaller
-from axc_agent_engine.plugins.task_runtime.domain.context import (
+from axc_agent_engine.plugins.runtime.agent_runtime.plugin_manager import PluginManager
+from axc_agent_engine.plugins.runtime.model_runtime.caller import LLMCaller
+from axc_agent_engine.plugins.runtime.task_runtime.domain.context import (
 	TASK_PROMPT_PREFIX,
 	ContextBuilder,
 	assert_required_context,
 )
-from axc_agent_engine.plugins.task_runtime.domain.requirements import RequirementService
-from axc_agent_engine.plugins.task_runtime.errors import TaskError
-from axc_agent_engine.plugins.task_runtime.models import Constraint, ExecutionPolicy, RequirementRevision
+from axc_agent_engine.plugins.runtime.task_runtime.domain.requirements import RequirementService
+from axc_agent_engine.plugins.runtime.task_runtime.errors import TaskError
+from axc_agent_engine.plugins.runtime.task_runtime.models import Constraint, ExecutionPolicy, RequirementRevision
 from tests.task_fixtures import contract
 from tests.tasks.test_runtime import resources
 
@@ -28,7 +28,7 @@ async def test_missing_inherited_constraint_cannot_be_submitted(service):
 			constraints=(Constraint(constraint_id="C1", text="禁止物理删除"),),
 		)
 	)
-	from axc_agent_engine.plugins.task_runtime.models import AcceptanceCheck, RequirementRef
+	from axc_agent_engine.plugins.runtime.task_runtime.models import AcceptanceCheck, RequirementRef
 
 	data = contract().model_copy(
 		update={
@@ -79,7 +79,7 @@ async def test_model_protocol_is_english_and_original_chinese_is_verbatim(servic
 	import json
 	import re
 
-	from axc_agent_engine.plugins.task_runtime.domain.context_encoding import decode_context
+	from axc_agent_engine.plugins.runtime.task_runtime.domain.context_encoding import decode_context
 	from tests.engine.test_engine_task_lifecycle import SequenceLLMProvider
 	from tests.tasks.test_information_flow import done
 
@@ -106,7 +106,7 @@ async def test_model_protocol_is_english_and_original_chinese_is_verbatim(servic
 async def test_prompt_hash_changes_without_changing_contract_digest(service, monkeypatch):
 	import hashlib
 
-	from axc_agent_engine.plugins.task_runtime.domain import context, tool_context
+	from axc_agent_engine.plugins.runtime.task_runtime.domain import context, tool_context
 
 	assert tool_context.TASK_PROMPT_PREFIX is context.TASK_PROMPT_PREFIX
 	await service.submit(contract(), "key")

@@ -7,7 +7,7 @@ from dataclasses import asdict, dataclass, field
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-	from axc_agent_engine.extensions.agent_ports import AgentPort
+	from axc_agent_engine.extensions.agent_ports import Agent
 	from axc_agent_engine.extensions.artifacts import ArtifactStore
 	from axc_agent_engine.extensions.model_provider import LLMProvider
 	from axc_agent_engine.extensions.runtime_ports import ToolRegistryPort
@@ -61,8 +61,8 @@ class PluginContext:
 	resources: ResourceRegistry = field(default_factory=ResourceRegistry)
 	capabilities: Scope | None = None
 	workspace: str = ""
-	agent_getter: Callable[[str], AgentPort | None] | None = None
-	agent_lister: Callable[[], list[AgentPort]] | None = None
+	agent_getter: Callable[[str], Agent | None] | None = None
+	agent_lister: Callable[[], list[Agent]] | None = None
 	model_info: ModelInfo = field(default_factory=ModelInfo)
 	agent_info: AgentInfo = field(default_factory=AgentInfo)
 
@@ -76,28 +76,37 @@ class PluginContext:
 		"""Current agent name for plugin initialization-time decisions. 供插件初始化使用的当前 Agent 名称。"""
 		return self.agent_info.name
 
-	def get_agent(self, name: str) -> AgentPort | None:
+	def get_agent(self, name: str) -> Agent:
+		"""Return a loaded Agent or raise NotFoundError. 返回已加载 Agent；不存在时抛 NotFoundError。"""
+		from axc_agent_engine.extensions.errors import NotFoundError
+
+		agent = self.find_agent(name)
+		if agent is None:
+			raise NotFoundError(f"Agent not found: {name}")
+		return agent
+
+	def find_agent(self, name: str) -> Agent | None:
 		"""Look up a loaded agent by name.
 		按名称获取 Agent。"""
-		if self.agent_getter:
+		if self.agent_getter is not None:
 			return self.agent_getter(name)
 		return None
 
-	def list_agents(self) -> list[AgentPort]:
+	def list_agents(self) -> list[Agent]:
 		"""List agents loaded in the engine.
 		列出 engine 中所有已加载 Agent。"""
-		if self.agent_lister:
+		if self.agent_lister is not None:
 			return self.agent_lister()
 		return []
 
 
 def model_info_from_models(
-	default_model: object | None,
-	fallback_model: object | None = None,
-	utility_model: object | None = None,
-	active_model: object | None = None,
+	default_model: LLMProvider | None,
+	fallback_model: LLMProvider | None = None,
+	utility_model: LLMProvider | None = None,
+	active_model: LLMProvider | None = None,
 ) -> ModelInfo:
-	"""Build plugin-facing model metadata from provider-like objects. 从模型供应方对象提取插件可见的模型信息。"""
+	"""Build plugin-facing metadata from provider contracts. 从模型供应方契约提取插件可见信息。"""
 	default = _provider_model_name(default_model)
 	fallback = _provider_model_name(fallback_model)
 	utility = _provider_model_name(utility_model)
@@ -105,16 +114,15 @@ def model_info_from_models(
 	return ModelInfo(default=default, fallback=fallback, utility=utility, active=active)
 
 
-def _provider_model_name(provider: object | None) -> str:
+def _provider_model_name(provider: LLMProvider | None) -> str:
 	if provider is None:
 		return ""
-	model = getattr(provider, "model", "")
-	if callable(model):
-		try:
-			model = model()
-		except TypeError:
-			model = ""
-	return str(model or "")
+	from axc_agent_engine.extensions.errors import InvalidArgumentError
+
+	model = provider.model
+	if not isinstance(model, str):
+		raise InvalidArgumentError("LLMProvider.model must be a string property")
+	return model
 
 
 def agent_info_from_runtime(

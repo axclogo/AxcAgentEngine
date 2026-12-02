@@ -1,42 +1,37 @@
 """Official plugin packages expose complete registration metadata. 官方插件包提供完整注册元数据。"""
 
 import importlib
-import json
 from pathlib import Path
 
 import pytest
 
-from axc_agent_engine.kernel import load_manifest
+import axc_agent_engine
+from tests.plugin_inventory import discover_plugins
 
-PLUGIN_ROOT = Path(__file__).resolve().parents[2] / "axc_agent_engine" / "plugins"
-PLUGIN_DIRECTORIES = tuple(
-	sorted(path for path in PLUGIN_ROOT.iterdir() if path.is_dir() and not path.name.startswith("_"))
-)
+PLUGIN_ROOT = Path(axc_agent_engine.__file__).resolve().parent / "plugins"
+PACKAGES = discover_plugins(PLUGIN_ROOT)
+BY_ID = {package.entries[0].package_id: package for package in PACKAGES}
 
 
-@pytest.mark.parametrize("directory", PLUGIN_DIRECTORIES, ids=lambda path: path.name)
-def test_official_package_manifest_is_valid_and_documented(directory):
-	manifest = directory / "manifest.json"
-	data = json.loads(manifest.read_text())
-	assert data["id"] == directory.name
-	for entrypoint in data["entrypoints"]:
-		load_manifest(manifest, entrypoint=entrypoint)
+@pytest.mark.parametrize("package", PACKAGES, ids=lambda package: package.entries[0].package_id)
+def test_official_package_manifest_is_valid_and_documented(package):
+	assert package.entries
 	for name in ("README.md", "README.zh-CN.md"):
-		assert "[manifest.json](manifest.json)" in (directory / name).read_text()
+		assert "[manifest.json](manifest.json)" in (package.root / name).read_text()
 
 
 @pytest.mark.parametrize("name", ["react", "risk_guard"])
 def test_mixed_package_keeps_behavior_and_service_dependencies_separate(name):
-	data = json.loads((PLUGIN_ROOT / name / "manifest.json").read_text())
-	assert set(data["entrypoints"]) == {"behavior", "runtime"}
-	assert data["entrypoints"]["behavior"]["provides"] == []
-	assert data["entrypoints"]["runtime"]["provides"]
+	entries = {entry.entrypoint: entry for entry in BY_ID[name].entries}
+	assert set(entries) == {"behavior", "runtime"}
+	assert entries["behavior"].provides == ()
+	assert entries["runtime"].provides
 
 
 @pytest.mark.parametrize("name", ["memory", "compress", "reflexion", "output_format", "knowledge", "por"])
 def test_auxiliary_model_consumers_declare_real_service_dependency(name):
-	data = json.loads((PLUGIN_ROOT / name / "manifest.json").read_text())
-	assert "runtime.auxiliary_model" in data["entrypoints"]["behavior"]["requires"]
+	entry = next(entry for entry in BY_ID[name].entries if entry.entrypoint == "behavior")
+	assert "runtime.auxiliary_model" in entry.requires
 
 
 @pytest.mark.parametrize(
@@ -52,18 +47,19 @@ def test_auxiliary_model_consumers_declare_real_service_dependency(name):
 	],
 )
 def test_runtime_provider_uses_exact_manifest_service_names(name, module):
-	provider = importlib.import_module(f"axc_agent_engine.plugins.{name}.{module}").plugin
-	data = json.loads((PLUGIN_ROOT / name / "manifest.json").read_text())["entrypoints"]["runtime"]
-	assert {key.name for key in provider.provides} == set(data["provides"])
-	assert {key.name for key in provider.requires} == set(data["requires"])
+	package = BY_ID[name]
+	provider = importlib.import_module(f"{package.module}.{module}").plugin
+	entry = next(entry for entry in package.entries if entry.entrypoint == "runtime")
+	assert {key.name for key in provider.provides} == set(entry.provides)
+	assert {key.name for key in provider.requires} == set(entry.requires)
 
 
 def test_task_runtime_factory_reads_its_manifest():
 	from axc_agent_engine.adapters.storage.memory_tasks import InMemoryTaskStore
 	from axc_agent_engine.adapters.storage.task_artifacts import InMemoryTaskArtifactStore
-	from axc_agent_engine.plugins.task_runtime.plugin import task_runtime_plugin
-	from axc_agent_engine.plugins.task_runtime.resources import TaskResources
-	from axc_agent_engine.plugins.task_runtime.verification import VerifierRegistry
+	from axc_agent_engine.plugins.runtime.task_runtime.plugin import task_runtime_plugin
+	from axc_agent_engine.plugins.runtime.task_runtime.resources import TaskResources
+	from axc_agent_engine.plugins.runtime.task_runtime.verification import VerifierRegistry
 
 	resources = TaskResources("manifest-test", InMemoryTaskStore(), InMemoryTaskArtifactStore(), VerifierRegistry())
 	provider = task_runtime_plugin(resources)
@@ -78,18 +74,14 @@ def test_task_runtime_factory_reads_its_manifest():
 
 
 @pytest.mark.parametrize(
-	"directory",
-	[
-		path
-		for path in PLUGIN_DIRECTORIES
-		if "behavior" in json.loads((path / "manifest.json").read_text())["entrypoints"]
-	],
-	ids=lambda path: path.name,
+	"package",
+	[package for package in PACKAGES if any(entry.entrypoint == "behavior" for entry in package.entries)],
+	ids=lambda package: package.entries[0].package_id,
 )
-def test_behavior_class_uses_manifest_identity_and_services(directory):
+def test_behavior_class_uses_manifest_identity_and_services(package):
 	from axc_agent_engine.extensions.base import BasePlugin
 
-	module = importlib.import_module(f"axc_agent_engine.plugins.{directory.name}.plugin")
+	module = importlib.import_module(f"{package.module}.plugin")
 	classes = [
 		value
 		for value in vars(module).values()
@@ -97,7 +89,7 @@ def test_behavior_class_uses_manifest_identity_and_services(directory):
 	]
 	assert len(classes) == 1
 	behavior = classes[0]
-	manifest = load_manifest(directory / "manifest.json", entrypoint="behavior")
+	manifest = next(entry for entry in package.entries if entry.entrypoint == "behavior")
 	assert behavior.manifest == manifest
 	assert behavior.name == manifest.id
 	assert behavior.display_name == manifest.name

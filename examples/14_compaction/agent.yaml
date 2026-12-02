@@ -1,0 +1,8 @@
+name: compaction-demo
+runtime:
+  strategy: react
+plugins:
+  react: {enabled: true}
+  compress:
+    enabled: true
+    summary: {after_rounds: 100}

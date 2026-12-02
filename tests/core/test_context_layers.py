@@ -6,20 +6,20 @@ pytestmark = pytest.mark.usefixtures("auxiliary_services")
 
 from axc_agent_engine.adapters.storage.artifact_store import InMemoryArtifactStore
 from axc_agent_engine.extensions.tool_output import ToolOutput
-from axc_agent_engine.plugins.compress.context.normalizer import normalize_messages, public_message
-from axc_agent_engine.plugins.compress.context.packer import pack_context
-from axc_agent_engine.plugins.compress.context.recall import (
+from axc_agent_engine.plugins.general.context.compress.context.normalizer import normalize_messages, public_message
+from axc_agent_engine.plugins.general.context.compress.context.packer import pack_context
+from axc_agent_engine.plugins.general.context.compress.context.recall import (
 	local_recall,
 	read_recall_resource,
 	write_recall_resource,
 )
-from axc_agent_engine.plugins.compress.context.recent_window import select_recent_window
-from axc_agent_engine.plugins.compress.context.scoring import keyword_score
-from axc_agent_engine.plugins.compress.context.summarizer import SessionSummarizer, summary_message
-from axc_agent_engine.plugins.compress.context.tool_result import (
+from axc_agent_engine.plugins.general.context.compress.context.recent_window import select_recent_window
+from axc_agent_engine.plugins.general.context.compress.context.scoring import keyword_score
+from axc_agent_engine.plugins.general.context.compress.context.summarizer import SessionSummarizer, summary_message
+from axc_agent_engine.plugins.general.context.compress.context.tool_result import (
 	externalize_large_tool_output,
 )
-from axc_agent_engine.plugins.compress.context.tool_summary import (
+from axc_agent_engine.plugins.general.context.compress.context.tool_summary import (
 	ToolObservation,
 	ToolSummaryService,
 	observation_from_output,
@@ -60,7 +60,7 @@ class TestToolResultManagement:
 		output = ToolOutput.text("x" * 2000)
 		result = await externalize_large_tool_output(output, store, artifact_threshold_tokens=20)
 		assert result.artifacts
-		assert (await store.read(result.artifacts[0].id, limit=10)).content == "x" * 10
+		assert (await store.read_artifact(result.artifacts[0].id, limit=10)).content == "x" * 10
 
 	@pytest.mark.asyncio
 	async def test_externalize_noops_without_store(self):

@@ -7,16 +7,23 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from axc_agent_engine.adapters.storage.task_artifacts import InMemoryTaskArtifactStore
-from axc_agent_engine.plugins.task_runtime.domain.execution import AgentTaskExecutor
-from axc_agent_engine.plugins.task_runtime.domain.runtime import TaskRuntime
-from axc_agent_engine.plugins.task_runtime.errors import TaskError
-from axc_agent_engine.plugins.task_runtime.models import TaskSubmission, VerificationRecord
-from axc_agent_engine.plugins.task_runtime.resources import TaskResources
-from axc_agent_engine.plugins.task_runtime.verification import VerifierRegistry, result_hash
-from axc_agent_engine.sidecar.multi_agent.session import MultiAgentEventSink, MultiAgentSession, SessionConfig
-from axc_agent_engine.sidecar.multi_agent.types import MultiAgentEventType, SessionMode
-from tests.task_fixtures import contract, submitted_event, task_scope
+from axc_agent_engine.host import InMemoryTaskArtifactStore, TaskSubmission
+from axc_agent_engine.plugins.runtime.task_runtime.domain.execution import AgentTaskExecutor
+from axc_agent_engine.plugins.runtime.task_runtime.domain.runtime import TaskRuntime
+from axc_agent_engine.plugins.runtime.task_runtime.errors import TaskError
+from axc_agent_engine.plugins.runtime.task_runtime.models import VerificationRecord
+from axc_agent_engine.plugins.runtime.task_runtime.resources import TaskResources
+from axc_agent_engine.plugins.runtime.task_runtime.verification import VerifierRegistry, result_hash
+from axc_agent_engine.sidecar.multi_agent import (
+	MultiAgentEvent,
+	MultiAgentEventType,
+	MultiAgentSession,
+	SessionConfig,
+	SessionMode,
+	SessionTurn,
+)
+from axc_agent_engine.sidecar.multi_agent.session import MultiAgentEventSink
+from tests.task_fixtures import contract, submitted_event
 
 
 def session_resources(service, replies):
@@ -24,7 +31,7 @@ def session_resources(service, replies):
 		async def stream(*args, **kwargs):
 			yield await submitted_event(json.dumps({"output": replies[name], "completed_requirements": ["R1"]}))
 
-		return SimpleNamespace(name=name, stream=stream)
+		return SimpleNamespace(name=name, stream_run=stream)
 
 	async def verify(request):
 		result = request.record.attempts[-1].result
@@ -38,7 +45,7 @@ def session_resources(service, replies):
 		)
 
 	verifiers = VerifierRegistry()
-	verifiers.register(
+	verifiers.register_verifier(
 		"test_verifier",
 		verify,
 		description="Verify the fixture contract independently",
@@ -48,7 +55,7 @@ def session_resources(service, replies):
 		TaskResources("project", service.store, InMemoryTaskArtifactStore(), verifiers), AgentTaskExecutor(get_agent)
 	)
 
-	def factory(turn):
+	def factory(turn: SessionTurn):
 		task_id = f"{turn.session_id}-{turn.index}"
 		return TaskSubmission(
 			contract=contract(task_id).model_copy(
@@ -66,7 +73,7 @@ def session_resources(service, replies):
 
 def test_event_sink_copies_done_metadata():
 	metadata = {"stats": {"total_speaks": 1}}
-	event = MultiAgentEventSink().done("done", 1, metadata)
+	event: MultiAgentEvent = MultiAgentEventSink().done("done", 1, metadata)
 	metadata["stats"]["total_speaks"] = 2
 	assert event.metadata == {"stats": {"total_speaks": 1}}
 
@@ -166,15 +173,15 @@ async def test_manual_stop_skips_semantic_evaluation_at_next_round(service):
 async def test_debate_example_injects_model_for_semantic_stop(service, monkeypatch):
 	example = import_module("examples.07_simulation.run_debate")
 	runtime, factory = session_resources(service, {"pro": "argument", "con": "counterargument"})
-	utility = SimpleNamespace(ask=AsyncMock(return_value="YES"))
+	utility = SimpleNamespace(ask=AsyncMock(return_value="YES"), close=AsyncMock())
 
 	def template(path):
 		name = "pro" if path.endswith("agent_pro.yaml") else "con"
-		return SimpleNamespace(instantiate=lambda **kwargs: SimpleNamespace(name=name))
+		return SimpleNamespace(instantiate=AsyncMock(return_value=SimpleNamespace(name=name)))
 
-	engine = SimpleNamespace(capabilities=task_scope(runtime), load_agent_template=template, close=runtime.close)
+	engine = SimpleNamespace(tasks=runtime, load_agent_template=template, close=runtime.close)
 	monkeypatch.setattr(example, "discussion_host", AsyncMock(return_value=(engine, factory)))
-	monkeypatch.setattr(example, "_agent_models", lambda: SimpleNamespace(default=utility))
+	monkeypatch.setattr(example, "_agent_models", lambda: SimpleNamespace(default=utility, close=AsyncMock()))
 	await example.main()
 	utility.ask.assert_awaited_once()
 	assert all(record.status == "accepted" for record in await runtime.service.list_tasks())

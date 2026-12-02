@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
+
+from axc_agent_engine.extensions.model_provider import LLMProvider
 
 if TYPE_CHECKING:
 	from axc_agent_engine.sidecar.multi_agent.shared_context import SharedContext
@@ -17,7 +19,7 @@ class LLMBasedStop:
 	success_reason: str = ""
 	recent_limit: int = 6
 
-	def __init__(self, llm_client: Any | None = None, check_interval: int = 3, max_rounds: int = 20) -> None:
+	def __init__(self, llm_client: LLMProvider | None = None, check_interval: int = 3, max_rounds: int = 20) -> None:
 		if llm_client is None or check_interval < 1 or max_rounds < 1:
 			raise ValueError("LLM stop requires a model and positive interval and round limit")
 		self._llm_client = llm_client

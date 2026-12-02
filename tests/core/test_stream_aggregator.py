@@ -6,7 +6,7 @@ import pytest
 
 from axc_agent_engine.extensions.errors import LLMTimeoutError, ProviderError
 from axc_agent_engine.extensions.schema import LLMStreamChunk, LLMUsage
-from axc_agent_engine.plugins.model_runtime.aggregator import StreamAggregator
+from axc_agent_engine.plugins.runtime.model_runtime.aggregator import StreamAggregator
 
 
 async def _make_stream(chunks: list[LLMStreamChunk]):

@@ -12,27 +12,29 @@ from typing import Any
 
 import pytest
 
+from axc_agent_engine.extensions.agent_ports import Host
 from axc_agent_engine.extensions.models import AgentModels
 from axc_agent_engine.extensions.schema import LLMResponse
-from axc_agent_engine.plugins.agent_runtime.host import AgentHost
-from axc_agent_engine.plugins.agent_runtime.registry import PluginRegistry
-from axc_agent_engine.plugins.collaboration.plugin import CollaborationPlugin
-from axc_agent_engine.plugins.compress.plugin import CompressPlugin
-from axc_agent_engine.plugins.task_runtime.contracts import TASKS
-from axc_agent_engine.plugins.task_runtime.domain.binding import current_binding
-from axc_agent_engine.plugins.task_runtime.domain.context_encoding import decode_context
-from axc_agent_engine.plugins.task_runtime.models import (
+from axc_agent_engine.host import (
+	CollaborationPlugin,
 	Constraint,
-	RequirementRevision,
 	TaskContract,
-	TaskStatus,
+	TaskExecutionError,
+	TaskResources,
+	TaskStore,
+	VerificationInput,
 	VerificationRecord,
+	VerifierRegistry,
+	result_hash,
+	task_runtime_plugin,
 )
-from axc_agent_engine.plugins.task_runtime.plugin import task_runtime_plugin
-from axc_agent_engine.plugins.task_runtime.ports import TaskStore
-from axc_agent_engine.plugins.task_runtime.resources import TaskResources
-from axc_agent_engine.plugins.task_runtime.schema import content_hash
-from axc_agent_engine.plugins.task_runtime.verification import VerificationInput, VerifierRegistry, result_hash
+from axc_agent_engine.plugins.general.context.compress.plugin import CompressPlugin
+from axc_agent_engine.plugins.runtime.agent_runtime.registry import PluginRegistry
+from axc_agent_engine.plugins.runtime.task_runtime.contracts import TASKS
+from axc_agent_engine.plugins.runtime.task_runtime.domain.binding import current_binding
+from axc_agent_engine.plugins.runtime.task_runtime.domain.context_encoding import decode_context
+from axc_agent_engine.plugins.runtime.task_runtime.models import RequirementRevision, TaskStatus
+from axc_agent_engine.plugins.runtime.task_runtime.schema import content_hash
 from tests.engine.test_engine_task_lifecycle import SequenceLLMProvider, _response
 from tests.host import host_engine
 from tests.plugins.test_collaboration_plugin import proposal
@@ -120,7 +122,7 @@ def models() -> dict[str, SequenceLLMProvider]:
 	}
 
 
-def load_model(engine: AgentHost, path: Path, name: str, model: SequenceLLMProvider, por_mode: str = "auto") -> None:
+async def load_model(engine: Host, path: Path, name: str, model: SequenceLLMProvider, por_mode: str = "auto") -> None:
 	path.write_text(f"""name: {name}
 runtime:
   max_rounds: 10
@@ -141,23 +143,23 @@ plugins:
       max_input_tokens: 24000
       reserve_output_tokens: 1000
 """)
-	engine.load_agent_template(str(path)).instantiate(models=AgentModels(default=model))
+	await engine.load_agent_template(str(path)).instantiate(models=AgentModels(default=model))
 
 
-def make_engine(task_resources: TaskResources) -> AgentHost:
+def make_engine(task_resources: TaskResources) -> Host:
 	registry = PluginRegistry()
-	from axc_agent_engine.plugins.por.plugin import PORPlugin
+	from axc_agent_engine.host import PORPlugin
 
-	registry.register(PORPlugin)
-	registry.register(CollaborationPlugin)
-	registry.register(CompressPlugin)
+	registry.register_plugin(PORPlugin)
+	registry.register_plugin(CollaborationPlugin)
+	registry.register_plugin(CompressPlugin)
 	return host_engine(runtime_plugins=(task_runtime_plugin(task_resources),), plugin_registry=registry)
 
 
 @pytest.fixture
-async def flow(store: TaskStore, tmp_path: Path) -> AsyncIterator[tuple[AgentHost, dict, TaskResources]]:
+async def flow(store: TaskStore, tmp_path: Path) -> AsyncIterator[tuple[Host, dict, TaskResources]]:
 	verifiers = VerifierRegistry()
-	verifiers.register(
+	verifiers.register_verifier(
 		"test_verifier",
 		verify,
 		description="Verify the fixture contract independently",
@@ -166,7 +168,7 @@ async def flow(store: TaskStore, tmp_path: Path) -> AsyncIterator[tuple[AgentHos
 	res = replace(resources(store), verifiers=verifiers)
 	engine, providers = make_engine(res), models()
 	for name, model in providers.items():
-		load_model(engine, tmp_path / f"{name}.yaml", name, model)
+		await load_model(engine, tmp_path / f"{name}.yaml", name, model)
 	await engine.capabilities.require(TASKS).requirements.create(
 		RequirementRevision(
 			scope_id="project", requirement_id="R1", revision=1, source_text=SOURCE, constraints=(LIMIT,)
@@ -230,11 +232,11 @@ async def test_nested_dependency_evidence_survives_real_compression(
 		return result
 
 	monkeypatch.setattr(CompressPlugin, "transform_messages", with_history)
-	await engine.capabilities.require(TASKS).submit(work("lead"), "root")
+	await engine.capabilities.require(TASKS).submit_task(work("lead"), "root")
 	assert (
-		await asyncio.wait_for(engine.capabilities.require(TASKS).execute("lead"), 10)
+		await asyncio.wait_for(engine.capabilities.require(TASKS).execute_task("lead"), 10)
 	).status == TaskStatus.ACCEPTED
-	records = {name: await engine.capabilities.require(TASKS).get(name) for name in providers}
+	records = {name: await engine.capabilities.require(TASKS).get_task(name) for name in providers}
 	assert records["coder"].contract.parent_task_id == "planner"
 	assert records["planner"].contract.parent_task_id == "lead"
 	assert_evidence(records, providers["auditor"].calls[0])
@@ -250,24 +252,24 @@ async def test_nested_dependency_evidence_survives_real_compression(
 
 
 async def test_restart_and_idempotent_submission_preserve_dependency_identity(flow: tuple, tmp_path: Path) -> None:
-	from axc_agent_engine.adapters.storage.sqlite_tasks import SQLiteTaskStore
+	from axc_agent_engine.host import SQLiteTaskStore
 
 	engine, providers, res = flow
-	await engine.capabilities.require(TASKS).submit(work("coder"), "producer-key")
-	coder = await engine.capabilities.require(TASKS).execute("coder")
+	await engine.capabilities.require(TASKS).submit_task(work("coder"), "producer-key")
+	coder = await engine.capabilities.require(TASKS).execute_task("coder")
 	consumer = work("auditor").model_copy(update={"dependencies": ("coder",)})
-	await engine.capabilities.require(TASKS).submit(consumer, "consumer-key")
+	await engine.capabilities.require(TASKS).submit_task(consumer, "consumer-key")
 	await engine.close()
 	if isinstance(res.store, SQLiteTaskStore):
 		res = replace(res, store=SQLiteTaskStore(res.store.path))
 	restarted = make_engine(res)
 	model = SequenceLLMProvider([done()])
-	load_model(restarted, tmp_path / "restarted.yaml", "auditor", model)
+	await load_model(restarted, tmp_path / "restarted.yaml", "auditor", model)
 	try:
-		assert (await restarted.capabilities.require(TASKS).submit(consumer, "consumer-key")).contract == consumer
-		auditor = await restarted.capabilities.require(TASKS).execute("auditor")
+		assert (await restarted.capabilities.require(TASKS).submit_task(consumer, "consumer-key")).contract == consumer
+		auditor = await restarted.capabilities.require(TASKS).execute_task("auditor")
 		assert_evidence({"coder": coder, "auditor": auditor}, model.calls[0])
-		assert (await restarted.capabilities.require(TASKS).execute("auditor")) == auditor
+		assert (await restarted.capabilities.require(TASKS).execute_task("auditor")) == auditor
 		assert len(model.calls) == 1 and len(providers["coder"].calls) == 2
 		assert len(await restarted.capabilities.require(TASKS).service.list_tasks()) == 2
 	finally:
@@ -275,38 +277,42 @@ async def test_restart_and_idempotent_submission_preserve_dependency_identity(fl
 
 
 async def test_revision_during_running_consumer_stops_next_model_request(flow: tuple) -> None:
-	from axc_agent_engine.plugins.task_runtime.errors import TaskError
+	from axc_agent_engine.host import TaskError
 
 	engine, providers, _ = flow
-	await engine.capabilities.require(TASKS).submit(work("coder"), "producer")
-	await engine.capabilities.require(TASKS).execute("coder")
-	await engine.capabilities.require(TASKS).submit(
+	await engine.capabilities.require(TASKS).submit_task(work("coder"), "producer")
+	await engine.capabilities.require(TASKS).execute_task("coder")
+	await engine.capabilities.require(TASKS).submit_task(
 		work("auditor").model_copy(update={"dependencies": ("coder",)}), "consumer"
 	)
 	original = providers["auditor"].chat
 
 	async def change_revision(messages: list[dict], tools: list[dict] | None = None, **kwargs: Any) -> LLMResponse:
 		await original(messages, tools, **kwargs)
-		current = await engine.capabilities.require(TASKS).requirements.get("R1")
-		await engine.capabilities.require(TASKS).requirements.revise(current.model_copy(update={"revision": 2}), 1)
+		current = await engine.capabilities.require(TASKS).requirements.get_latest("R1")
+		await engine.capabilities.require(TASKS).requirements.revise(
+			current.model_copy(update={"revision": 2}), expected_revision=1
+		)
 		return call("agent_list", {})
 
 	providers["auditor"].chat = change_revision
 	try:
-		await engine.capabilities.require(TASKS).execute("auditor")
-	except (TaskError, RuntimeError):
+		await engine.capabilities.require(TASKS).execute_task("auditor")
+	except (TaskError, TaskExecutionError):
 		pass
 	assert len(providers["auditor"].calls) == 1
-	assert (await engine.capabilities.require(TASKS).get("auditor")).status != TaskStatus.ACCEPTED
+	assert (await engine.capabilities.require(TASKS).get_task("auditor")).status != TaskStatus.ACCEPTED
 	_, body = prompt_body(providers["auditor"].calls[0])
 	assert body["dependencies"][0]["requirements"][0]["revision"] == 1
 	with pytest.raises(TaskError, match="outdated"):
-		await engine.capabilities.require(TASKS).submit(work("auditor").model_copy(update={"task_id": "late"}), "late")
+		await engine.capabilities.require(TASKS).submit_task(
+			work("auditor").model_copy(update={"task_id": "late"}), "late"
+		)
 
 
 @pytest.mark.parametrize("mode", ["failed", "unknown", "unfulfilled"])
 async def test_parent_cannot_hide_unsatisfied_child_in_summary(flow: tuple, mode: str) -> None:
-	from axc_agent_engine.plugins.task_runtime.errors import TaskError
+	from axc_agent_engine.host import TaskError
 
 	engine, providers, _ = flow
 	providers["planner"].responses = [done()]
@@ -328,11 +334,11 @@ async def test_parent_cannot_hide_unsatisfied_child_in_summary(flow: tuple, mode
 			raise OSError("unknown provider outcome")
 
 		providers["planner"].chat = broken
-	await engine.capabilities.require(TASKS).submit(work("lead"), "root")
-	with pytest.raises((TaskError, RuntimeError, OSError)):
-		await engine.capabilities.require(TASKS).execute("lead")
-	assert (await engine.capabilities.require(TASKS).get("lead")).status != TaskStatus.ACCEPTED
-	child = await engine.capabilities.require(TASKS).get("planner")
+	await engine.capabilities.require(TASKS).submit_task(work("lead"), "root")
+	with pytest.raises((TaskError, TaskExecutionError, OSError)):
+		await engine.capabilities.require(TASKS).execute_task("lead")
+	assert (await engine.capabilities.require(TASKS).get_task("lead")).status != TaskStatus.ACCEPTED
+	child = await engine.capabilities.require(TASKS).get_task("planner")
 	assert child.status == (TaskStatus.BLOCKED if mode == "unknown" else TaskStatus.FAILED)
 	if mode != "unknown":
 		assert len(providers["lead"].calls) == 5
@@ -343,25 +349,25 @@ async def test_parent_cannot_hide_unsatisfied_child_in_summary(flow: tuple, mode
 
 
 async def test_dependency_evidence_counts_toward_budget_before_model_call(flow: tuple) -> None:
-	from axc_agent_engine.plugins.task_runtime.errors import TaskError, TaskErrorCode
+	from axc_agent_engine.host import TaskError, TaskErrorCode
 
 	engine, providers, _ = flow
-	await engine.capabilities.require(TASKS).submit(work("coder"), "producer")
-	await engine.capabilities.require(TASKS).execute("coder")
+	await engine.capabilities.require(TASKS).submit_task(work("coder"), "producer")
+	await engine.capabilities.require(TASKS).execute_task("coder")
 	original = work("auditor").model_copy(update={"dependencies": ("coder",)})
 	measurement = original.model_copy(update={"task_id": "measure"})
-	await engine.capabilities.require(TASKS).submit(measurement, "measurement")
+	await engine.capabilities.require(TASKS).submit_task(measurement, "measurement")
 	lease = await engine.capabilities.require(TASKS).service.claim("measure", "test-worker", 1)
 	prepared = await engine.capabilities.require(TASKS)._context.build(
-		await engine.capabilities.require(TASKS).get("measure"), lease
+		await engine.capabilities.require(TASKS).get_task("measure"), lease
 	)
 	body = decode_context(json.loads(prepared.prompt.split("\n", 1)[1]))
 	evidence_bytes = len(json.dumps(body["dependencies"][0]["verifications"]).encode("utf-8"))
 	budget = prepared.manifest.prompt_bytes - evidence_bytes // 2
 	policy = original.policy.model_copy(update={"required_input_bytes": budget})
-	await engine.capabilities.require(TASKS).submit(original.model_copy(update={"policy": policy}), "consumer")
+	await engine.capabilities.require(TASKS).submit_task(original.model_copy(update={"policy": policy}), "consumer")
 	with pytest.raises(TaskError) as failure:
-		await engine.capabilities.require(TASKS).execute("auditor")
+		await engine.capabilities.require(TASKS).execute_task("auditor")
 	assert failure.value.code == TaskErrorCode.REQUIRED_INPUT_OVERFLOW
 	assert providers["auditor"].calls == []
 
@@ -369,13 +375,13 @@ async def test_dependency_evidence_counts_toward_budget_before_model_call(flow: 
 async def test_changed_dependency_evidence_is_rejected_before_actual_request(
 	flow: tuple, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-	from axc_agent_engine.plugins.task_runtime.domain.context import PreparedTask
-	from axc_agent_engine.plugins.task_runtime.errors import TaskError
+	from axc_agent_engine.host import TaskError
+	from axc_agent_engine.plugins.runtime.task_runtime.domain.context import PreparedTask
 
 	engine, providers, _ = flow
-	await engine.capabilities.require(TASKS).submit(work("coder"), "producer")
-	await engine.capabilities.require(TASKS).execute("coder")
-	await engine.capabilities.require(TASKS).submit(
+	await engine.capabilities.require(TASKS).submit_task(work("coder"), "producer")
+	await engine.capabilities.require(TASKS).execute_task("coder")
+	await engine.capabilities.require(TASKS).submit_task(
 		work("auditor").model_copy(update={"dependencies": ("coder",)}), "consumer"
 	)
 	original = engine.capabilities.require(TASKS)._context.build
@@ -386,7 +392,7 @@ async def test_changed_dependency_evidence_is_rejected_before_actual_request(
 
 	monkeypatch.setattr(engine.capabilities.require(TASKS)._context, "build", omit)
 	with pytest.raises(TaskError, match="dependency evidence"):
-		await engine.capabilities.require(TASKS).execute("auditor")
+		await engine.capabilities.require(TASKS).execute_task("auditor")
 	assert providers["auditor"].calls == []
 
 
@@ -394,11 +400,11 @@ async def test_changed_dependency_evidence_is_rejected_before_actual_request(
 async def test_compression_cannot_remove_required_evidence(
 	flow: tuple, monkeypatch: pytest.MonkeyPatch, field: str
 ) -> None:
-	from axc_agent_engine.plugins.task_runtime.errors import TaskError
+	from axc_agent_engine.host import TaskError
 
 	engine, providers, _ = flow
-	await engine.capabilities.require(TASKS).submit(work("coder"), "producer")
-	await engine.capabilities.require(TASKS).execute("coder")
+	await engine.capabilities.require(TASKS).submit_task(work("coder"), "producer")
+	await engine.capabilities.require(TASKS).execute_task("coder")
 	original = CompressPlugin.transform_messages
 
 	async def remove(self: CompressPlugin, messages: list[dict], ctx: Any, current_message: str = "") -> list[dict]:
@@ -414,25 +420,25 @@ async def test_compression_cannot_remove_required_evidence(
 		]
 
 	monkeypatch.setattr(CompressPlugin, "transform_messages", remove)
-	await engine.capabilities.require(TASKS).submit(
+	await engine.capabilities.require(TASKS).submit_task(
 		work("auditor").model_copy(update={"dependencies": ("coder",)}), "consumer"
 	)
 	with pytest.raises(TaskError, match="removed or changed"):
-		await engine.capabilities.require(TASKS).execute("auditor")
+		await engine.capabilities.require(TASKS).execute_task("auditor")
 	assert providers["auditor"].calls == []
 
 
 async def test_same_content_from_different_producers_keeps_both_references(flow: tuple, tmp_path: Path) -> None:
 	engine, providers, _ = flow
 	second = ArtifactModel()
-	load_model(engine, tmp_path / "coder2.yaml", "coder2", second)
+	await load_model(engine, tmp_path / "coder2.yaml", "coder2", second)
 	for name in ("coder", "coder2"):
-		await engine.capabilities.require(TASKS).submit(work(name), name)
-		await engine.capabilities.require(TASKS).execute(name)
-	await engine.capabilities.require(TASKS).submit(
+		await engine.capabilities.require(TASKS).submit_task(work(name), name)
+		await engine.capabilities.require(TASKS).execute_task(name)
+	await engine.capabilities.require(TASKS).submit_task(
 		work("auditor").model_copy(update={"dependencies": ("coder", "coder2")}), "consumer"
 	)
-	await engine.capabilities.require(TASKS).execute("auditor")
+	await engine.capabilities.require(TASKS).execute_task("auditor")
 	_, body = prompt_body(providers["auditor"].calls[0])
 	refs = [item["reference"] for item in body["inputs"]]
 	assert len(refs) == 2
@@ -444,9 +450,8 @@ async def test_same_content_from_different_producers_keeps_both_references(flow:
 
 @pytest.mark.parametrize("mutation", ["id_only", "producer", "hash"])
 async def test_shortened_or_forged_artifact_output_is_not_accepted(flow: tuple, mutation: str) -> None:
-	from pydantic import ValidationError
-
-	from axc_agent_engine.plugins.task_runtime.errors import TaskError
+	from axc_agent_engine.host import TaskError
+	from axc_agent_engine.plugins.runtime.task_runtime.errors import InvalidTaskError
 
 	engine, providers, _ = flow
 	original = providers["coder"].chat
@@ -466,29 +471,29 @@ async def test_shortened_or_forged_artifact_output_is_not_accepted(flow: tuple, 
 		return candidate_response(json.dumps(candidate))
 
 	providers["coder"].chat = forge
-	await engine.capabilities.require(TASKS).submit(work("coder"), "producer")
-	with pytest.raises((TaskError, ValidationError, RuntimeError)):
-		await engine.capabilities.require(TASKS).execute("coder")
-	assert (await engine.capabilities.require(TASKS).get("coder")).status != TaskStatus.ACCEPTED
+	await engine.capabilities.require(TASKS).submit_task(work("coder"), "producer")
+	with pytest.raises((TaskError, InvalidTaskError, TaskExecutionError)):
+		await engine.capabilities.require(TASKS).execute_task("coder")
+	assert (await engine.capabilities.require(TASKS).get_task("coder")).status != TaskStatus.ACCEPTED
 	assert len(providers["coder"].calls) == (4 if mutation == "id_only" else 2)
 
 
 async def test_duplicate_inherited_constraints_are_rejected_without_child_execution(flow: tuple) -> None:
-	from axc_agent_engine.plugins.task_runtime.errors import TaskError
+	from axc_agent_engine.host import TaskError
 
 	engine, providers, _ = flow
 	args = proposal("planner")
 	args.update(agent_name="planner", additional_constraints=[LIMIT.model_dump(mode="json")])
 	providers["lead"].responses = [call("delegate_task", args)]
-	await engine.capabilities.require(TASKS).submit(work("lead"), "root")
+	await engine.capabilities.require(TASKS).submit_task(work("lead"), "root")
 	with pytest.raises(TaskError, match="Duplicate constraint IDs"):
-		await engine.capabilities.require(TASKS).execute("lead")
+		await engine.capabilities.require(TASKS).execute_task("lead")
 	assert providers["planner"].calls == []
 	assert [r.contract.task_id for r in await engine.capabilities.require(TASKS).service.list_tasks()] == ["lead"]
 
 
 async def test_task_tool_schema_distinguishes_inheritance_and_full_references(flow: tuple) -> None:
-	from axc_agent_engine.plugins.task_runtime.proposals import Delegation
+	from axc_agent_engine.plugins.runtime.task_runtime.proposals import Delegation
 
 	engine, providers, _ = flow
 	captured: list[dict] = []
@@ -498,10 +503,10 @@ async def test_task_tool_schema_distinguishes_inheritance_and_full_references(fl
 		return done()
 
 	providers["lead"].chat = receive
-	await engine.capabilities.require(TASKS).submit(work("lead"), "root")
-	await engine.capabilities.require(TASKS).execute("lead")
+	await engine.capabilities.require(TASKS).submit_task(work("lead"), "root")
+	await engine.capabilities.require(TASKS).execute_task("lead")
 	schema = next(t["function"]["parameters"] for t in captured if t["function"]["name"] == "delegate_task")
-	assert schema == engine.capabilities.require(TASKS).resources.verifiers.parameter_schema(
+	assert schema == engine.capabilities.require(TASKS).resources.verifiers._parameter_schema(
 		Delegation.model_json_schema()
 	)
 	properties = schema["properties"]
@@ -513,12 +518,12 @@ async def test_task_tool_schema_distinguishes_inheritance_and_full_references(fl
 
 
 async def test_dependency_and_tool_views_exclude_internal_execution_credentials(flow: tuple) -> None:
-	from axc_agent_engine.plugins.task_runtime.models import WorkspaceRecord
-	from axc_agent_engine.plugins.task_runtime.ports import TaskTransaction
+	from axc_agent_engine.host import WorkspaceRecord
+	from axc_agent_engine.plugins.runtime.task_runtime.ports import TaskTransaction
 
 	engine, providers, _ = flow
-	await engine.capabilities.require(TASKS).submit(work("coder"), "producer")
-	await engine.capabilities.require(TASKS).execute("coder")
+	await engine.capabilities.require(TASKS).submit_task(work("coder"), "producer")
+	await engine.capabilities.require(TASKS).execute_task("coder")
 
 	def private_metadata(tx: TaskTransaction) -> None:
 		record = tx.task("coder")
@@ -532,13 +537,13 @@ async def test_dependency_and_tool_views_exclude_internal_execution_credentials(
 		tx.save_task(record.model_copy(update={"attempts": (attempt,), "state_version": record.state_version + 1}))
 
 	await engine.capabilities.require(TASKS).service.store.transact("project", private_metadata)
-	await engine.capabilities.require(TASKS).submit(
+	await engine.capabilities.require(TASKS).submit_task(
 		work("auditor").model_copy(update={"dependencies": ("coder",)}), "consumer"
 	)
-	await engine.capabilities.require(TASKS).execute("auditor")
-	from axc_agent_engine.plugins.task_runtime.domain.model_context import task_observation
+	await engine.capabilities.require(TASKS).execute_task("auditor")
+	from axc_agent_engine.plugins.runtime.task_runtime.domain.model_context import task_observation
 
-	observed = task_observation(await engine.capabilities.require(TASKS).get("coder"))
+	observed = task_observation(await engine.capabilities.require(TASKS).get_task("coder"))
 	text = json.dumps([providers["auditor"].calls[0], observed])
 	for secret in ("PRIVATE_WORKER_TOKEN", "/private/host/secret-root", "host-private", "987654321", "lease_until"):
 		assert secret not in text
@@ -546,17 +551,17 @@ async def test_dependency_and_tool_views_exclude_internal_execution_credentials(
 
 
 async def test_foreign_scope_cannot_supply_dependency_context(flow: tuple) -> None:
-	from axc_agent_engine.plugins.task_runtime.domain.service import TaskService
-	from axc_agent_engine.plugins.task_runtime.errors import TaskError
+	from axc_agent_engine.host import TaskError
+	from axc_agent_engine.plugins.runtime.task_runtime.domain.service import TaskService
 
 	engine, providers, res = flow
-	await engine.capabilities.require(TASKS).submit(work("coder"), "producer")
-	await engine.capabilities.require(TASKS).execute("coder")
-	await engine.capabilities.require(TASKS).submit(
+	await engine.capabilities.require(TASKS).submit_task(work("coder"), "producer")
+	await engine.capabilities.require(TASKS).execute_task("coder")
+	await engine.capabilities.require(TASKS).submit_task(
 		work("auditor").model_copy(update={"dependencies": ("coder",)}), "consumer"
 	)
 	lease = await engine.capabilities.require(TASKS).service.claim("auditor", "test-worker", 1)
-	record = await engine.capabilities.require(TASKS).get("auditor")
+	record = await engine.capabilities.require(TASKS).get_task("auditor")
 	with pytest.raises(TaskError):
 		await TaskService(res.store, "other").get("coder")
 	foreign = record.model_copy(update={"contract": record.contract.model_copy(update={"scope_id": "other"})})
@@ -568,8 +573,8 @@ async def test_foreign_scope_cannot_supply_dependency_context(flow: tuple) -> No
 
 
 async def test_independent_verifier_artifact_reaches_downstream_request(flow: tuple) -> None:
-	from axc_agent_engine.plugins.task_runtime.domain.artifacts import artifact_reference
-	from axc_agent_engine.plugins.task_runtime.models import TaskLease
+	from axc_agent_engine.host import TaskLease
+	from axc_agent_engine.plugins.runtime.task_runtime.domain.artifacts import artifact_reference
 
 	engine, providers, res = flow
 
@@ -588,7 +593,7 @@ async def test_independent_verifier_artifact_reaches_downstream_request(flow: tu
 		await res.artifacts.put(ref, payload)
 		return check.model_copy(update={"evidence": (ref,)})
 
-	res.verifiers.register(
+	res.verifiers.register_verifier(
 		"independent_report",
 		with_report,
 		description="Verify the fixture contract independently",
@@ -596,12 +601,14 @@ async def test_independent_verifier_artifact_reaches_downstream_request(flow: tu
 	)
 	coder_contract = work("coder")
 	checks = tuple(check.model_copy(update={"verifier_id": "independent_report"}) for check in coder_contract.checks)
-	await engine.capabilities.require(TASKS).submit(coder_contract.model_copy(update={"checks": checks}), "producer")
-	coder = await engine.capabilities.require(TASKS).execute("coder")
-	await engine.capabilities.require(TASKS).submit(
+	await engine.capabilities.require(TASKS).submit_task(
+		coder_contract.model_copy(update={"checks": checks}), "producer"
+	)
+	coder = await engine.capabilities.require(TASKS).execute_task("coder")
+	await engine.capabilities.require(TASKS).submit_task(
 		work("auditor").model_copy(update={"dependencies": ("coder",)}), "consumer"
 	)
-	await engine.capabilities.require(TASKS).execute("auditor")
+	await engine.capabilities.require(TASKS).execute_task("auditor")
 	_, body = prompt_body(providers["auditor"].calls[0])
 	report = coder.attempts[-1].verifications[0].evidence[0]
 	assert report not in coder.attempts[-1].result.artifacts
@@ -611,11 +618,11 @@ async def test_independent_verifier_artifact_reaches_downstream_request(flow: tu
 
 
 async def test_dependency_source_is_preserved_when_consumer_has_different_requirements(flow: tuple) -> None:
-	from axc_agent_engine.plugins.task_runtime.models import AcceptanceCheck, RequirementRef
+	from axc_agent_engine.host import AcceptanceCheck, RequirementRef
 
 	engine, providers, _ = flow
-	await engine.capabilities.require(TASKS).submit(work("coder"), "producer")
-	await engine.capabilities.require(TASKS).execute("coder")
+	await engine.capabilities.require(TASKS).submit_task(work("coder"), "producer")
+	await engine.capabilities.require(TASKS).execute_task("coder")
 	await engine.capabilities.require(TASKS).requirements.create(
 		RequirementRevision(
 			scope_id="project", requirement_id="R2", revision=1, source_text="核对上游实际验证范围，不扩大结论。"
@@ -631,8 +638,8 @@ async def test_dependency_source_is_preserved_when_consumer_has_different_requir
 	providers["auditor"].responses = [
 		candidate_response(done().message.tool_calls[0]["function"]["arguments"].replace('"R1"', '"R2"'))
 	]
-	await engine.capabilities.require(TASKS).submit(consumer, "consumer")
-	await engine.capabilities.require(TASKS).execute("auditor")
+	await engine.capabilities.require(TASKS).submit_task(consumer, "consumer")
+	await engine.capabilities.require(TASKS).execute_task("auditor")
 	_, body = prompt_body(providers["auditor"].calls[0])
 	assert body["requirements"][0]["requirement_id"] == "R2"
 	assert body["dependencies"][0]["requirement_sources"][0]["source_text"] == SOURCE
@@ -640,12 +647,12 @@ async def test_dependency_source_is_preserved_when_consumer_has_different_requir
 
 
 async def test_accepted_dependency_without_source_snapshot_cannot_reach_model(flow: tuple) -> None:
-	from axc_agent_engine.plugins.task_runtime.errors import TaskError
-	from axc_agent_engine.plugins.task_runtime.ports import TaskTransaction
+	from axc_agent_engine.host import TaskError
+	from axc_agent_engine.plugins.runtime.task_runtime.ports import TaskTransaction
 
 	engine, providers, res = flow
-	await engine.capabilities.require(TASKS).submit(work("coder"), "producer")
-	await engine.capabilities.require(TASKS).execute("coder")
+	await engine.capabilities.require(TASKS).submit_task(work("coder"), "producer")
+	await engine.capabilities.require(TASKS).execute_task("coder")
 
 	def lose_snapshot(tx: TaskTransaction) -> None:
 		record = tx.task("coder")
@@ -653,11 +660,11 @@ async def test_accepted_dependency_without_source_snapshot_cannot_reach_model(fl
 		tx.save_task(record.model_copy(update={"attempts": (attempt,), "state_version": record.state_version + 1}))
 
 	await res.store.transact("project", lose_snapshot)
-	await engine.capabilities.require(TASKS).submit(
+	await engine.capabilities.require(TASKS).submit_task(
 		work("auditor").model_copy(update={"dependencies": ("coder",)}), "consumer"
 	)
 	with pytest.raises(TaskError, match="recorded requirement sources"):
-		await engine.capabilities.require(TASKS).execute("auditor")
+		await engine.capabilities.require(TASKS).execute_task("auditor")
 	assert providers["auditor"].calls == []
 
 
@@ -680,7 +687,7 @@ async def verify_summary(request: VerificationInput) -> VerificationRecord:
 @pytest.mark.parametrize("preserve_limitations", [False, True])
 async def test_host_verifier_rejects_summary_that_omits_limitations(flow: tuple, preserve_limitations: bool) -> None:
 	engine, providers, res = flow
-	res.verifiers.register(
+	res.verifiers.register_verifier(
 		"summary_verifier",
 		verify_summary,
 		description="Verify the fixture contract independently",
@@ -695,12 +702,12 @@ async def test_host_verifier_rejects_summary_that_omits_limitations(flow: tuple,
 	schema = deepcopy(root.output_schema)
 	schema["properties"]["limitations"] = {"type": "array", "items": {"type": "string"}}
 	checks = tuple(check.model_copy(update={"verifier_id": "summary_verifier"}) for check in root.checks)
-	await engine.capabilities.require(TASKS).submit(
+	await engine.capabilities.require(TASKS).submit_task(
 		root.model_copy(update={"checks": checks, "output_schema": schema}), "root"
 	)
-	record = await engine.capabilities.require(TASKS).execute("lead")
+	record = await engine.capabilities.require(TASKS).execute_task("lead")
 	assert (record.status == TaskStatus.ACCEPTED) is preserve_limitations
 	assert record.attempts[-1].verifications[0].passed is preserve_limitations
-	assert (await engine.capabilities.require(TASKS).get("planner")).status == TaskStatus.ACCEPTED
+	assert (await engine.capabilities.require(TASKS).get_task("planner")).status == TaskStatus.ACCEPTED
 	_, body = prompt_body(providers["lead"].calls[-1])
 	assert body["contract"]["constraints"][0]["text"] == LIMIT.text

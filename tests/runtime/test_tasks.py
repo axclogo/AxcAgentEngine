@@ -41,7 +41,7 @@ async def test_cancel_and_wait_ignores_completed_task_result():
 
 
 @pytest.mark.asyncio
-async def test_cancel_and_wait_suppresses_cleanup_errors_after_cancel():
+async def test_cancel_and_wait_preserves_cleanup_errors_after_cancel():
 	async def worker():
 		try:
 			await asyncio.sleep(60)
@@ -51,7 +51,8 @@ async def test_cancel_and_wait_suppresses_cleanup_errors_after_cancel():
 	task = asyncio.create_task(worker())
 	await asyncio.sleep(0)
 
-	await cancel_and_wait(task)
+	with pytest.raises(RuntimeError, match="cleanup failed"):
+		await cancel_and_wait(task)
 
 	assert task.done()
 	assert isinstance(task.exception(), RuntimeError)

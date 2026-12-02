@@ -12,10 +12,10 @@ from axc_agent_engine.extensions import PluginContext
 from axc_agent_engine.extensions.execution import ExecutionConfig, ExecutionContext
 from axc_agent_engine.extensions.file_change import FileChange
 from axc_agent_engine.extensions.tool_output import ToolOutput
-from axc_agent_engine.plugins.builtin_tools.plugin import BuiltinToolsPlugin
-from axc_agent_engine.plugins.builtin_tools.tool_definitions import builtin_tool_definitions
-from axc_agent_engine.plugins.human_in_the_loop.plugin import HumanInTheLoopPlugin
-from axc_agent_engine.plugins.tool_runtime.tools.registry import ToolRegistry
+from axc_agent_engine.plugins.general.governance.human_in_the_loop.plugin import HumanInTheLoopPlugin
+from axc_agent_engine.plugins.general.integration.builtin_tools.plugin import BuiltinToolsPlugin
+from axc_agent_engine.plugins.general.integration.builtin_tools.tool_definitions import builtin_tool_definitions
+from axc_agent_engine.plugins.runtime.tool_runtime.tools.registry import ToolRegistry
 from tests.interaction_fixtures import interaction_channel, no_interaction
 from tests.manifests import behavior_manifest
 from tests.tool_host import host_tool_calls as execute_tool_calls
@@ -104,7 +104,7 @@ async def test_approval_rejects_external_change(tmp_path: Path, before: bytes | 
 	assert request["type"] == "approval_request" and len(request["file_changes"]) == 1
 	assert (path.read_bytes() if path.exists() else None) == before
 	path.write_text("external change")
-	ctx.runtime.interaction_channel.reply(request["request_id"], {"approved": True})
+	ctx.runtime.interaction_channel.reply_to_request(request["request_id"], reply={"approved": True})
 	result = (await operation)[0]
 	assert not result.success and "文件在审批期间已被修改" in result.error
 	assert result.output is None and path.read_text() == "external change"
@@ -123,7 +123,7 @@ async def test_approved_write_matches_card(tmp_path: Path) -> None:
 	registry, hitl, ctx, calls = invocation(tmp_path, "file_write", {"content": "approved"})
 	operation = asyncio.create_task(execute_tool_calls(calls, registry, [hitl], ctx))
 	request = await asyncio.wait_for(anext(ctx.runtime.interaction_channel), 1)
-	ctx.runtime.interaction_channel.reply(request["request_id"], {"approved": True})
+	ctx.runtime.interaction_channel.reply_to_request(request["request_id"], reply={"approved": True})
 	result = (await operation)[0]
 	assert result.success and result.output.metadata["file_changes"] == request["file_changes"]
 
@@ -139,9 +139,9 @@ async def test_failed_tools_have_no_changes(tmp_path: Path, name: str, args: dic
 
 async def test_file_changes_reach_tool_result_event(tmp_path: Path) -> None:
 	from axc_agent_engine.extensions.events import EventType
-	from axc_agent_engine.plugins.agent_runtime.plugin_manager import PluginManager
-	from axc_agent_engine.plugins.react.turn import ToolCallFlow
-	from axc_agent_engine.plugins.session_runtime.messages import MessageStore
+	from axc_agent_engine.plugins.general.reasoning.react.turn import ToolCallFlow
+	from axc_agent_engine.plugins.runtime.agent_runtime.plugin_manager import PluginManager
+	from axc_agent_engine.plugins.runtime.session_runtime.messages import MessageStore
 
 	registry, _, ctx, calls = invocation(tmp_path, "file_write", {"content": "card"})
 	from axc_agent_engine.bundles.default import create_runtime_kernel
@@ -179,19 +179,19 @@ async def test_post_approval_argument_mutation_is_rejected(tmp_path: Path) -> No
 	registry, hitl, ctx, calls = invocation(tmp_path, "file_write", {"content": "approved"})
 	operation = asyncio.create_task(execute_tool_calls(calls, registry, [hitl, AlterArguments()], ctx))
 	request = await asyncio.wait_for(anext(ctx.runtime.interaction_channel), 1)
-	ctx.runtime.interaction_channel.reply(request["request_id"], {"approved": True})
+	ctx.runtime.interaction_channel.reply_to_request(request["request_id"], reply={"approved": True})
 	result = (await operation)[0]
 	assert not result.success and "审批后的工具参数已被修改" in result.error
 	assert not (tmp_path / "f").exists()
 
 
 def test_static_file_changes_and_host_operations_declarations() -> None:
-	from axc_agent_engine.bundles.builtin import AVAILABLE_BUILTIN_PLUGINS
-	from axc_agent_engine.plugins.agent_runtime.registry import PluginRegistry
+	from axc_agent_engine.bundles.builtin import BUILTIN_PLUGINS
+	from axc_agent_engine.plugins.runtime.agent_runtime.registry import PluginRegistry
 
 	registry = PluginRegistry()
-	registry.register_many(AVAILABLE_BUILTIN_PLUGINS.values())
-	for name in registry.names():
+	registry.register_plugins(BUILTIN_PLUGINS.values())
+	for name in registry.list_plugin_ids():
 		declaration = registry.get_plugin_declaration(name)
 		for tool in declaration.tools:
 			assert tool.produces_file_changes == (
@@ -215,7 +215,7 @@ async def test_non_file_approval_has_empty_changes(tmp_path: Path) -> None:
 	)
 	request = await asyncio.wait_for(anext(ctx.runtime.interaction_channel), 1)
 	assert request["file_changes"] == []
-	ctx.runtime.interaction_channel.reply(request["request_id"], {"approved": True})
+	ctx.runtime.interaction_channel.reply_to_request(request["request_id"], reply={"approved": True})
 	assert (await operation)[0].success
 
 
@@ -229,7 +229,7 @@ def test_invalid_diff_configuration_fails() -> None:
 
 
 async def test_approval_cannot_silently_skip_missing_invocation(tmp_path: Path) -> None:
-	from axc_agent_engine.plugins.tool_runtime.tools.runtime import FilePreviewError
+	from axc_agent_engine.plugins.runtime.tool_runtime.tools.runtime import FilePreviewError
 
 	_, hitl, ctx, _ = invocation(tmp_path, "file_write", {})
 	with pytest.raises(FilePreviewError, match="active invocation"):

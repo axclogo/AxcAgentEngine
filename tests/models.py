@@ -4,6 +4,9 @@ from axc_agent_engine.extensions.schema import LLMMessage, LLMResponse
 
 
 class TextProvider:
+	model = "scripted-text"
+	tool_name_mapping = None
+
 	def __init__(self, script):
 		self.ask = script
 
@@ -20,6 +23,9 @@ def scripted_text_model(cls):
 
 
 class ObservationProvider:
+	model = "observation"
+	tool_name_mapping = None
+
 	async def chat(self, messages, **kwargs):
 		import json
 

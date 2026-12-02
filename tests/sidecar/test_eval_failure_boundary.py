@@ -4,11 +4,12 @@ import asyncio
 
 import pytest
 
-from axc_agent_engine.extensions.errors import (
+from axc_agent_engine.extensions.errors import ExecutionTimeoutError
+from axc_agent_engine.host import (
 	ConfigError,
+	Event,
 	ExecutionCancelledError,
 	ExecutionError,
-	ExecutionTimeoutError,
 	LLMTimeoutError,
 	MaxRoundsError,
 	ProviderAuthError,
@@ -18,8 +19,8 @@ from axc_agent_engine.extensions.errors import (
 	RetryableProviderError,
 	ToolError,
 )
-from axc_agent_engine.extensions.events import Event
-from axc_agent_engine.sidecar.eval.runner import EvalCase, EvalCaseExecutor, EvalRunner
+from axc_agent_engine.sidecar.eval import EvalCase, EvalRunner
+from axc_agent_engine.sidecar.eval.runner import EvalCaseExecutor
 
 
 class FailingAgent:
@@ -27,7 +28,7 @@ class FailingAgent:
 		self.error = error
 		self.calls = []
 
-	async def stream(self, message, **kwargs):
+	async def stream_run(self, message, **kwargs):
 		self.calls.append(message)
 		yield Event.tool_call("search", "call", {})
 		yield Event.cost_update(2, 3)

@@ -4,7 +4,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from axc_agent_engine.adapters.api.app import create_app
-from axc_agent_engine.adapters.api.deps import EngineState
+from axc_agent_engine.adapters.api.deps import HostState
 from axc_agent_engine.adapters.api.routes.chat import (
 	_CHAT_OPTIONS,
 	_CHAT_VALIDATOR,
@@ -211,7 +211,7 @@ class TestUnsupportedRequestParameters:
 class FakeAPIAgent:
 	description = "fake"
 
-	async def stream_with_messages(self, messages, session_id="", llm_options=None):
+	async def stream_run(self, messages, *, session_id=None, options=None):
 		yield Event.cost_update(3, 2)
 		yield Event.delta("he")
 		yield Event.tool_call("lookup", "tc1", {"q": "x"})
@@ -228,7 +228,7 @@ async def test_sync_response_collects_done_and_usage():
 
 async def test_sync_response_returns_error_response():
 	class ErrorAgent:
-		async def stream_with_messages(self, messages, session_id="", llm_options=None):
+		async def stream_run(self, messages, *, session_id=None, options=None):
 			yield Event.error("bad")
 
 	request = ChatRequest(model="agent", messages=[ChatMessage(role="user", content="hi")])
@@ -267,19 +267,19 @@ async def test_engine_state_uses_host_registry_and_directory(tmp_path, mock_llm)
 	(root / "valid-link.yml").symlink_to(allowed)
 	(root / "directory.yml").mkdir()
 	engine = host_engine()
-	state = EngineState(engine=engine, models=AgentModels(default=mock_llm), agents_dir=str(root))
+	state = HostState(host=engine, models=AgentModels(default=mock_llm), agents_dir=str(root))
 	try:
-		preloaded = engine.load_agent_template(str(allowed)).instantiate(models=state.models)
+		preloaded = await engine.load_agent_template(str(allowed)).instantiate(models=state.models)
 		preloaded.name = "public label"
-		assert state.get_agent("configured") is preloaded
-		assert state.get_agent("first") is preloaded
-		assert state.get_agent("valid-link") is preloaded
+		assert await state.find_agent("configured") is preloaded
+		assert await state.find_agent("first") is preloaded
+		assert await state.find_agent("valid-link") is preloaded
 		assert sorted(a["name"] for a in state.list_agents()) == ["configured", "first", "valid-link"]
 		for name in ("missing", "first.yaml", str(outside), "../external", "external-link", "directory"):
-			assert state.get_agent(name) is None
+			assert await state.find_agent(name) is None
 		await engine.unload_agent("configured")
-		assert state.get_agent("configured") is None
-		assert state.get_agent("first") is not preloaded
+		assert await state.find_agent("configured") is None
+		assert await state.find_agent("first") is not preloaded
 		assert len(engine.list_agents()) == 1
 	finally:
 		await engine.close()
@@ -317,7 +317,7 @@ def test_http_por_stream_and_completion_agree_on_final_answer_and_usage(tmp_path
 	from axc_agent_engine.bundles.builtin import PORPlugin
 	from axc_agent_engine.extensions.models import AgentModels
 	from axc_agent_engine.extensions.schema import LLMMessage, LLMResponse, LLMStreamChunk, LLMUsage
-	from axc_agent_engine.plugins.agent_runtime.registry import PluginRegistry
+	from axc_agent_engine.plugins.runtime.agent_runtime.registry import PluginRegistry
 
 	class Model:
 		model = "offline"
@@ -333,7 +333,7 @@ def test_http_por_stream_and_completion_agree_on_final_answer_and_usage(tmp_path
 			return '{"action":"done","step_ok":true,"goal_achieved":true}'
 
 	registry = PluginRegistry()
-	registry.register(PORPlugin)
+	registry.register_plugin(PORPlugin)
 	engine = host_engine(plugin_registry=registry)
 	models = AgentModels(default=Model())
 	(tmp_path / "report.yaml").write_text("name: report\nplugins: {por: {enabled: true}}")
@@ -365,7 +365,7 @@ async def test_http_terminal_text_completes_deltas_once():
 		def __init__(self, deltas):
 			self.deltas = deltas
 
-		async def stream_with_messages(self, *args, **kwargs):
+		async def stream_run(self, *args, **kwargs):
 			for delta in self.deltas:
 				yield Event.delta(delta)
 			yield Event.done("hello")
@@ -384,7 +384,7 @@ async def test_http_cancellation_returns_reason_and_partial_stream_usage():
 	import json
 
 	class Agent:
-		async def stream_with_messages(self, *args, **kwargs):
+		async def stream_run(self, *args, **kwargs):
 			yield Event.cancelled("host stopped", {"usage": {"input_tokens": 3, "output_tokens": 1}})
 
 	req = ChatRequest(

@@ -1,6 +1,6 @@
 """Tests for #3 MessageStore snapshot/rollback."""
 
-from axc_agent_engine.plugins.session_runtime.messages import MessageStore
+from axc_agent_engine.plugins.runtime.session_runtime.messages import MessageStore
 
 
 class TestMessageStoreSnapshot:

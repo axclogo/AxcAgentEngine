@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 from axc_agent_engine.extensions.schema import LLMMessage, LLMResponse
+from axc_agent_engine.sidecar.multi_agent import RedBlueScheduler, SessionMode, SharedContext, SupervisorScheduler
 from axc_agent_engine.sidecar.multi_agent.modes import (
 	MODE_PROFILES,
 	ModeRuntime,
@@ -13,11 +14,7 @@ from axc_agent_engine.sidecar.multi_agent.modes import (
 	mode_prompt_guidance,
 )
 from axc_agent_engine.sidecar.multi_agent.persona import build_persona_prompt, generate_persona
-from axc_agent_engine.sidecar.multi_agent.scheduler.redblue import RedBlueScheduler
-from axc_agent_engine.sidecar.multi_agent.scheduler.supervisor import SupervisorScheduler
-from axc_agent_engine.sidecar.multi_agent.shared_context import SharedContext
 from axc_agent_engine.sidecar.multi_agent.stop_condition.llm_based import LLMBasedStop
-from axc_agent_engine.sidecar.multi_agent.types import SessionMode
 
 
 class AgentStub:

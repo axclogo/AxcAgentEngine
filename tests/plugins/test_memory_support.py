@@ -5,20 +5,9 @@ pytestmark = pytest.mark.usefixtures("auxiliary_services")
 from axc_agent_engine.adapters.storage.audit import InMemoryAuditSink
 from axc_agent_engine.extensions import PluginContext
 from axc_agent_engine.extensions.execution import ExecutionContext, ExecutionServices
-from axc_agent_engine.plugins.memory.plugin import (
-	MemoryPlugin,
-	MemoryPrivacyPolicy,
-	MemoryRepository,
-	MemoryScopeResolver,
-	_access_snapshot,
-	_changed_access_ids,
-	_is_negative_fact,
-	_layer_counts,
-	_normalize_fact_text,
-	_public_memory,
-)
-from axc_agent_engine.plugins.memory.support.graph import DefaultEntityResolver, GraphMemory
-from axc_agent_engine.plugins.memory.support.service import (
+from axc_agent_engine.host import MemoryPlugin
+from axc_agent_engine.plugins.general.context.memory._support.graph import DefaultEntityResolver, GraphMemory
+from axc_agent_engine.plugins.general.context.memory._support.service import (
 	InMemoryMemoryStore,
 	MemoryAttributes,
 	MemoryItem,
@@ -28,6 +17,17 @@ from axc_agent_engine.plugins.memory.support.service import (
 	SimilarityDeduplicator,
 	char_similarity,
 	parse_facts_response,
+)
+from axc_agent_engine.plugins.general.context.memory.plugin import (
+	MemoryPrivacyPolicy,
+	MemoryRepository,
+	MemoryScopeResolver,
+	_access_snapshot,
+	_changed_access_ids,
+	_is_negative_fact,
+	_layer_counts,
+	_normalize_fact_text,
+	_public_memory,
 )
 from tests.models import scripted_text_model
 
@@ -59,13 +59,13 @@ async def test_memory_repository_scope_privacy_and_helpers():
 		async def list_keys(self, prefix):
 			return [key for key in self.values if key.startswith(prefix)]
 
-		async def get(self, key):
+		async def find_value(self, key):
 			return self.values.get(key)
 
-		async def set(self, key, value):
+		async def set_value(self, key, value):
 			self.values[key] = value
 
-		async def delete(self, key):
+		async def delete_value(self, key):
 			self.values.pop(key, None)
 
 	scope = MemoryScopeResolver("ns", ["tenant_id"], include_session_scope=True)
@@ -269,3 +269,18 @@ def test_memory_fact_parser_similarity_and_item_roundtrip_edges():
 	item = MemoryItem.from_dict({"content": "x", "importance": "0.2", "confidence": "0.3", "access_count": "2"})
 	assert item.content == "x"
 	assert item.access_count == 2
+
+
+def test_empty_custom_entity_resolver_is_used_for_graph_storage_and_retrieval():
+	class ExactNameResolver(dict):
+		def resolve(self, name, entity_type, aliases, entities):
+			return next((entity for entity in entities.values() if entity.name == name), None)
+
+	resolver = ExactNameResolver()
+	graph = GraphMemory(resolver=resolver)
+	alice = graph.upsert_entity("Alice", aliases=["A"])
+	alias = graph.upsert_entity("A")
+	assert graph.resolver is resolver
+	assert alias.id != alice.id
+	graph.upsert_relation("Alice", "A", "RELATED_TO", source_memory_id="memory")
+	assert graph.search("Alice")[0]["target"] == "A"

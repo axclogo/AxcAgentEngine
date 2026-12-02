@@ -181,22 +181,22 @@ class ExecutionContext:
 
 	def check_cancelled(self) -> None:
 		"""Raise when this execution has been cancelled.
-		如果执行已取消，则抛出 CancelledError。"""
+		如果执行已取消，则抛出 ExecutionCancelledError。"""
 		parent_cancelled = bool(self.runtime.cancel_source and self.runtime.cancel_source.cancelled)
 		if self.state.cancelled or parent_cancelled:
-			from axc_agent_engine.extensions.errors import CancelledError
+			from axc_agent_engine.extensions.errors import ExecutionCancelledError
 
 			reason = self.state.cancel_reason
 			if not reason and self.runtime.cancel_source:
-				reason = getattr(self.runtime.cancel_source, "cancel_reason", "")
-			raise CancelledError(reason or "Execution cancelled")
+				reason = self.runtime.cancel_source.cancel_reason
+			raise ExecutionCancelledError(reason or "Execution cancelled")
 
 	def get_plugin_state(self, plugin_name: str, factory: Any = None) -> Any:
 		"""Look up or initialize run-local plugin state.
 		获取单次执行内的插件状态；首次访问时可用 factory 创建。"""
 		plugin_states = self.runtime.plugin_states
 		if plugin_name not in plugin_states:
-			plugin_states[plugin_name] = factory() if factory else {}
+			plugin_states[plugin_name] = factory() if factory is not None else {}
 		return plugin_states[plugin_name]
 
 	def fork_for_child(self, metadata: dict[str, Any] | None = None) -> ExecutionContext:

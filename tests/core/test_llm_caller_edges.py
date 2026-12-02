@@ -8,8 +8,8 @@ from axc_agent_engine.extensions.events import EventType
 from axc_agent_engine.extensions.execution import ExecutionConfig, ExecutionContext
 from axc_agent_engine.extensions.schema import LLMMessage, LLMResponse, LLMStreamChunk, LLMUsage
 from axc_agent_engine.extensions.stream_sink import QueueStreamSink
-from axc_agent_engine.plugins.agent_runtime.plugin_manager import PluginManager
-from axc_agent_engine.plugins.model_runtime.caller import LLMCaller, StreamEventEmitter, StreamUsageReporter
+from axc_agent_engine.plugins.runtime.agent_runtime.plugin_manager import PluginManager
+from axc_agent_engine.plugins.runtime.model_runtime.caller import LLMCaller, StreamEventEmitter, StreamUsageReporter
 
 
 class _Provider:
@@ -80,8 +80,8 @@ async def test_retry_sleep_and_final_no_fallback_error(monkeypatch):
 	async def fake_sleep(delay):
 		sleep_calls.append(delay)
 
-	monkeypatch.setattr("axc_agent_engine.plugins.model_runtime.caller.asyncio.sleep", fake_sleep)
-	monkeypatch.setattr("axc_agent_engine.plugins.model_runtime.caller.random.uniform", lambda a, b: 0)
+	monkeypatch.setattr("axc_agent_engine.plugins.runtime.model_runtime.caller.asyncio.sleep", fake_sleep)
+	monkeypatch.setattr("axc_agent_engine.plugins.runtime.model_runtime.caller.random.uniform", lambda a, b: 0)
 	primary = _Provider(chat_error=RetryableProviderError("temporary"))
 	caller = LLMCaller(primary, None, PluginManager([]))
 

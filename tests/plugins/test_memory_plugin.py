@@ -10,10 +10,14 @@ pytestmark = pytest.mark.usefixtures("auxiliary_services")
 from axc_agent_engine.adapters.storage.audit import InMemoryAuditSink
 from axc_agent_engine.adapters.storage.in_memory import InMemoryKVStore
 from axc_agent_engine.extensions import PluginContext
-from axc_agent_engine.extensions.execution import ExecutionContext, ExecutionServices
-from axc_agent_engine.extensions.host import HostServices, HostStorage
-from axc_agent_engine.plugins.memory.plugin import MemoryPlugin
-from axc_agent_engine.plugins.memory.support.service import MemoryAttributes, MemoryLayer, char_similarity
+from axc_agent_engine.extensions.execution import ExecutionContext
+from axc_agent_engine.extensions.host import HostServices
+from axc_agent_engine.host import MemoryPlugin
+from axc_agent_engine.plugins.general.context.memory._support.service import (
+	MemoryAttributes,
+	MemoryLayer,
+	char_similarity,
+)
 from tests.host import host_engine
 from tests.models import TextProvider
 
@@ -240,7 +244,7 @@ class TestMemoryPlugin:
 		await p._scope(ctx)._add_memory("high value memory", 0.9, exec_ctx=ctx)
 		await p._scope(ctx)._add_memory("low value memory", 0.1, exec_ctx=ctx)
 		keys = await store.list_keys("memory:")
-		values = [await store.get(key) for key in keys]
+		values = [await store.find_value(key) for key in keys]
 		assert len(keys) == 1
 		assert values[0]["content"] == "high value memory"
 		assert all(item["content"] != "low value memory" for item in p._scope(ctx)._service.dump())
@@ -256,7 +260,7 @@ class TestMemoryPlugin:
 		mem_id = p._scope(ctx)._service.dump()[0]["id"]
 		result = await p._tool_memory_search({"query": "durable access", "top_k": 1}, {"exec_ctx": ctx})
 		assert result.content["memories"]
-		record = await store.get(f"memory:{p._scope_resolver.scope_id(ctx)}:{mem_id}")
+		record = await store.find_value(f"memory:{p._scope_resolver.scope_id(ctx)}:{mem_id}")
 		assert record["access_count"] > 0
 		assert record["last_accessed_at"]
 
@@ -271,7 +275,7 @@ class TestMemoryPlugin:
 		mem_id = p._scope(ctx)._service.dump()[0]["id"]
 		assert "durable context" in p.inject_context(ctx, "durable context")
 		await p.on_execution_end(ctx, "done", "")
-		record = await store.get(f"memory:{p._scope_resolver.scope_id(ctx)}:{mem_id}")
+		record = await store.find_value(f"memory:{p._scope_resolver.scope_id(ctx)}:{mem_id}")
 		assert record["access_count"] > 0
 
 	@pytest.mark.asyncio
@@ -288,7 +292,7 @@ class TestMemoryPlugin:
 		assert search.content["memories"][0]["id"] == mem["id"]
 		deleted = await p._tool_memory_delete({"id": mem["id"]}, {"exec_ctx": ctx})
 		assert deleted.content["deleted"] is True
-		assert await store.get(f"memory:{p._scope_resolver.scope_id(ctx)}:{mem['id']}") is None
+		assert await store.find_value(f"memory:{p._scope_resolver.scope_id(ctx)}:{mem['id']}") is None
 
 	@pytest.mark.asyncio
 	async def test_memory_write_and_delete_audit_events(self):
@@ -343,7 +347,7 @@ async def test_cold_and_concurrent_scopes_reach_only_their_own_model_requests(tm
 	from axc_agent_engine.bundles.builtin import ReActPlugin
 	from axc_agent_engine.extensions.models import AgentModels
 	from axc_agent_engine.extensions.schema import LLMStreamChunk
-	from axc_agent_engine.plugins.agent_runtime.registry import PluginRegistry
+	from axc_agent_engine.plugins.runtime.agent_runtime.registry import PluginRegistry
 
 	store = InMemoryKVStore()
 	seed = MemoryPlugin()
@@ -373,7 +377,7 @@ async def test_cold_and_concurrent_scopes_reach_only_their_own_model_requests(tm
 			pass
 
 	registry = PluginRegistry()
-	registry.register_many([ReActPlugin, MemoryPlugin])
+	registry.register_plugins([ReActPlugin, MemoryPlugin])
 	path = tmp_path / "host.yaml"
 	path.write_text(
 		yaml.safe_dump(
@@ -384,12 +388,12 @@ async def test_cold_and_concurrent_scopes_reach_only_their_own_model_requests(tm
 			}
 		)
 	)
-	engine = host_engine(plugin_registry=registry, services=HostServices(storage=HostStorage(kv_store=store)))
+	engine = host_engine(plugin_registry=registry, services=HostServices(kv_store=store))
 	try:
-		agent = engine.load_agent_template(str(path)).instantiate(models=AgentModels(default=Model()))
+		agent = await engine.load_agent_template(str(path)).instantiate(models=AgentModels(default=Model()))
 
 		async def turn(message, tenant):
-			return [e async for e in agent.stream(message, metadata={"tenant_id": tenant})]
+			return [e async for e in agent.stream_run(message, options=RunOptions(metadata={"tenant_id": tenant}))]
 
 		async with asyncio.timeout(4):
 			first = asyncio.create_task(turn("first", "team"))
@@ -420,8 +424,8 @@ async def test_scope_separators_and_legacy_prefixes():
 	other = ExecutionContext()
 	other.state.metadata.update(tenant_id="a", user_id="b")
 	assert (await p._tool_memory_list({}, {"exec_ctx": other})).content["count"] == 0
-	await kv.set("memory:n|tenant_id=a:extra:id", {"id": "id", "content": "legacy from a different tenant"})
-	await kv.set(
+	await kv.set_value("memory:n|tenant_id=a:extra:id", {"id": "id", "content": "legacy from a different tenant"})
+	await kv.set_value(
 		"memory:n|tenant_id=a:id", {"id": "id", "content": "legacy from a", "metadata": {"scope": "n|tenant_id=a"}}
 	)
 	normal = ExecutionContext()
@@ -442,7 +446,7 @@ async def test_memory_tools_keep_owner_through_parallel_steps_and_restart(tmp_pa
 	from axc_agent_engine.extensions.events import EventType
 	from axc_agent_engine.extensions.models import AgentModels
 	from axc_agent_engine.extensions.schema import LLMMessage, LLMResponse, LLMStreamChunk
-	from axc_agent_engine.plugins.agent_runtime.registry import PluginRegistry
+	from axc_agent_engine.plugins.runtime.agent_runtime.registry import PluginRegistry
 
 	kv, checkpoints = InMemoryKVStore(), InMemoryCheckpointStore()
 	config = {"scope_keys": ["region", "tenant_id"], "auto_extract": False}
@@ -498,7 +502,7 @@ async def test_memory_tools_keep_owner_through_parallel_steps_and_restart(tmp_pa
 
 	strategy = PORPlugin if mode == "parallel_por" else ReActPlugin
 	registry = PluginRegistry()
-	registry.register_many([strategy, MemoryPlugin])
+	registry.register_plugins([strategy, MemoryPlugin])
 	path = tmp_path / "scope.yaml"
 	path.write_text(
 		yaml.safe_dump(
@@ -510,28 +514,25 @@ async def test_memory_tools_keep_owner_through_parallel_steps_and_restart(tmp_pa
 		)
 	)
 
-	def make(interrupt=False):
-		engine = host_engine(
-			plugin_registry=registry,
-			services=HostServices(
-				storage=HostStorage(kv_store=kv), execution=ExecutionServices(checkpoint_store=checkpoints)
-			),
+	async def make(interrupt=False):
+		engine = host_engine(plugin_registry=registry, services=HostServices(kv_store=kv, checkpoint_store=checkpoints))
+		return engine, await engine.load_agent_template(str(path)).instantiate(
+			models=AgentModels(default=Model(interrupt))
 		)
-		return engine, engine.load_agent_template(str(path)).instantiate(models=AgentModels(default=Model(interrupt)))
 
 	identity = {"region": "east", "tenant_id": "red"}
 	if mode != "parallel_por":
-		engine, agent = make(interrupt=True)
+		engine, agent = await make(interrupt=True)
 		try:
-			stream = agent.stream("run", metadata={"run_id": "r", **identity})
+			stream = agent.stream_run("run", options=RunOptions(run_id="r", metadata={**identity}))
 			async for event in stream:
 				if event.type == EventType.STREAM_DELTA:
 					await stream.aclose()
 					break
-			saved = await checkpoints.latest("r")
+			saved = await checkpoints.find_latest_checkpoint("r")
 			assert saved.state["plugin_scopes"] == {"memory": "default|region=east|tenant_id=red"}
 			if mode == "missing_scope":
-				await checkpoints.save(
+				await checkpoints.save_checkpoint(
 					replace(
 						saved,
 						sequence=saved.sequence + 1,
@@ -540,10 +541,10 @@ async def test_memory_tools_keep_owner_through_parallel_steps_and_restart(tmp_pa
 				)
 		finally:
 			await engine.close()
-	engine, agent = make()
+	engine, agent = await make()
 	try:
 		if mode == "missing_scope":
-			before = await checkpoints.list("r")
+			before = await checkpoints.list_checkpoints("r")
 			with monkeypatch.context() as guard:
 
 				def unexpected(*args, **kwargs):
@@ -551,17 +552,17 @@ async def test_memory_tools_keep_owner_through_parallel_steps_and_restart(tmp_pa
 
 				guard.setattr(MemoryPlugin, "on_execution_start", unexpected)
 				guard.setattr(Model, "stream", unexpected)
-				for incomplete in [None, {"region": "east"}, {"region": "east", "tenant_id": "  "}]:
-					with pytest.raises(ValueError, match="original resume metadata|required plugin scope"):
-						await agent.resume("r", metadata=incomplete)
-			assert await checkpoints.list("r") == before
-			with pytest.raises(ValueError, match="required plugin scope"):
-				await agent.resume("r", metadata=identity)
+				for incomplete in [{}, {"region": "east"}, {"region": "east", "tenant_id": "  "}]:
+					with pytest.raises(StateConflictError, match="original resume metadata|required plugin scope"):
+						await agent.resume_run("r", options=RunOptions(metadata=incomplete))
+			assert await checkpoints.list_checkpoints("r") == before
+			with pytest.raises(StateConflictError, match="required plugin scope"):
+				await agent.resume_run("r", options=RunOptions(metadata=identity))
 			return
 		stream = (
-			agent.stream("run", metadata=identity)
+			agent.stream_run("run", options=RunOptions(metadata=identity))
 			if mode == "parallel_por"
-			else agent.resume_stream("r", metadata=identity if mode == "missing_scope" else None)
+			else agent.stream_resume_run("r", options=RunOptions())
 		)
 		events = [event async for event in stream]
 		assert events[-1].type == EventType.DONE
@@ -584,3 +585,7 @@ async def test_memory_tools_deduplicate_and_report_empty_results(memory_plugin):
 	assert (await memory_plugin._tool_memory_add(args, ctx)).content["status"] == "ok"
 	assert (await memory_plugin._tool_memory_add(args, ctx)).content["status"] == "duplicate"
 	assert (await memory_plugin._tool_memory_delete({"id": ""}, ctx)).is_error
+
+
+from axc_agent_engine.extensions.errors import StateConflictError
+from axc_agent_engine.extensions.run_request import RunOptions

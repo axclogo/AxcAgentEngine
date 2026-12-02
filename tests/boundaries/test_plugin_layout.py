@@ -6,21 +6,20 @@ import subprocess
 import sys
 from pathlib import Path
 
+from tests.plugin_inventory import discover_plugins
+
 ROOT = Path(__file__).resolve().parents[2] / "axc_agent_engine"
+PACKAGES = discover_plugins(ROOT / "plugins")
 
 
-def test_plugin_root_has_no_shared_implementation():
-	assert {path.name for path in (ROOT / "plugins").glob("*.py")} == {"__init__.py"}
+def test_plugin_tree_has_no_unowned_business_implementation():
+	assert PACKAGES
 
 
 def test_each_plugin_has_entry_point_and_bilingual_readmes():
-	for directory in (ROOT / "plugins").iterdir():
-		if not directory.is_dir() or directory.name.startswith("_"):
-			continue
-		for filename in ("__init__.py", "plugin.py", "manifest.json", "README.md", "README.zh-CN.md"):
-			assert (directory / filename).is_file(), f"{directory.name}/{filename} missing"
+	for package in PACKAGES:
 		for filename in ("README.md", "README.zh-CN.md"):
-			assert len((directory / filename).read_text()) > 150
+			assert len((package.root / filename).read_text()) > 150
 
 
 def test_kernel_imports_only_standard_library_and_itself():

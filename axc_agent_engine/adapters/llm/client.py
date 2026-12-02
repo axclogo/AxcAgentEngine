@@ -213,6 +213,8 @@ class OpenAIClient:
 		"""Return text for a single prompt.
 		便捷方法：发送单条 prompt，返回文本回复。"""
 		response = await self.chat([{"role": "user", "content": prompt}], **kwargs)
+		if not isinstance(response.message.content, str):
+			raise ProviderContractError("OpenAIClient.ask expected a text response")
 		return response.message.content
 
 	async def close(self) -> None:

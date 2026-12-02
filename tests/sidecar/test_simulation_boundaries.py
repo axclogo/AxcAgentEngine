@@ -6,13 +6,13 @@ import pytest
 
 from axc_agent_engine.sidecar.simulation import (
 	AgentProfile,
+	DefaultEnvironment,
 	Scenario,
 	SimulationEventType,
 	SimulationRunner,
 	SimulationScheduling,
 	SimulationWorld,
 )
-from axc_agent_engine.sidecar.simulation.defaults import DefaultEnvironment
 
 
 async def test_false_valued_world_port_is_not_replaced():

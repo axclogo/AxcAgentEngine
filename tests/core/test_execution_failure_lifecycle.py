@@ -12,10 +12,10 @@ from axc_agent_engine.extensions.execution import ExecutionContext, ExecutionSer
 from axc_agent_engine.extensions.runtime_ports import ModelCallerPort
 from axc_agent_engine.extensions.strategy import ExecutionStrategyPlugin
 from axc_agent_engine.extensions.workflow import WorkflowRunRequest, WorkflowStatus
-from axc_agent_engine.plugins.agent_runtime.executor import Executor, _finish_cleanup
-from axc_agent_engine.plugins.agent_runtime.plugin_manager import PluginManager
-from axc_agent_engine.plugins.tool_runtime.tools.registry import ToolRegistry
-from axc_agent_engine.plugins.workflow_runtime.workflow.memory_runtime import MemoryWorkflowRuntime
+from axc_agent_engine.plugins.runtime.agent_runtime.executor import Executor, _finish_cleanup
+from axc_agent_engine.plugins.runtime.agent_runtime.plugin_manager import PluginManager
+from axc_agent_engine.plugins.runtime.tool_runtime.tools.registry import ToolRegistry
+from axc_agent_engine.plugins.runtime.workflow_runtime.workflow.memory_runtime import MemoryWorkflowRuntime
 from tests.manifests import behavior_manifest
 
 

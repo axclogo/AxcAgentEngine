@@ -6,15 +6,16 @@ import os
 import tempfile
 from pathlib import Path
 
-from axc_agent_engine.plugins.task_runtime.domain.artifacts import validate_artifact
-from axc_agent_engine.plugins.task_runtime.errors import TaskError, TaskErrorCode
-from axc_agent_engine.plugins.task_runtime.models import ArtifactRef
+from axc_agent_engine.extensions.errors import HostActionRequiredError, InvalidArgumentError
+from axc_agent_engine.plugins.runtime.task_runtime.domain.artifacts import validate_artifact
+from axc_agent_engine.plugins.runtime.task_runtime.errors import InvalidTaskError, TaskErrorCode, TaskNotFoundError
+from axc_agent_engine.plugins.runtime.task_runtime.models import ArtifactRef
 
 
 class InMemoryTaskArtifactStore:
 	def __init__(self, max_bytes: int = 64 * 1024 * 1024) -> None:
 		if type(max_bytes) is not int or max_bytes < 1:
-			raise ValueError("max_bytes must be positive")
+			raise InvalidArgumentError("Task artifact max_bytes must be positive")
 		self._max_bytes = max_bytes
 		self._entries: dict[tuple[str, str], bytes] = {}
 		self._bytes = 0
@@ -28,7 +29,9 @@ class InMemoryTaskArtifactStore:
 				validate_artifact(ref, self._entries[key])
 				return
 			if self._bytes + len(content) > self._max_bytes:
-				raise OSError("Task artifact capacity exhausted; referenced content was not evicted")
+				raise HostActionRequiredError(
+					f"Task artifact {ref.artifact_id}: capacity exhausted; content was not evicted"
+				)
 			self._entries[key] = bytes(content)
 			self._bytes += len(content)
 
@@ -36,23 +39,38 @@ class InMemoryTaskArtifactStore:
 		async with self._lock:
 			content = self._entries.get((ref.scope_id, ref.artifact_id))
 			if content is None:
-				raise TaskError(TaskErrorCode.MISSING_REFERENCE, "Task artifact does not exist")
+				raise TaskNotFoundError(
+					TaskErrorCode.MISSING_REFERENCE, f"Task artifact {ref.artifact_id} does not exist"
+				)
 			validate_artifact(ref, content)
 			return content
 
 
 class FileTaskArtifactStore:
 	def __init__(self, root: str | Path) -> None:
-		self.root = Path(root).resolve(strict=True)
+		try:
+			self.root = Path(root).resolve(strict=True)
+		except OSError as exc:
+			raise InvalidArgumentError(f"Task artifact root {root} is not accessible: {exc}") from exc
 		if not self.root.is_dir():
-			raise ValueError("Artifact root must be an existing host-owned directory")
+			raise InvalidArgumentError(f"Artifact root {root} must be an existing host-owned directory")
 
 	async def put(self, ref: ArtifactRef, content: bytes) -> None:
 		validate_artifact(ref, content)
-		await asyncio.to_thread(self._put, ref, bytes(content))
+		try:
+			await asyncio.to_thread(self._put, ref, bytes(content))
+		except OSError as exc:
+			raise HostActionRequiredError(f"Cannot persist task artifact {ref.artifact_id}: {exc}") from exc
 
 	async def read(self, ref: ArtifactRef) -> bytes:
-		content = await asyncio.to_thread(self._path(ref).read_bytes)
+		try:
+			content = await asyncio.to_thread(self._path(ref).read_bytes)
+		except FileNotFoundError as exc:
+			raise TaskNotFoundError(
+				TaskErrorCode.MISSING_REFERENCE, f"Task artifact {ref.artifact_id} does not exist"
+			) from exc
+		except OSError as exc:
+			raise HostActionRequiredError(f"Cannot read task artifact {ref.artifact_id}: {exc}") from exc
 		validate_artifact(ref, content)
 		return content
 
@@ -60,7 +78,7 @@ class FileTaskArtifactStore:
 		scope = hashlib.sha256(ref.scope_id.encode()).hexdigest()
 		path = self.root / scope / ref.artifact_id
 		if not path.resolve().is_relative_to(self.root):
-			raise TaskError(TaskErrorCode.FORBIDDEN, "Artifact path escaped the host root")
+			raise InvalidTaskError(TaskErrorCode.FORBIDDEN, f"Artifact {ref.artifact_id} path escaped the host root")
 		return path
 
 	def _put(self, ref: ArtifactRef, content: bytes) -> None:

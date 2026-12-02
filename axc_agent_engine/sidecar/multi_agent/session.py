@@ -9,10 +9,11 @@ from copy import deepcopy
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from axc_agent_engine.plugins.task_runtime.contracts import TaskRuntimePort
-from axc_agent_engine.plugins.task_runtime.errors import TaskError, TaskErrorCode
-from axc_agent_engine.plugins.task_runtime.models import TaskStatus, TaskSubmission
-from axc_agent_engine.plugins.task_runtime.schema import canonical_json
+from axc_agent_engine.extensions.model_provider import LLMProvider
+from axc_agent_engine.plugins.runtime.task_runtime.contracts import TaskRuntime
+from axc_agent_engine.plugins.runtime.task_runtime.errors import TaskError, TaskErrorCode
+from axc_agent_engine.plugins.runtime.task_runtime.models import TaskStatus, TaskSubmission
+from axc_agent_engine.plugins.runtime.task_runtime.schema import canonical_json
 from axc_agent_engine.sidecar.multi_agent.events import MultiAgentEvent
 from axc_agent_engine.sidecar.multi_agent.modes import (
 	ModeRuntime,
@@ -25,7 +26,7 @@ from axc_agent_engine.sidecar.multi_agent.shared_context import SharedContext
 from axc_agent_engine.sidecar.multi_agent.types import MultiAgentEventType, SessionMode
 
 if TYPE_CHECKING:
-	from axc_agent_engine.plugins.agent_runtime.agent import Agent
+	from axc_agent_engine.host import Agent
 	from axc_agent_engine.sidecar.multi_agent.scheduler import Scheduler
 	from axc_agent_engine.sidecar.multi_agent.stop_condition import StopCondition
 
@@ -49,7 +50,7 @@ class SessionConfig:
 	persona: dict[str, dict] = field(default_factory=dict)
 	scheduler: Scheduler | None = None
 	stop_condition: StopCondition | None = None
-	utility_model: Any = None
+	utility_model: LLMProvider | None = None
 
 
 class MultiAgentEventSink:
@@ -93,7 +94,7 @@ class MultiAgentSession:
 	def __init__(
 		self,
 		agents: list[Agent],
-		runtime: TaskRuntimePort,
+		runtime: TaskRuntime,
 		contract_factory: Callable[[SessionTurn], TaskSubmission],
 		config: SessionConfig | None = None,
 	) -> None:
@@ -108,8 +109,10 @@ class MultiAgentSession:
 		self._supervisor = settings.supervisor
 		self._persona = settings.persona
 		self._utility_model = settings.utility_model
-		self._scheduler = settings.scheduler or self._default_scheduler()
-		self._stop_condition = settings.stop_condition or self._default_stop_condition()
+		self._scheduler = self._default_scheduler() if settings.scheduler is None else settings.scheduler
+		self._stop_condition = (
+			self._default_stop_condition() if settings.stop_condition is None else settings.stop_condition
+		)
 		self._shared = SharedContext(topic=settings.topic)
 		self._session_id = uuid.uuid4().hex
 		self._stopped = False
@@ -158,8 +161,8 @@ class MultiAgentSession:
 		submission = self._contract_factory(turn)
 		if submission.contract.agent_name != agent.name:
 			raise TaskError(TaskErrorCode.FORBIDDEN, "Turn contract changed the selected agent")
-		await self._runtime.submit(submission.contract, submission.idempotency_key)
-		record = await self._runtime.execute(submission.contract.task_id)
+		await self._runtime.submit_task(submission.contract, submission.idempotency_key)
+		record = await self._runtime.execute_task(submission.contract.task_id)
 		if record.status != TaskStatus.ACCEPTED:
 			raise TaskError(
 				TaskErrorCode.VERIFICATION_REJECTED, f"Turn task {record.contract.task_id}: {record.status}"

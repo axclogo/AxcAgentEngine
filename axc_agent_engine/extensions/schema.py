@@ -4,11 +4,12 @@ from collections.abc import Awaitable, Callable
 from copy import deepcopy
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel, Field
 
 from axc_agent_engine.extensions.constants import DEFAULT_MAX_PARALLEL_TOOL_CALLS
+from axc_agent_engine.extensions.errors import InvalidArgumentError
 
 if TYPE_CHECKING:
 	from axc_agent_engine.extensions.tool_output import ToolOutput
@@ -74,6 +75,7 @@ class ToolDefinition:
 	on_call: Callable[[dict[str, Any]], Awaitable[None]] | None = None
 	ends_run: bool = False
 	tracks_effects: bool = True
+	orchestrates_tools: bool = False
 	validate_arguments: Callable[[dict[str, Any]], Awaitable[None]] | None = None
 	is_read_only: bool = False
 	timeout: float | None = 120
@@ -116,12 +118,16 @@ class LLMMessage:
 	"""Normalized assistant message.
 	标准化 LLM assistant message。"""
 
-	role: str = "assistant"
-	content: str = ""
+	role: Literal["system", "developer", "user", "assistant", "tool"] = "assistant"
+	content: str | list[dict[str, Any]] = ""
 	tool_calls: list[dict[str, Any]] = field(default_factory=list)
+	tool_call_id: str | None = None
+	name: str | None = None
 	raw: dict[str, Any] = field(default_factory=dict)
 
 	def __post_init__(self) -> None:
+		if self.role not in ("system", "developer", "user", "assistant", "tool"):
+			raise InvalidArgumentError(f"Unsupported message role: {self.role!r}")
 		self.tool_calls = deepcopy(self.tool_calls)
 
 	def to_dict(self) -> dict[str, Any]:
@@ -130,6 +136,10 @@ class LLMMessage:
 		d: dict[str, Any] = {"role": self.role, "content": self.content}
 		if self.tool_calls:
 			d["tool_calls"] = deepcopy(self.tool_calls)
+		if self.tool_call_id is not None:
+			d["tool_call_id"] = self.tool_call_id
+		if self.name is not None:
+			d["name"] = self.name
 		return d
 
 

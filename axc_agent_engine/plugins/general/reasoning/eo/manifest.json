@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "id": "eo",
+  "name": "EO",
+  "description": "Evaluator–Optimizer (EO): Evaluate completed candidates against explicit criteria and revise rejected results. Focus: quality and evidence, unlike ReAct step execution or POR planning. Suitable for writing, reviewed deliverables and iterative corrections. 评估候选结果并按反馈修正，侧重质量验收，适合写作、交付审查与迭代修正。",
+  "version": "0.1.0",
+  "entrypoints": {
+    "behavior": {
+      "id": "eo",
+      "dependencies": [],
+      "provides": [],
+      "requires": [
+        "runtime.model_turn",
+        "runtime.auxiliary_model"
+      ]
+    }
+  }
+}

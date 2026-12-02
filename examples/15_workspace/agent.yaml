@@ -1,0 +1,7 @@
+name: workspace-editor
+runtime:
+  strategy: react
+  allowed_capabilities: [file_write]
+plugins:
+  react: {enabled: true}
+  builtin_tools: {enabled: true, load: [file_write]}

@@ -19,7 +19,7 @@ async def test_http_disconnect_closes_suspended_agent_iterator():
 	closed = asyncio.Event()
 
 	class Agent:
-		async def stream_with_messages(self, *args, **kwargs):
+		async def stream_run(self, *args, **kwargs):
 			try:
 				yield Event.delta("partial")
 				await asyncio.Event().wait()
@@ -36,7 +36,7 @@ async def test_http_disconnect_closes_suspended_agent_iterator():
 @pytest.mark.parametrize("terminal", [EventType.DONE, EventType.CANCELLED, EventType.ERROR])
 async def test_stream_reset_and_terminal_usage_preserve_wire_protocol(terminal):
 	class Agent:
-		async def stream_with_messages(self, *args, **kwargs):
+		async def stream_run(self, *args, **kwargs):
 			yield Event.delta("old plan")
 			yield Event(type=EventType.PLAN_CREATED)
 			yield Event.delta("he")

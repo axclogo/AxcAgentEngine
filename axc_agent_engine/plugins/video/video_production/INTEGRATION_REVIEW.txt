@@ -1,0 +1,91 @@
+请对 AxcAgentEngine 的视频工作台插件做独立接入评估。先评估，不直接修改主体、已有插件、主门面、默认组合、全局文档或发布配置。用户另行批准后才能执行跨模块变更。
+
+背景与边界
+A 项目已经使用引擎，B 项目使用本次媒体/视频能力。不同环境、工作区、数据库和凭据隔离；本轮不接 AxcUtils、不做前端、不改版本、不另造 Agent 循环。仓库已有大量未提交改动，不可把全部 git diff 归因于此开发。
+用户明确暂不修改全局文档。现有对外接口冻结仍有效；有破坏性变更必须先解除对应冻结，并评估 MIGRATION/CHANGELOG，不保留伪兼容入口。
+
+先读 AGENTS.md、docs/README.md、docs/ARCHITECTURE.md、docs/PLUGIN_DEVELOPMENT.md，再读以下新增插件的 README、manifest、contracts 和 host.py：
+media/media_assets：素材导入、元数据、容量、显式历史引用保护。
+media/media_generation：作业、精确报价、预算、原作业核对；另提供批次服务。
+media/media_generation_batches：批次报价、读取、推进、取消的独立 Agent 工具。
+media/media_processing：FFmpeg 本地处理、多轨、字幕、图片、工程导出；另提供 transforms 服务。
+media/media_transforms：图片、预览、联系表、字幕文件和归档工具。
+media/media_review：技术规则、语义审查器协议、带定位证据的审查报告。
+media/media_workflow：版本化媒体配方、持久运行、结果复用、授权绑定和恢复。
+video/video_project：分镜、项目版本、素材引用、编辑时间线和标注。
+video/video_creative：复用已选模型的提示词优化、分镜草稿、素材描述提取和字幕翻译。
+video/video_production：固定项目版本的制作、审查及现有任务验收器。
+路径前缀为 axc_agent_engine/plugins/。测试位于 tests/video_workstation/；公开跨插件 contracts 登记补丁位于 tests/boundaries/test_plugin_import_contracts.py。
+
+一、主体内核与注册器：当前没有已确认必改项
+1. 保持 kernel 只做生命周期、依赖、服务、事件和作用域。媒体作业/配方/制作状态不进入内核。
+2. runtime 工厂显式挂载，行为类显式注册。不得把新插件加入默认 bundles、主 host.py 或自动扫描加载链。
+3. 现有 validate_behavior_manifest 只接受 entrypoint == behavior。因此创作、批次工具和 transforms 工具已有独立插件目录；无需为了一个包容纳多个行为入口而修改引擎规则。
+4. processing、transforms、generation 和 batches 是不同服务 ID；原 processing/generation 基础协议没有被强加新增必选方法。
+5. 数据库、供应商、处理器、模型归宿主。关闭先停止本插件工作，再释放服务借用；宿主自行关闭资源。
+6. 只有实际公开装配失败且不能在新插件内解决时，才提主体变更，附复现、最小文件范围及 A 项目影响。
+
+二、必须补齐的真实媒体供应商接入：不重复做模型选择
+已经确认的现有能力：
+- axc_agent_engine/adapters/llm/config.py：现有 LLMConfig 保留模型连接及配置。
+- axc_agent_engine/adapters/llm/client.py：现有 OpenAIClient 以 Chat Completions 为主。
+- axc_agent_engine/extensions/model_provider.py：LLMProvider 的 chat/stream/ask 和独立 embedding 契约。
+- axc_agent_engine/plugins/runtime/model_runtime/calls.py：辅助文本调用的执行检查、用量、hooks。
+- 新 video_creative 已使用 AgentModels.default + auxiliary_text；DeepSeek 等已有文本接入照常复用，不创建第二套凭据/选择器。
+
+需要评估的真实缺口：Chat Completions 不等于异步视频/图片生成、ASR、TTS、超分、擦除、深度或多视角接口。当前这些操作有严格请求、授权、持久执行、恢复和结果衔接，但没有捆绑真实供应商 SDK。枚举操作类型不能视为算法已经实现或真实供应商已经验收。
+
+优先设计 B 宿主侧的可选媒体适配器，消费宿主已选模型/连接资源，实现新插件公开 GenerationProvider：
+quote(request) -> Quote
+submit(request, idempotency_key, quote) -> GenerationResult
+lookup(idempotency_key) -> GenerationResult | None
+cancel(idempotency_key) -> GenerationResult
+不得访问 OpenAIClient._client 等私有实现，不把 key、HTTP 客户端或模型列表塞进 YAML，不改 A 的默认模型路由。
+
+每个选定供应商按实际 API 明确支持的 kind/operation/parameter_schema/reference_roles；CatalogProvider 仅校验宿主选中的能力事实，不负责选择模型。首尾帧、蒙版、人物/场景参考不得仅拼进提示词而假装已发送结构化输入。
+必须完成原作业幂等映射、进程重启后 lookup、提交结果未知、真实取消、费用上限/累计费用、输出完整下载及哈希、工作区内原子落地。外部 URL 不可冒充本地已完成文件。供应商不支持取消或按原键查询时必须说明实际语义，不伪造终态或重提收费请求。
+ASR 输出显式映射到 {segments:[{start,end,text}]}；其他供应商元数据另存证据，不能随意传入严格字幕 DTO。图片/视频擦除与超分必须调用相应算法，不用普通 resize/blur 宣称等效。
+未选定供应商和配置前，不开展付费生成或下载大模型；目前用户只确认已有 DeepSeek，其他尚未定。
+
+若希望把媒体适配器作为共享引擎 adapter 发布，列出拟新增的 adapters 文件、连接资源复用方式、可选依赖、公开工厂签名和单独验收；先交用户审批。官方插件自身保持轻量，不承载供应商 HTTP/SDK。只有现有公共资源入口确实无法复用时才提出新增通用接口，不以视频需要为由改 kernel。
+
+三、统一多模态辅助调用：按接入方案判断是否需要
+现有 extensions/model_calls.py 的 AuxiliaryModelPort 为文本 prompt -> str，calls.py 生成文本 user message。它不能直接携带联系表图片、音频或视频证据。
+现有 SemanticReviewer(media, brief) 可以接宿主审片服务；不需要因此立即改主体。但若 B 要求视觉审片同样经过引擎统一 guard、限流、usage 和 hooks，应评估新增通用的多模态辅助调用服务，例如接收已有 messages 结构、purpose 和明确模型资源，返回 LLMResponse。命名/签名先评估，不直接执行。
+保留现有文本接口语义；不得绕过执行取消/记账去直接私调客户端，也不得把文件路径文本当成模型已看过图片。验证纯文本、图片证据、无视觉能力模型、模型错误、取消和用量归属。多模态供应商未知时不得宣称语义审片已验收。
+
+四、已有 MCP 插件：仅在选用 MCP 媒体链时修改
+定位 plugins/general/integration/mcp/_support/normalization.py 的 normalize_call_result。
+已复现样本：
+{"content":[{"type":"text","text":"generated"},{"type":"image","data":"image-placeholder","mimeType":"image/png"}],"structuredContent":{"asset_id":"asset-1"}}
+当前结果只剩 "generated"，图像及结构化对象丢失。当前原生媒体服务不依赖此路径。
+若 B 走 MCP，评估完整保留有序块、structuredContent、资源引用及错误语义的通用方案，跟踪 ToolOutput、模型消息和持久化链。公开返回类型若改变，先解除对应冻结并给迁移说明。回归覆盖纯文本及混合内容，不能只改归一化函数后声称模型已经收到媒体。
+
+五、B 项目接入责任与真实验收
+- 构造独立资源并显式装配。样例 tests/video_workstation/suite.py 的 FixtureProvider 只供离线验证，不得复制为生产替代实现。
+- 媒体输入和输出位于 B 工作区，下载/上传、租户授权、Eagle 等外部素材连接归宿主适配层。新 media_assets 管理本地素材，不是账号或云存储系统。
+- 素材库 pin 必须覆盖保留的项目历史、配方输入和产物；项目存储不自动跨库提交 pin。明确崩溃后的引用核对和回收时机，不能自动删除可能仍被引用的文件。
+- 使用 FFmpeg/ffprobe；Pillow 只装 B 可选环境，字体明确提供。不更新 A 的依赖。单处理器串行单进程/单线程，宿主不要创建无限处理器并发。
+- 三维交互画布、深度预览视角和屏幕捕获属于参考项目的前端，本次用户明确排除前端；深度/网格生成仍需要对应服务。不能将网格文件哈希支持称为本地 3D 推理。
+- FCPXML 1.10 已有导出与自包含归档，规范 timeline.json 可还原完整渲染；FCPXML 交换子集的详细差异见 media_processing README 和每份归档的 interchange.txt。不要宣称 native Final Cut/Resolve 导入和所有样式已经验收。
+- ready / succeeded 只表示制作候选/配方完成。生产任务只在现有 task_runtime 返回 accepted 时才是验收通过。技术检查不能替代语义审片。
+- 验收器固定 production_id，拒绝记录不复活；修订新项目版本/制作记录/输出路径。宿主通过现有契约机制接续新制作，保持原始要求、检查和预算。
+- EO/POR/ReAct 直接复用，错误、缺资源和验证器异常传播；禁止伪装质量反馈循环重试。未知生成核对原作业；本地回执丢失由宿主 reconcile 或显式 retry。
+- review finding 保存定位、预期/实际和证据引用。引用不等于证据字节，B 须定义实际读取与保留方式。TaskArtifactStore 发布由宿主完成，不需要 kernel 管理 MP4。
+
+六、全局文档与冻结登记：明确暂不执行
+待批准后评估 docs/README.md、ARCHITECTURE.md、PLUGIN_DEVELOPMENT.md、PLUGINS.md、API_COVERAGE.md 的最小导航/边界/导出登记。当前“没有媒体插件”的旧句由用户选择暂不修改，不是实现不存在。新 API 的冻结快照也待评估，不修改旧接口快照来掩盖不兼容。
+达到发布范围才安排 CHANGELOG；没有旧接口变化不编造迁移条目。
+
+参考核对依据
+BeefTV 提交 5b748ef074b122ef331e1efc851b4bafa117e59d：
+https://github.com/glanderness/BeefTV/tree/5b748ef074b122ef331e1efc851b4bafa117e59d
+重点看 docs/content/docs/overview/features.mdx、storyboard-operations 文档、web/src/types/timeline.ts、web/src/lib/timeline/timeline-to-ffmpeg.ts、timeline-canonical-plan.ts、timeline-fcpxml.ts、backend/internal/editing/render_hang_regression_test.go、backend/internal/task/timeline_sources.go。
+不要仅依据 README 宣传推断参考项目质量或把外部接口壳视为可用算法。实现独立编写，未拷贝其源代码；发布时另行核对参考项目当前许可。
+
+请输出
+1. 每项“无需修改 / 确认需要修改 / 条件成立才修改”，提供文件及可复现证据。
+2. 明确哪些是新插件缺陷、B 宿主接入、通用 adapter/MCP 问题、主体问题，不混为一谈。
+3. 对需要修改项给具体文件、拟议 API、冻结影响、依赖变化、A 项目风险和验收计划，交用户审批后再执行。
+4. 验收须走公开宿主入口装配、执行、取消、关闭和重启，核对实际文件/持久记录/终态/资源。确定性模型只验证流程；真实生成、语义判断与原生剪辑软件单独验收。
+5. 串行 pytest，不用 xdist，不运行本地大模型或无上限并发。评估完成后停止，不自行发布。

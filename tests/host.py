@@ -3,15 +3,15 @@
 from dataclasses import replace
 from inspect import signature
 
-from axc_agent_engine.bundles.default import create_agent, create_agent_host, create_runtime_kernel
+from axc_agent_engine.bundles.default import create_agent, create_host, create_runtime_kernel
 from axc_agent_engine.extensions.host import HostServices
 from axc_agent_engine.extensions.schema import PluginConfig
 from axc_agent_engine.extensions.strategy import ExecutionStrategyPlugin
-from axc_agent_engine.plugins.agent_runtime.agent import Agent
-from axc_agent_engine.plugins.agent_runtime.executor import Executor
-from axc_agent_engine.plugins.agent_runtime.host import AgentHost, AgentTemplate
-from axc_agent_engine.plugins.por.plugin import PORPlugin
-from axc_agent_engine.plugins.react.plugin import ReActPlugin
+from axc_agent_engine.plugins.general.reasoning.por.plugin import PORPlugin
+from axc_agent_engine.plugins.general.reasoning.react.plugin import ReActPlugin
+from axc_agent_engine.plugins.runtime.agent_runtime.agent import Agent
+from axc_agent_engine.plugins.runtime.agent_runtime.executor import Executor
+from axc_agent_engine.plugins.runtime.agent_runtime.host import AgentTemplate, Host
 from tests.models import TextProvider
 
 
@@ -19,7 +19,7 @@ def fixture_strategy(mode):
 	return ReActPlugin() if mode == "react_only" else PORPlugin(mode=mode)
 
 
-class FixtureEngine(AgentHost):
+class FixtureEngine(Host):
 	"""The test host explicitly opts into its default loop. 测试宿主显式选择自己的默认循环。"""
 
 	def _instantiate_agent(self, template, models, mounts=None, metadata=None, overrides=None):
@@ -35,7 +35,7 @@ class FixtureEngine(AgentHost):
 		if not configured:
 			strategy = fixture_strategy("auto")
 			if strategy.name not in declarations:
-				declarations.register(type(strategy))
+				declarations.register_plugin(type(strategy))
 			plugins = {**config.plugins, strategy.name: PluginConfig(enabled=True, **strategy.inspection_settings())}
 			if strategy.name == "por":
 				plugins[strategy.name] = PluginConfig(enabled=True, mode=strategy.mode)
@@ -46,13 +46,13 @@ class FixtureEngine(AgentHost):
 
 
 def host_engine(*args, **kwargs):
-	bound = signature(create_agent_host).bind(*args, **kwargs)
+	bound = signature(create_host).bind(*args, **kwargs)
 	bound.apply_defaults()
 	options = dict(bound.arguments)
 	services = options.pop("services") or HostServices()
 	plugins = options.pop("runtime_plugins")
-	kernel = create_runtime_kernel() if services.kernel is None else services.kernel.child()
-	host = FixtureEngine(kernel=kernel, services=replace(services, kernel=None), **options)
+	kernel = create_runtime_kernel()
+	host = FixtureEngine(kernel=kernel, services=services, **options)
 	kernel.mount_sync(plugins)
 	return host
 

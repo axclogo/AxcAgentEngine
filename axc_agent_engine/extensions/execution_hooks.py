@@ -6,7 +6,9 @@ from contextvars import ContextVar
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from axc_agent_engine.extensions.errors import AxcError, InvalidArgumentError, StateConflictError
 from axc_agent_engine.extensions.policy import PolicyDecision
+from axc_agent_engine.extensions.programs import ProgramExecutor
 
 if TYPE_CHECKING:
 	from axc_agent_engine.extensions.checkpoint import Checkpoint
@@ -18,11 +20,11 @@ if TYPE_CHECKING:
 	from axc_agent_engine.extensions.tool_result import ToolResult
 
 
-class CorrectableToolError(ValueError):
+class CorrectableToolError(InvalidArgumentError):
 	"""A rejected proposal may be corrected before side effects. 副作用前拒绝的提案可以纠正。"""
 
 
-class ExecutionAuthorityError(ValueError):
+class ExecutionAuthorityError(AxcError, ValueError):
 	"""Invalid execution authority must abort instead of retrying. 无效执行权限必须中止而非重试。"""
 
 
@@ -41,6 +43,9 @@ class InvocationHooks:
 
 class ExecutionHooks:
 	"""Default execution contract without optional domain rules. 不包含可选领域规则的默认执行契约。"""
+
+	def program_executor(self, default: ProgramExecutor) -> ProgramExecutor:
+		return default
 
 	def prepare_context(self, ctx: "ExecutionContext") -> None:
 		pass
@@ -68,7 +73,7 @@ class ExecutionHooks:
 
 	def validate_resume(self, checkpoint: "Checkpoint") -> None:
 		if checkpoint.state.get("resume_authority"):
-			raise ValueError("Checkpoint requires its owning execution extension to resume")
+			raise StateConflictError(f"Run {checkpoint.run_id!r} requires its owning execution extension to resume")
 
 	async def guard(self) -> None:
 		pass

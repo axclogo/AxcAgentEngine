@@ -14,7 +14,7 @@ from axc_agent_engine.extensions.resources import (
 )
 from axc_agent_engine.extensions.schema import LLMMessage, LLMResponse, RuntimeConfig
 from axc_agent_engine.plugin_support.messages import extract_last_user_message
-from axc_agent_engine.plugins.agent_runtime.input import PassthroughInputProvider
+from axc_agent_engine.plugins.runtime.agent_runtime.input import PassthroughInputProvider
 from tests.host import host_agent
 from tests.manifests import behavior_manifest
 
@@ -121,7 +121,7 @@ class TestInputProvider:
 			models=AgentModels(default=mock_llm, fallback=None),
 			resources=AgentResources(input_provider=Provider()),
 		)
-		await agent.chat("raw")
+		await agent.run("raw")
 		assert mock_llm.chat.call_args.args[0][-1]["content"] == "processed"
 
 	@pytest.mark.asyncio
@@ -136,7 +136,7 @@ class TestInputProvider:
 			models=AgentModels(default=mock_llm, fallback=None),
 			resources=AgentResources(input_provider=Provider()),
 		)
-		await agent.chat_with_messages([{"role": "user", "content": "raw"}])
+		await agent.run([LLMMessage(role="user", content="raw")])
 		assert mock_llm.chat.call_args.args[0][-1]["content"] == "agent-name"
 
 	@pytest.mark.asyncio
@@ -153,7 +153,7 @@ class TestInputProvider:
 			definition=AgentDefinition(name="agent-name", description="", system_prompt="", runtime=RuntimeConfig()),
 			models=AgentModels(default=llm, fallback=None),
 		)
-		await agent.chat_with_messages([{"role": "user", "content": content}])
+		await agent.run([LLMMessage(role="user", content=content)])
 		normalized = llm.messages[0][-1]["content"]
 		assert normalized[0] == {"type": "text", "text": "describe this"}
 		assert normalized[1] == {"type": "image_url", "image_url": {"url": "https://example.test/image.png"}}
@@ -168,7 +168,7 @@ class TestInputProvider:
 			models=AgentModels(default=CaptureLLM(), fallback=None),
 		)
 		with pytest.raises(ValueError, match="unsupported message content part type"):
-			await agent.chat_with_messages([{"role": "user", "content": [{"type": "audio_url", "url": "x"}]}])
+			await agent.run([LLMMessage(role="user", content=[{"type": "audio_url", "url": "x"}])])
 
 	def test_agent_extracts_text_goal_from_multimodal_message(self):
 		content = [
@@ -195,13 +195,10 @@ class TestInputProvider:
 			definition=AgentDefinition(name="agent-name", description="", system_prompt="", runtime=RuntimeConfig()),
 			models=AgentModels(default=CaptureLLM(), fallback=None),
 		)
-		await agent.chat(
-			"raw",
-			run_options={
-				"stream_idle_timeout": 7,
-				"interaction_channel": channel,
-			},
-		)
+		await agent.run("raw", options=RunOptions(stream_idle_timeout=7, interaction_channel=channel))
 		assert captured_ctx[0].config.stream_idle_timeout == 7
 		assert captured_ctx[0].runtime.interaction_channel is channel
 		assert await anext(channel) == {"type": "run_closed"}
+
+
+from axc_agent_engine.extensions.run_request import RunOptions

@@ -8,8 +8,11 @@ import re
 import tokenize
 from pathlib import Path
 
+from tests.plugin_inventory import discover_plugins, owner_of
+
 ROOT = next(path for path in Path(__file__).resolve().parents if (path / "pyproject.toml").exists())
 SOURCE_ROOT = ROOT / "axc_agent_engine"
+PACKAGES = discover_plugins(SOURCE_ROOT / "plugins")
 CHINESE_RE = re.compile(r"[\u4e00-\u9fff]")
 ENGLISH_RE = re.compile(r"[A-Za-z]{3,}")
 COMMENT_SKIP_PREFIXES = (
@@ -98,11 +101,15 @@ def test_comments_and_docstrings_are_english_first_bilingual():
 
 
 def _uses_english_protocol(path: Path) -> bool:
-	relative = path.relative_to(SOURCE_ROOT)
+	module = ".".join(path.relative_to(ROOT).with_suffix("").parts)
+	owner = owner_of(module, PACKAGES)
+	if owner is None:
+		return False
+	identifier = owner.entries[0].package_id
 	return (
-		relative.as_posix().startswith("plugins/task_runtime/")
-		or (relative.as_posix().startswith("plugins/collaboration/") and relative.name != "config_schema.py")
-		or (relative.parts[0] == "plugins" and relative.name == "declarations.py")
+		identifier == "task_runtime"
+		or (identifier == "collaboration" and path.name != "config_schema.py")
+		or path.name == "declarations.py"
 	)
 
 
