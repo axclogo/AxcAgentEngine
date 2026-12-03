@@ -435,3 +435,27 @@ class TaskLease(ProtocolRecord):
 	attempt_id: Identifier
 	worker_id: Identifier
 	fence: int = Field(ge=1)
+
+
+class TaskQuery(ProtocolRecord):
+	"""Scope-local filters with an exclusive task-ID cursor. 作用域内过滤，任务 ID 游标不包含自身。"""
+
+	statuses: tuple[TaskStatus, ...] = tuple(TaskStatus)
+	parent_task_id: Identifier | None = None
+	roots_only: bool = False
+	agent_name: Identifier | None = None
+	after: Identifier | Literal[""] = ""
+	limit: Annotated[int, Field(ge=1, le=1000)] = 100
+
+	@model_validator(mode="after")
+	def consistent_filters(self) -> Self:
+		if not self.statuses or len(set(self.statuses)) != len(self.statuses):
+			raise ValueError("statuses must be nonempty and unique")
+		if self.roots_only and self.parent_task_id is not None:
+			raise ValueError("roots_only and parent_task_id cannot be combined")
+		return self
+
+
+class TaskPage(ProtocolRecord):
+	items: tuple[TaskRecord, ...]
+	next_cursor: Identifier | None = None

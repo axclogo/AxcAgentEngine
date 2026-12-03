@@ -20,6 +20,7 @@ from axc_agent_engine.extensions.errors import (
 	ProviderError,
 	RetryableProviderError,
 )
+from axc_agent_engine.extensions.model_provider import ModelCallContext
 from axc_agent_engine.extensions.schema import LLMMessage, LLMResponse, LLMStreamChunk, LLMUsage
 from axc_agent_engine.extensions.tool_names import ToolNameMappingConfig
 
@@ -154,7 +155,14 @@ class OpenAIClient:
 					payload[k] = v
 		return payload
 
-	async def chat(self, messages: list[dict], tools: list[dict] | None = None, **kwargs: Any) -> LLMResponse:
+	async def chat(
+		self,
+		messages: list[dict],
+		tools: list[dict] | None = None,
+		*,
+		context: ModelCallContext | None = None,
+		**kwargs: Any,
+	) -> LLMResponse:
 		"""Return a normalized buffered response.
 		非流式调用，返回标准化 LLMResponse。"""
 		client = await self._get_client()
@@ -171,7 +179,12 @@ class OpenAIClient:
 			raise RetryableProviderError(f"LLM request failed: {e}") from e
 
 	async def stream(
-		self, messages: list[dict], tools: list[dict] | None = None, **kwargs: Any
+		self,
+		messages: list[dict],
+		tools: list[dict] | None = None,
+		*,
+		context: ModelCallContext | None = None,
+		**kwargs: Any,
 	) -> AsyncIterator[LLMStreamChunk]:
 		"""Yield normalized response chunks.
 		流式调用，产出标准化 LLMStreamChunk。"""

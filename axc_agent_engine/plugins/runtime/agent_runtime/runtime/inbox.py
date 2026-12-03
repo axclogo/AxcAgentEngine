@@ -8,7 +8,7 @@ from collections.abc import Awaitable, Callable
 from contextlib import ExitStack
 from typing import TYPE_CHECKING
 
-from axc_agent_engine.extensions.errors import InvalidArgumentError, StateConflictError
+from axc_agent_engine.extensions.errors import InvalidArgumentError, MessageDeliveryCode, MessageDeliveryError
 
 if TYPE_CHECKING:
 	from axc_agent_engine.extensions.runtime_ports import MessageStorePort as MessageStore
@@ -18,7 +18,9 @@ def receipt(entries: dict[str, str], consumed: int, message_id: str, text: str, 
 	if message_id not in entries:
 		return "closed"
 	if entries[message_id] != text:
-		raise StateConflictError(f"Message ID {message_id} was already used with different text")
+		raise MessageDeliveryError(
+			MessageDeliveryCode.MESSAGE_ID_CONFLICT, f"Message ID {message_id} was already used with different text"
+		)
 	if list(entries).index(message_id) < consumed:
 		return "processed"
 	return "accepted" if active else "unprocessed"

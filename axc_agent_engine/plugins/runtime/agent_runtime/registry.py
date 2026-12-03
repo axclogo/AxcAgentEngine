@@ -10,6 +10,7 @@ from axc_agent_engine.extensions.config_schema import PluginConfigSchema, normal
 from axc_agent_engine.extensions.declarations import PluginDeclaration
 from axc_agent_engine.extensions.errors import NotFoundError, PluginInitError
 from axc_agent_engine.extensions.run_request import require_identifier
+from axc_agent_engine.extensions.strategy import ExecutionStrategyPlugin
 from axc_agent_engine.kernel import PluginManifest
 
 PluginFactory = Callable[[], BasePlugin]
@@ -132,6 +133,9 @@ class PluginRegistry:
 		return PluginDeclaration(
 			name=plugin_cls.name,
 			display_name=plugin_cls.display_name,
+			kind="strategy" if issubclass(plugin_cls, ExecutionStrategyPlugin) else "behavior",
+			required_services=plugin_cls.manifest.requires,
+			required_resources=plugin_cls.required_resources,
 			tools=plugin_cls.tool_declarations,
 			capabilities=plugin_cls.capability_declarations,
 			depends_on=tuple(plugin_cls.depends_on),

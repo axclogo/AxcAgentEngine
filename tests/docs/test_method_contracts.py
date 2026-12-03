@@ -14,7 +14,7 @@ from tests.public.test_facade_contract import PUBLIC_INTERFACES
 
 ROOT = Path(__file__).resolve().parents[2]
 DATA_METHODS = {"model_validate", "model_validate_json", "model_copy", "model_dump", "model_dump_json"}
-CALLBACKS = {"Verifier.__call__", "TaskRunOptionsFactory.__call__"}
+CALLBACKS = {"TaskAgentResolver.__call__", "Verifier.__call__", "TaskRunOptionsFactory.__call__"}
 SPECIAL_METHODS = {"PluginRegistry.__contains__", "InteractionChannel.__aiter__", "InteractionChannel.__anext__"}
 
 

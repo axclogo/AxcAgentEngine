@@ -6,7 +6,7 @@ from collections.abc import AsyncIterator
 from typing import Any
 
 from axc_agent_engine.adapters.llm.config import _validate_limits
-from axc_agent_engine.extensions.model_provider import LLMProvider
+from axc_agent_engine.extensions.model_provider import LLMProvider, ModelCallContext
 from axc_agent_engine.extensions.schema import LLMResponse, LLMStreamChunk
 from axc_agent_engine.extensions.tool_names import ToolNameMappingConfig
 from axc_agent_engine.plugin_support.concurrency import RateLimiter
@@ -35,17 +35,29 @@ class RateLimitedProvider:
 	def tool_name_mapping(self) -> ToolNameMappingConfig | None:
 		return self._inner.tool_name_mapping
 
-	async def chat(self, messages: list[dict], tools: list[dict] | None = None, **kwargs: Any) -> LLMResponse:
+	async def chat(
+		self,
+		messages: list[dict],
+		tools: list[dict] | None = None,
+		*,
+		context: ModelCallContext | None = None,
+		**kwargs: Any,
+	) -> LLMResponse:
 		async with self._limiter.slot():
-			return await self._inner.chat(messages, tools, **kwargs)
+			return await self._inner.chat(messages, tools, context=context, **kwargs)
 
 	async def stream(
 		self,
 		messages: list[dict],
 		tools: list[dict] | None = None,
+		*,
+		context: ModelCallContext | None = None,
 		**kwargs: Any,
 	) -> AsyncIterator[LLMStreamChunk]:
-		async with self._limiter.slot(), managed_stream(self._inner.stream(messages, tools, **kwargs)) as source:
+		async with (
+			self._limiter.slot(),
+			managed_stream(self._inner.stream(messages, tools, context=context, **kwargs)) as source,
+		):
 			async for chunk in source:
 				yield chunk
 

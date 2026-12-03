@@ -8,7 +8,7 @@ Each plugin owns a folder with `manifest.json`, `plugin.py`, `__init__.py` and b
 
 The table lists actual plugins, identified by their own manifests. `runtime/`, `general/` and the responsibility categories are namespace folders; nesting depth is unrestricted and does not imply plugin dependencies or automatic loading. Manifest IDs and Agent YAML keys remain independent of these paths.
 
-下表仅列有独立清单的真实插件；分类目录不算插件，不因导入或扫描而自动启用子插件。完整路径见每行文档链接，清单 ID 与分类深度独立。当前没有媒体或视频插件，也不创建空占位目录。
+下表仅列有独立清单的真实插件；分类目录不算插件，不因导入或扫描而自动启用子插件。完整路径见每行文档链接，清单 ID 与分类深度独立。媒体/视频能力位于可选分类，宿主显式装配；不创建空占位目录。
 
 Runtime plugins are mounted through `Kernel.mount` / `create_host(runtime_plugins=...)`.
 The official host pre-registers five execution modes; other behavior plugins and custom registries use explicit registration. Select a mode with `runtime.strategy`.
@@ -17,6 +17,10 @@ The official host pre-registers five execution modes; other behavior plugins and
 
 | Plugin / 插件 | Lifetime / 层次 | Documentation / 说明 |
 | --- | --- | --- |
+| `media_generation` | Job/batch services + Agent tools / 单作业与批次生成 | [English](../axc_agent_engine/plugins/media/media_generation/README.md) · [中文](../axc_agent_engine/plugins/media/media_generation/README.zh-CN.md) |
+| `video_project` | Project + editing services / 项目与编辑事务服务 | [English](../axc_agent_engine/plugins/video/video_project/README.md) · [中文](../axc_agent_engine/plugins/video/video_project/README.zh-CN.md) |
+| `video_editing` | Agent editing commands / 人机协作编辑行为 | [English](../axc_agent_engine/plugins/video/video_editing/README.md) · [中文](../axc_agent_engine/plugins/video/video_editing/README.zh-CN.md) |
+| `media_processing` | Media processing / 文件处理与渲染 | [English](../axc_agent_engine/plugins/media/media_processing/README.md) · [中文](../axc_agent_engine/plugins/media/media_processing/README.zh-CN.md) |
 | `eo` | Execution strategy / 循环策略 | [English](../axc_agent_engine/plugins/general/reasoning/eo/README.md) · [中文](../axc_agent_engine/plugins/general/reasoning/eo/README.zh-CN.md) |
 | `codeact` | Execution strategy / 循环策略 | [English](../axc_agent_engine/plugins/general/reasoning/codeact/README.md) · [中文](../axc_agent_engine/plugins/general/reasoning/codeact/README.zh-CN.md) |
 | `ptc` | Execution strategy / 循环策略 | [English](../axc_agent_engine/plugins/general/reasoning/ptc/README.md) · [中文](../axc_agent_engine/plugins/general/reasoning/ptc/README.zh-CN.md) |

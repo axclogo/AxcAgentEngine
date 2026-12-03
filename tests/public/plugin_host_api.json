@@ -11317,5 +11317,881 @@
         "return": "SimulationModeAdapter"
       }
     }
+  },
+  "axc_agent_engine.plugins.video.video_project.host": {
+    "exports": [
+      "EDITING",
+      "PROJECTS",
+      "Annotation",
+      "Asset",
+      "Character",
+      "Clip",
+      "EditCommand",
+      "EditReceipt",
+      "EditState",
+      "Project",
+      "ProjectEditingPort",
+      "ProjectPort",
+      "Revision",
+      "SQLiteProjectStore",
+      "Scene",
+      "Shot",
+      "VideoProjectPlugin",
+      "editing_protocol",
+      "project_editing_plugin",
+      "project_plugin"
+    ],
+    "members": {
+      "EDITING": {
+        "type": "ServiceKey(name='video.project_editing.v1', expected_type=<class 'axc_agent_engine.plugins.video.video_project.contracts.ProjectEditingPort'>)"
+      },
+      "PROJECTS": {
+        "type": "ServiceKey(name='video.projects.v1', expected_type=<class 'axc_agent_engine.plugins.video.video_project.contracts.ProjectPort'>)"
+      },
+      "Annotation": {
+        "data": {
+          "id": {
+            "type": "Annotated[str, MinLen(min_length=1)]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "asset_id": {
+            "type": "str",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "text": {
+            "type": "Annotated[str, MinLen(min_length=1)]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "start": {
+            "type": "Annotated[None | float, Ge(ge=0)]",
+            "required": false,
+            "default": "None",
+            "factory": null
+          },
+          "end": {
+            "type": "Annotated[None | float, Ge(ge=0)]",
+            "required": false,
+            "default": "None",
+            "factory": null
+          },
+          "region": {
+            "type": "CropRegion | None",
+            "required": false,
+            "default": "None",
+            "factory": null
+          },
+          "resolved": {
+            "type": "bool",
+            "required": false,
+            "default": "False",
+            "factory": null
+          }
+        }
+      },
+      "Asset": {
+        "data": {
+          "id": {
+            "type": "Annotated[str, MinLen(min_length=1)]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "kind": {
+            "type": "Literal['image', 'video', 'audio', 'subtitle']",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "path": {
+            "type": "Annotated[str, MinLen(min_length=1)]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "sha256": {
+            "type": "Annotated[str, _PydanticGeneralMetadata(pattern='^[a-f0-9]{64}$')]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "source": {
+            "type": "Annotated[str, MinLen(min_length=1)]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "license": {
+            "type": "str",
+            "required": false,
+            "default": "''",
+            "factory": null
+          },
+          "generation_job_id": {
+            "type": "None | str",
+            "required": false,
+            "default": "None",
+            "factory": null
+          }
+        }
+      },
+      "Character": {
+        "data": {
+          "id": {
+            "type": "Annotated[str, MinLen(min_length=1)]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "name": {
+            "type": "Annotated[str, MinLen(min_length=1)]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "description": {
+            "type": "str",
+            "required": false,
+            "default": "''",
+            "factory": null
+          },
+          "references": {
+            "type": "tuple[str, Ellipsis]",
+            "required": false,
+            "default": "()",
+            "factory": null
+          }
+        }
+      },
+      "Clip": {
+        "data": {
+          "asset_id": {
+            "type": "str",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "start": {
+            "type": "Annotated[float, Ge(ge=0)]",
+            "required": false,
+            "default": "0",
+            "factory": null
+          },
+          "duration": {
+            "type": "Annotated[float, Gt(gt=0)]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "crop": {
+            "type": "CropRegion | None",
+            "required": false,
+            "default": "None",
+            "factory": null
+          },
+          "audio_volume": {
+            "type": "Annotated[float, Ge(ge=0), Le(le=2)]",
+            "required": false,
+            "default": "1",
+            "factory": null
+          }
+        }
+      },
+      "EditCommand": {
+        "data": {
+          "protocol": {
+            "type": "Literal['axc.video.edit/1']",
+            "required": false,
+            "default": "'axc.video.edit/1'",
+            "factory": null
+          },
+          "command_id": {
+            "type": "Annotated[str, MinLen(min_length=1)]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "project_id": {
+            "type": "Annotated[str, MinLen(min_length=1)]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "expected_revision": {
+            "type": "Annotated[int, Strict(strict=True), Ge(ge=1)]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "actor": {
+            "type": "Annotated[str, MinLen(min_length=1)]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "action": {
+            "type": "Literal['apply', 'undo', 'redo']",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "patch": {
+            "type": "tuple[Annotated[PatchRemove | PatchTransfer | PatchValue, FieldInfo(annotation=NoneType, required=True, discriminator='op')], Ellipsis]",
+            "required": false,
+            "default": "()",
+            "factory": null
+          },
+          "target_command_id": {
+            "type": "Annotated[None | str, MinLen(min_length=1)]",
+            "required": false,
+            "default": "None",
+            "factory": null
+          }
+        }
+      },
+      "EditReceipt": {
+        "data": {
+          "protocol": {
+            "type": "Literal['axc.video.edit/1']",
+            "required": false,
+            "default": "'axc.video.edit/1'",
+            "factory": null
+          },
+          "command_id": {
+            "type": "str",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "project_id": {
+            "type": "str",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "actor": {
+            "type": "str",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "action": {
+            "type": "Literal['apply', 'undo', 'redo']",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "target_command_id": {
+            "type": "None | str",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "base_revision": {
+            "type": "Annotated[int, Ge(ge=1)]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "revision": {
+            "type": "Annotated[int, Ge(ge=2)]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "patch": {
+            "type": "tuple[dict[str, JsonValue], Ellipsis]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "inverse": {
+            "type": "tuple[dict[str, JsonValue], Ellipsis]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          }
+        }
+      },
+      "EditState": {
+        "data": {
+          "protocol": {
+            "type": "Literal['axc.video.edit/1']",
+            "required": false,
+            "default": "'axc.video.edit/1'",
+            "factory": null
+          },
+          "current": {
+            "type": "Revision",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "undo_command_id": {
+            "type": "None | str",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "redo_command_id": {
+            "type": "None | str",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          }
+        }
+      },
+      "Project": {
+        "data": {
+          "id": {
+            "type": "Annotated[str, MinLen(min_length=1)]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "title": {
+            "type": "Annotated[str, MinLen(min_length=1)]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "script": {
+            "type": "str",
+            "required": false,
+            "default": "''",
+            "factory": null
+          },
+          "characters": {
+            "type": "tuple[Character, Ellipsis]",
+            "required": false,
+            "default": "()",
+            "factory": null
+          },
+          "scenes": {
+            "type": "tuple[Scene, Ellipsis]",
+            "required": false,
+            "default": "()",
+            "factory": null
+          },
+          "shots": {
+            "type": "tuple[Shot, Ellipsis]",
+            "required": false,
+            "default": "()",
+            "factory": null
+          },
+          "assets": {
+            "type": "tuple[Asset, Ellipsis]",
+            "required": false,
+            "default": "()",
+            "factory": null
+          },
+          "timeline": {
+            "type": "tuple[Clip, Ellipsis]",
+            "required": false,
+            "default": "()",
+            "factory": null
+          },
+          "edit_timeline": {
+            "type": "None | Timeline",
+            "required": false,
+            "default": "None",
+            "factory": null
+          },
+          "style": {
+            "type": "str",
+            "required": false,
+            "default": "''",
+            "factory": null
+          },
+          "annotations": {
+            "type": "tuple[Annotation, Ellipsis]",
+            "required": false,
+            "default": "()",
+            "factory": null
+          }
+        }
+      },
+      "ProjectEditingPort": {
+        "methods": {
+          "edit": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "command",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "EditCommand"
+              }
+            ],
+            "return": "EditReceipt"
+          },
+          "edit_history": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "project_id",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              },
+              {
+                "name": "after_revision",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "int",
+                "default": "0"
+              },
+              {
+                "name": "limit",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "int",
+                "default": "100"
+              }
+            ],
+            "return": "tuple[EditReceipt, Ellipsis]"
+          },
+          "edit_state": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "project_id",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              }
+            ],
+            "return": "EditState"
+          },
+          "attributes": {}
+        }
+      },
+      "ProjectPort": {
+        "methods": {
+          "history": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "project_id",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              }
+            ],
+            "return": "tuple[int, Ellipsis]"
+          },
+          "read": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "project_id",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              },
+              {
+                "name": "revision",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "None | int",
+                "default": "None"
+              }
+            ],
+            "return": "Revision"
+          },
+          "restore": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "project_id",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              },
+              {
+                "name": "revision",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "int"
+              },
+              {
+                "name": "expected_revision",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "int"
+              }
+            ],
+            "return": "Revision"
+          },
+          "save": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "project",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "Project"
+              },
+              {
+                "name": "expected_revision",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "int"
+              }
+            ],
+            "return": "Revision"
+          },
+          "attributes": {}
+        }
+      },
+      "Revision": {
+        "data": {
+          "number": {
+            "type": "Annotated[int, Ge(ge=1)]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "project": {
+            "type": "Project",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          }
+        }
+      },
+      "SQLiteProjectStore": {
+        "methods": {
+          "close": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              }
+            ],
+            "return": "None"
+          },
+          "edit": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "command",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "EditCommand"
+              }
+            ],
+            "return": "EditReceipt"
+          },
+          "edit_history": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "project_id",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              },
+              {
+                "name": "after_revision",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "int",
+                "default": "0"
+              },
+              {
+                "name": "limit",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "int",
+                "default": "100"
+              }
+            ],
+            "return": "tuple[EditReceipt, Ellipsis]"
+          },
+          "edit_state": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "project_id",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              }
+            ],
+            "return": "EditState"
+          },
+          "history": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "project_id",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              }
+            ],
+            "return": "tuple[int, Ellipsis]"
+          },
+          "read": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "project_id",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              },
+              {
+                "name": "revision",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "None | int",
+                "default": "None"
+              }
+            ],
+            "return": "Revision"
+          },
+          "restore": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "project_id",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              },
+              {
+                "name": "revision",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "int"
+              },
+              {
+                "name": "expected_revision",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "int"
+              }
+            ],
+            "return": "Revision"
+          },
+          "save": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "project",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "Project"
+              },
+              {
+                "name": "expected_revision",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "int"
+              }
+            ],
+            "return": "Revision"
+          },
+          "attributes": {}
+        },
+        "constructor": {
+          "parameters": [
+            {
+              "name": "path",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "type": "Path"
+            }
+          ]
+        }
+      },
+      "Scene": {
+        "data": {
+          "id": {
+            "type": "Annotated[str, MinLen(min_length=1)]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "description": {
+            "type": "Annotated[str, MinLen(min_length=1)]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "references": {
+            "type": "tuple[str, Ellipsis]",
+            "required": false,
+            "default": "()",
+            "factory": null
+          }
+        }
+      },
+      "Shot": {
+        "data": {
+          "id": {
+            "type": "Annotated[str, MinLen(min_length=1)]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "scene_id": {
+            "type": "str",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "prompt": {
+            "type": "Annotated[str, MinLen(min_length=1)]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "duration": {
+            "type": "Annotated[float, Gt(gt=0)]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "characters": {
+            "type": "tuple[str, Ellipsis]",
+            "required": false,
+            "default": "()",
+            "factory": null
+          },
+          "asset_id": {
+            "type": "None | str",
+            "required": false,
+            "default": "None",
+            "factory": null
+          },
+          "audio_volume": {
+            "type": "Annotated[float, Ge(ge=0), Le(le=2)]",
+            "required": false,
+            "default": "1",
+            "factory": null
+          },
+          "image_prompt": {
+            "type": "str",
+            "required": false,
+            "default": "''",
+            "factory": null
+          },
+          "narration": {
+            "type": "str",
+            "required": false,
+            "default": "''",
+            "factory": null
+          },
+          "dialogue": {
+            "type": "str",
+            "required": false,
+            "default": "''",
+            "factory": null
+          },
+          "framing": {
+            "type": "str",
+            "required": false,
+            "default": "''",
+            "factory": null
+          },
+          "camera": {
+            "type": "str",
+            "required": false,
+            "default": "''",
+            "factory": null
+          },
+          "movement": {
+            "type": "str",
+            "required": false,
+            "default": "''",
+            "factory": null
+          },
+          "references": {
+            "type": "tuple[str, Ellipsis]",
+            "required": false,
+            "default": "()",
+            "factory": null
+          },
+          "first_frame": {
+            "type": "None | str",
+            "required": false,
+            "default": "None",
+            "factory": null
+          },
+          "last_frame": {
+            "type": "None | str",
+            "required": false,
+            "default": "None",
+            "factory": null
+          }
+        }
+      },
+      "VideoProjectPlugin": {
+        "behavior": "video_project",
+        "constructor": {
+          "parameters": []
+        }
+      },
+      "editing_protocol": {
+        "parameters": [],
+        "return": "dict"
+      },
+      "project_editing_plugin": {
+        "parameters": [
+          {
+            "name": "service",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "ProjectEditingPort"
+          }
+        ],
+        "return": "Plugin"
+      },
+      "project_plugin": {
+        "parameters": [
+          {
+            "name": "service",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "ProjectPort"
+          }
+        ],
+        "return": "Plugin"
+      }
+    }
+  },
+  "axc_agent_engine.plugins.video.video_editing.host": {
+    "exports": [
+      "VideoEditingPlugin"
+    ],
+    "members": {
+      "VideoEditingPlugin": {
+        "behavior": "video_editing",
+        "constructor": {
+          "parameters": []
+        }
+      }
+    }
   }
 }

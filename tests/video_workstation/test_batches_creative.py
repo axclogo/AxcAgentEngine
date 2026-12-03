@@ -97,7 +97,6 @@ async def test_creative_tool_uses_selected_model_and_preserves_caption_timing(me
 async def test_every_optional_behavior_registers_through_public_host(media_root):
 	from axc_agent_engine.plugins.media.media_assets.host import MediaAssetsPlugin
 	from axc_agent_engine.plugins.media.media_generation.host import MediaGenerationPlugin
-	from axc_agent_engine.plugins.media.media_generation_batches.host import GenerationBatchesPlugin
 	from axc_agent_engine.plugins.media.media_processing.host import MediaProcessingPlugin
 	from axc_agent_engine.plugins.media.media_review.host import MediaReviewPlugin
 	from axc_agent_engine.plugins.media.media_transforms.host import MediaTransformsPlugin
@@ -109,7 +108,6 @@ async def test_every_optional_behavior_registers_through_public_host(media_root)
 		ReActPlugin,
 		MediaAssetsPlugin,
 		MediaGenerationPlugin,
-		GenerationBatchesPlugin,
 		MediaProcessingPlugin,
 		MediaReviewPlugin,
 		MediaTransformsPlugin,

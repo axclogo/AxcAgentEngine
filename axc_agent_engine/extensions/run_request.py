@@ -55,6 +55,12 @@ class RunOptions:
 
 
 def require_identifier(value: str, name: str) -> None:
+	"""Validate an opaque identifier without rewriting it. 校验不透明标识，不改写输入。"""
+	require_text(value, name)
+
+
+def require_text(value: str, name: str) -> None:
+	"""Require nonblank text while preserving whitespace and Unicode. 要求非空白文本，保留空格及 Unicode。"""
 	if not isinstance(value, str) or not value.strip():
 		raise InvalidArgumentError(f"{name} must be a nonempty string: {value!r}")
 

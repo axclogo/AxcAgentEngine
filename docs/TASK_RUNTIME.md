@@ -211,16 +211,35 @@ Schema 使用 Draft 2020-12，校验嵌套字段、额外字段和格式。仅�
 上例的业务 `output.artifact` **不代替**候选顶层 `artifacts`：要交付的产物还须列入 `CandidateOutput.artifacts`，
 父任务转交时也保留完整引用，验收器才能按交付清单核对。缩写 ID、伪造哈希或无权访问的来源明确拒绝。
 
+## 只读列表与按需 Agent 解析
+
+```python
+from axc_agent_engine.host import TaskPage, TaskQuery, TaskStatus
+
+page: TaskPage = await host.tasks.list_tasks(TaskQuery(
+    statuses=(TaskStatus.READY, TaskStatus.BLOCKED), roots_only=True, limit=50,
+))
+if page.next_cursor is not None:
+    next_page = await host.tasks.list_tasks(TaskQuery(
+        statuses=(TaskStatus.READY, TaskStatus.BLOCKED), roots_only=True,
+        after=page.next_cursor, limit=50,
+    ))
+```
+
+`TaskQuery` 默认查询当前 TaskResources.scope_id 中所有状态；可组合 statuses、parent_task_id、agent_name；roots_only 只选根任务，与 parent_task_id 互斥。after 默认空串，非空时是严格排除该 ID 的任务 ID 游标；limit 为 1–1000 的整数。按 task_id 升序，先过滤后分页，TaskPage.items 是 tuple，无匹配时为空；有后页时 next_cursor 为本页末条 ID，否则 None。单页使用只读事务；不同页不是跨请求快照，期间状态变化会改变匹配集合。状态查询复用存储分页入口，其余条件在该只读事务内逐页过滤，不一次载入完整历史。TaskQuery/TaskPage 遵循任务 DTO 校验与序列化契约。
+
+`TaskResources.agent_resolver: TaskAgentResolver | None` 可注入 `async (agent_name: str) -> Agent`。未提供时使用 Host 已加载 Agent 查询；提供后以该解析器为唯一来源，不在失败后退回 Host 查询。提交时等待解析以验证引用，执行和根核对时再次解析，因此宿主应自行缓存/复用并发装配中的 Agent。重启后的 worker 可直接从持久队列按需加载 Agent。解析器返回 None 抛 TaskNotFoundError，非异步回调或其异常明确传播；任务执行中的解析失败记录为该尝试失败。Host/解析器仍负责实例装配与关闭，任务插件不接管其模型或资源。
+
 ## 执行、等待和恢复
 
 - `execute_task(task_id)` 执行一次可领取的尝试，并返回实际任务记录。已完成任务不会重复运行。
 - `wait_task(task_id, timeout_seconds=None)` 等待结果；None 不限时，仅自身有限等待到期抛 `TaskWaitTimeoutError`，后台执行继续；工具或验收器自身抛出的 `TimeoutError` 原样传播，不误报为等待超时。
   等待启动的子任务若已把协议/候选失败持久化，返回该失败记录（含 reason、settlement、核对状态），
-  不把失败当成功或自动重试；与查询此前已失败的任务一致。宿主直接 execute_task 仍抛出原异常，
+  不把失败当成功或自动重试；与查询此前已失败的任务一致。宿主直接 execute_task 在核对完成后仍抛出原异常，即使核对改变了任务状态也不以新记录代替异常；随后可 get_task 读取核对结果。
   未持久化的错误及意外运行/存储错误继续抛出。
 - `submit_tasks(tuple[TaskSubmission, ...])` 原子提交依赖图，支持批内前向引用；环和任一无效成员使整批回滚。
 - `execute_tasks(tuple[task_id, ...])` 保留每项的结果；一项失败或等待者取消不能重写其他项的已完成事实。
-- `run_workers(poll_interval_seconds=0.1)` 是宿主主动运行的后台 worker。它扫描持久就绪记录、恢复过期租约并领取工作。
+- `run_workers(poll_interval_seconds=0.1)` 是宿主主动运行的后台 worker。它扫描持久就绪记录、恢复过期租约并领取工作。Agent 尝试异常完成持久结算、错误事件和必要核对后，仅影响该任务，worker 继续消费其他任务；调度/存储/验收器/核对运行自身或清理故障仍抛出并停止循环。不会将异常当作验收质量反馈重试。
 - `get_task_events(task_id, after_sequence=0)` 读取持久事件；按单任务 sequence 续读，无须从临时聊天中恢复状态。
 
 ```python
@@ -646,3 +665,5 @@ SQLiteTaskStore.initialize 会幂等创建状态索引，原有持久数据无�
 CodeAct/PTC 通过 `runtime.strategy` 选择。宿主为普通对话挂载 program.executor；任务另从 `WorkspaceHandle.program_executor` 取得每次尝试的执行器。Git 工作区提供者接受 `program_executor_factory(contract, root)` 显式创建该资源，缺失时任务策略拒绝程序工具，不使用全局执行器降级。工作区拥有者负责隔离和资源生命周期。`contains_effects` 只有在宿主真实限制程序所有副作用时才能设为 true；默认 false，本地进程执行器不提供这种隔离保证。
 
 程序外层与 SDK 子工具分别记录写入意图和回执。程序取消、没有确定回执或供应方故障继续遵守未知效果核对，不自动重放整个程序。任务提交工具保留直接调用入口，成功提交后停止运行，不能由程序返回文本代替独立验收。
+
+根任务自身未知写入的即时核对不按异常类别筛选：TimeoutError、OSError 和其他执行异常与任务协议异常一致，在持久进入 blocked 后立即按既有规则核对一次。同一 blocked 转换不因后续 recover_tasks 重复核对。主动取消仍不额外启动模型；核对本身失败也明确报告，不把异常转成验收未通过。

@@ -14,7 +14,7 @@
 | [app_release](../../general/development/app_release/README.zh-CN.md) | 固定交付文件、发布意图、原作业查询、本地目录发布 | `RELEASES` |
 | game_studio | 将上面制作接口声明成 Agent 工具 | `GameStudioPlugin` |
 
-源码编辑和依赖安装复用 builtin_tools/CodeAct 及宿主命令执行器；设计文档可作为项目 design 保存。素材生成、批量作业、图库、图像/音频处理继续使用 media_generation、media_generation_batches、media_assets、media_processing、media_transforms 与 media_workflow。模型仍由宿主 AgentModels 选择，DeepSeek 等文本模型不自动获得图像、3D 或语音生成能力。生成外部作业仍遵守原媒体插件授权、预算、原 ID 查询契约。
+源码编辑和依赖安装复用 builtin_tools/CodeAct 及宿主命令执行器；设计文档可作为项目 design 保存。素材生成、批量作业、图库、图像/音频处理继续使用 media_generation、media_assets、media_processing、media_transforms 与 media_workflow。模型仍由宿主 AgentModels 选择，DeepSeek 等文本模型不自动获得图像、3D 或语音生成能力。生成外部作业仍遵守原媒体插件授权、预算、原 ID 查询契约。
 
 不引入新推理循环。POR 规划，ReAct/CodeAct 执行，EO 用固定任务契约和独立验证器验收。`game_studio` 是可选行为组合，不是游戏对象模型或默认 bundle；单独剪裁、网页应用开发和浏览器测试可以只装需要的服务。
 

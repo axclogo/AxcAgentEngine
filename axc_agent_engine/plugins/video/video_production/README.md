@@ -38,18 +38,18 @@ Project clip/shot audio volume is forwarded to rendering, and `ProductionSpec.mu
 
 ## Workstation composition
 
-There are ten explicitly optional plugin directories. Batch, transform and creative behaviors use separate `behavior` manifests, satisfying the existing registry without changing core registration.
+There are ten explicitly optional plugin directories. Generation includes job and batch tools; transform, editing and creative behaviors use separate `behavior` manifests, satisfying the existing registry without changing core registration.
 
 | Plugin | Current responsibility |
 | --- | --- |
 | media_assets | Local library, search/tags, quota and explicit historical retention |
-| media_generation | Generic requests, exact quotes, budget, original-job recovery and batch service |
-| media_generation_batches | Quote and authorized-batch Agent tools, without authorization |
+| media_generation | Job/batch services and Agent tools, exact quotes, shared budget and original-job recovery |
 | media_processing | Image/audio/video processing, multitrack, captions, interchange and transforms service |
 | media_transforms | Image, preview, contact-sheet, caption-file and archive tools |
 | media_review | Technical checks, injected semantic reviewer, locations and evidence |
 | media_workflow | Reusable recipes, input/output references, persistence, cancellation and recovery |
 | video_project | Storyboards, scene/character references, revisions, annotations and edit documents |
+| video_editing | Editor-neutral commands, project revisions and shared undo/redo tools |
 | video_creative | Prompt/storyboard/asset-description/translation drafts through the selected engine model |
 | video_production | Version-pinned production, independent review and existing task verification |
 

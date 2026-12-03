@@ -65,14 +65,20 @@ async def test_wait_timeout_is_explicit_without_cancelling_execution(service):
 		await asyncio.gather(worker, return_exceptions=True)
 
 
-async def test_scheduler_exposes_fatal_failure_and_persists_unknown_state(service):
+async def test_scheduler_isolates_provider_failure_and_persists_unknown_state(service):
 	async def stream(*args, **kwargs):
 		raise RuntimeError("provider broken")
 		yield await submitted_event(response())
 
 	runtime = TaskRuntime(resources(service.store), AgentTaskExecutor(lambda name: SimpleNamespace(stream_run=stream)))
 	await runtime.submit_task(contract(), "key")
-	with pytest.raises(RuntimeError, match="provider broken"):
-		await asyncio.wait_for(runtime.run_workers(poll_interval_seconds=0.01), 3)
-	assert (await runtime.get_task("task")).status == TaskStatus.BLOCKED
-	await runtime.close()
+	worker = asyncio.create_task(runtime.run_workers(poll_interval_seconds=0.01))
+	try:
+		async with asyncio.timeout(3):
+			while (await runtime.get_task("task")).status != TaskStatus.BLOCKED:
+				await asyncio.sleep(0.01)
+		assert not worker.done()
+		assert (await runtime.get_task("task")).attempts[-1].error == "provider broken"
+	finally:
+		await runtime.close()
+		await worker

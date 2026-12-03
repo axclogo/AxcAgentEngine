@@ -20,10 +20,14 @@ from axc_agent_engine.host import (
 from tests.interaction_fixtures import interaction_channel
 
 
-async def test_typed_approval_and_question_payloads_preserve_request_identity():
+@pytest.mark.parametrize("risk", ["safe", "moderate", "dangerous", "blocked"])
+async def test_typed_approval_and_question_payloads_preserve_request_identity(risk):
 	channel = interaction_channel()
-	pending = asyncio.create_task(channel.request_interaction("approval_request", {"tool_name": "save"}, 1))
+	pending = asyncio.create_task(
+		channel.request_interaction("approval_request", {"tool_name": "save", "risk_level": risk}, 1)
+	)
 	approval: ApprovalRequest = await anext(channel)
+	assert approval["risk_level"] == risk
 	assert approval["type"] == "approval_request" and approval["tool_name"] == "save"
 	channel.reply_to_request(approval["request_id"], reply=ApprovalReply(approved=False, reason="cancel save"))
 	answer: InteractionReply = await pending
@@ -58,6 +62,8 @@ async def test_expired_request_has_explicit_error_and_cannot_receive_a_late_repl
 	[
 		("question", {}, 1),
 		("approval_request", {"tool_name": ""}, 1),
+		("approval_request", {"tool_name": "save"}, 1),
+		("approval_request", {"tool_name": "save", "risk_level": "unknown"}, 1),
 		("question", {"question": "q"}, True),
 		("question", {"question": "q"}, float("nan")),
 		("question", {"question": "q"}, "1"),

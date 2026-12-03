@@ -17,6 +17,7 @@ from axc_agent_engine.plugins.media.media_generation.host import (
 	GenerationService,
 	Quote,
 	SQLiteJobStore,
+	generation_batches_plugin,
 	generation_plugin,
 )
 from axc_agent_engine.plugins.media.media_processing.host import FFmpegProcessor, processing_plugin
@@ -132,6 +133,7 @@ async def open_workstation(root, *, provider=None, reviewer=None, registry=None,
 		runtime_plugins=(
 			project_plugin(projects),
 			generation_plugin(generation),
+			generation_batches_plugin(generation),
 			processing_plugin(processor),
 			review_plugin(reviewer),
 			production_plugin(productions),

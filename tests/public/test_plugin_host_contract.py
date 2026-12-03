@@ -11,6 +11,7 @@ from typing import is_typeddict
 
 from pydantic import BaseModel
 
+from axc_agent_engine.extensions.base import BasePlugin
 from tests.plugin_inventory import discover_plugins
 from tests.public.test_facade_contract import data_contract, interface_contract, signature_contract, type_name
 
@@ -19,7 +20,18 @@ SNAPSHOT = Path(__file__).with_name("plugin_host_api.json")
 PACKAGES = {package.entries[0].package_id: package for package in discover_plugins(ROOT / "axc_agent_engine/plugins")}
 PLUGIN_MODULES = tuple(
 	f"{PACKAGES[name].module}.host"
-	for name in ("sessions", "graph", "knowledge", "mcp", "skill", "compress", "tracing", "output_format")
+	for name in (
+		"sessions",
+		"graph",
+		"knowledge",
+		"mcp",
+		"skill",
+		"compress",
+		"tracing",
+		"output_format",
+		"video_project",
+		"video_editing",
+	)
 )
 SIDECAR_MODULES = tuple(
 	f"axc_agent_engine.sidecar.{name}"
@@ -38,6 +50,8 @@ PUBLIC_MODULES = PLUGIN_MODULES + SIDECAR_MODULES
 
 
 def class_contract(value, namespace):
+	if issubclass(value, BasePlugin):
+		return {"behavior": value.manifest.id, "constructor": signature_contract(value, namespace)}
 	if issubclass(value, BaseException):
 		result = {"exception_bases": [type_name(base) for base in value.__bases__]}
 		if "__init__" in value.__dict__:

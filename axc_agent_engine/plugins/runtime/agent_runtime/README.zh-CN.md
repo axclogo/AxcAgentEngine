@@ -25,3 +25,5 @@
 ## 宿主入口
 
 日常宿主构造、资源协议与运行操作只从 `axc_agent_engine.host` 导入；无需实现额外的插件专属宿主接口。此目录的运行时工厂和服务装配属于插件开发层，不是第二套宿主 API。任务接口使用 `host.tasks`，不直接构造领域运行时。
+
+`Host.validate_agent_config(dict)` 返回结构化 AgentConfigIssue，不加载 Agent、不调用工厂、不读引用文件；复用配置 schema、依赖和策略选择规则，资源及 initialize 检查仍在实例化时执行。`Host.is_run_active(run_id)` 只读查询本 Host 从排队到清理完成的运行占用。插话拒绝使用 MessageDeliveryError.code：closed、full、ownership_mismatch、message_id_conflict。插件声明公开 kind、清单派生的 required_services 与 required_resources，查询不构造插件。

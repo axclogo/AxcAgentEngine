@@ -38,7 +38,7 @@ class ApprovalRequest(TypedDict):
 	request_id: str
 	tool_name: str
 	arguments: NotRequired[dict[str, Any]]
-	risk_level: NotRequired[str]
+	risk_level: Literal["safe", "moderate", "dangerous", "blocked"]
 	file_changes: NotRequired[list[dict[str, Any]]]
 	reconciliation: NotRequired[dict[str, Any]]
 
@@ -147,6 +147,8 @@ class InteractionChannel(AsyncIterator[InteractionMessage]):
 		required = "question" if kind == "question" else "tool_name"
 		if not isinstance(fields.get(required), str) or not fields[required].strip():
 			raise InvalidArgumentError(f"Interaction {kind} requires nonempty {required}")
+		if kind == "approval_request" and fields.get("risk_level") not in ("safe", "moderate", "dangerous", "blocked"):
+			raise InvalidArgumentError("Approval requests require risk_level: safe, moderate, dangerous or blocked")
 		message = deepcopy(fields)
 		request_id = uuid.uuid4().hex
 		future: asyncio.Future[dict | _Closed] = asyncio.get_running_loop().create_future()

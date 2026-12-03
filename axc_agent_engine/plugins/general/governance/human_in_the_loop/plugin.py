@@ -138,7 +138,9 @@ class HumanInTheLoopPlugin(BasePlugin):
 
 def _risk_level(risk_name: str) -> int:
 	levels = {"safe": 0, "moderate": 1, "dangerous": 2, "blocked": 3}
-	return levels.get(risk_name, 0)
+	if risk_name not in levels:
+		raise ValueError(f"Unknown risk level: {risk_name}")
+	return levels[risk_name]
 
 
 def _invocation(ctx: "ExecutionContext") -> ToolCallRuntime:

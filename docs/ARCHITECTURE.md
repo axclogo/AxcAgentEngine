@@ -71,8 +71,14 @@ See the [kernel contract](../axc_agent_engine/kernel/README.md) and
 The official tree groups foundational implementations under `plugins/runtime/` and other capabilities under
 `plugins/general/` by responsibility. Categories may nest to any depth. A directory containing a plugin's
 `manifest.json` is the plugin boundary; its ancestors are organizational namespaces, not plugins. They do not
-need dummy manifests or plugin entrypoints, and importing a category does not load its children. No media/video
-plugin currently exists; the layout does not claim or install such capabilities.
+need dummy manifests or plugin entrypoints, and importing a category does not load its children. Optional media/video
+plugins live under `plugins/media/` and `plugins/video/`; hosts explicitly compose them and own external media resources.
+
+Video processing transforms files and renders outputs. Video projects own the canonical editing document and atomic
+project/command persistence; `video_editing` adds Agent tools over the public editing service. UI adapters submit the
+same versioned commands as Agents. The [project protocol](../axc_agent_engine/plugins/video/video_project/README.md#editor-neutral-editing-protocol)
+uses RFC 6902 patches inside a versioned envelope, with shared undo/redo. It does not embed an editor, transport or OTIO
+implementation. File interchange and host UI adaptation are separate from editing transactions.
 
 Manifest package IDs, entry IDs and service IDs are independent of filesystem and Python module paths. Moving a
 plugin preserves registration identity, YAML keys and declared dependencies. A `runtime` manifest entry is not inferred from the `runtime/` category: ReAct and risk_guard live under `general/` and also publish runtime services. Development tools recursively find

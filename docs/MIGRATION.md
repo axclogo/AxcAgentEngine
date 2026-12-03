@@ -1,5 +1,53 @@
 # 从 3.3.x 升级
 
+## 媒体生成行为合并（版本号不变）
+
+本次按用户批准的插件合并调整行为入口，生成服务契约与持久数据不变。
+
+| 原用法 | 当前用法 |
+| --- | --- |
+| 注册 `GenerationBatchesPlugin`，或同时注册它与 `MediaGenerationPlugin` | 仅注册 `media_generation.host.MediaGenerationPlugin`，统一提供单作业和批次工具 |
+| YAML 启用 `plugins.media_generation_batches` | 删除该键，改为 `plugins.media_generation: {enabled: true}`；仍需显式授予生成读写能力 |
+| `MediaGenerationPlugin` 只需要单作业服务 | 现在同时要求 `media.generation.v1` 和 `media.generation.batches.v1`；缺任一服务激活即失败 |
+| 仅为 Agent 挂载其中一个生成 runtime | 对同一个生成服务挂载 `generation_plugin(service)` 与 `generation_batches_plugin(service)`；自定义宿主显式提供两个对应契约 |
+
+旧 `media_generation_batches` 插件目录、行为清单与类已删除，不保留导入或 YAML 别名。`media_generation_batches.runtime` 是原来就属于 `media_generation` 清单的批次 runtime 注册 ID，继续保留；两个 runtime 工厂和服务 ID 也不变，宿主无 Agent 场景仍可分别使用。工具名称/参数、预算授权职责、作业/批次 ID 和 SQLite 表结构不变，无需搬迁数据库。职责、装配与异常以[生成插件说明](../axc_agent_engine/plugins/media/media_generation/README.zh-CN.md#职责与装配边界)为准。
+
+## 视频人机协作编辑协议（版本号不变）
+
+按本次统一视频接口的授权新增插件专属接口；主门面、原 `ProjectPort` 和 `video.projects.v1` 不变，无需替换已有普通项目 provider。
+
+| 原调用/行为 | 协作编辑接入方式 |
+| --- | --- |
+| 仅用 `save` / `restore` 保存和恢复完整项目 | 初次仍用 `save(project, 0)`；人和 Agent 后续统一发送 `EditCommand`，一批编辑对应一个撤销单元 |
+| 仅挂载 `project_plugin(store)` | 安装 `video-editing` 可选依赖，并额外挂载 `project_editing_plugin(store)`；SQLite 实现新增回执表，历史版本保留 |
+| UI 和 Agent 各自保存工程或管理撤销 | 两者调用同一 `video.project_editing.v1`；通过 `edit_state` 获取版本及撤销/重做目标，使用共享线性历史 |
+| Agent 调完整项目保存工具执行协作编辑 | 注册 `VideoEditingPlugin`，启用 `video_editing` 并授予所需读写能力；使用 `video_editing_apply` 等工具 |
+| 编辑器序列化对象直接写进项目 | 宿主将编辑器状态映射为统一 Project 与 RFC 6902 patch；本次不包含 Twick 适配器或 OTIO 导入/导出 |
+
+`video_project.host` 新增 `EDITING`、`EditCommand`、`EditReceipt`、`EditState`、`ProjectEditingPort`、`editing_protocol`、`project_editing_plugin`；`SQLiteProjectStore` 新增 `edit`、`edit_state`、`edit_history`。新 `video_editing.host` 导出 `VideoEditingPlugin`。继续使用完整 save、分镜编辑或 restore 会形成撤销历史边界，不会隐式覆盖协作编辑。详细契约与例子只维护在[项目插件说明](../axc_agent_engine/plugins/video/video_project/README.zh-CN.md#编辑器无关的编辑协议)。
+
+## 3.4.x 宿主接入契约修正（版本号不变）
+
+本次按宿主接入评估授权开放以下契约；不保留旧别名或兼容分支。
+
+| 旧用法 / 行为 | 当前用法 / 行为 |
+| --- | --- |
+| execute_task 在核对改写记录后返回新记录，部分异常延迟核对 | 未知写入立即按规则核对；核对完成仍抛原异常，另用 get_task 查询记录 |
+| run_workers 因单个 Agent 尝试失败整体退出 | 已持久失败继续其他任务；调度、持久化、验收、核对及清理错误仍退出 |
+| 宿主直接扫描任务存储 | await host.tasks.list_tasks(TaskQuery(...))，读取 TaskPage.items / next_cursor |
+| 用 cancel_run 或私有字段探测活跃状态 | host.is_run_active(run_id)，包括排队和取消收尾 |
+| 解析 send_message 的 StateConflictError 文本 | 捕获 MessageDeliveryError，按 MessageDeliveryCode 分支；不存在仍 NotFoundError |
+| task_runtime 只能查询已加载 Agent | 可给 TaskResources 注入 agent_resolver: TaskAgentResolver，异步返回 Agent；默认不变 |
+| 保存配置前需创建 Agent | host.validate_agent_config(dict) 返回 AgentConfigIssue 列表，只做静态校验 |
+| 用插件开发基类判断策略 | registry.get_plugin_declaration(id).kind；required_services / required_resources 显示挂载要求 |
+| 自定义 provider 只接收模型参数 | chat/stream 接收 context: ModelCallContext \| None；purpose 供本地路由和记账，不转发网络参数 |
+| ApprovalRequest.risk_level 可缺失 | 生产方必须给出 safe/moderate/dangerous/blocked；通道拒绝缺失或非法值 |
+| 正文、原因等使用 require_identifier | 插件开发改用 extensions.run_request.require_text；标识继续 require_identifier |
+
+PluginDeclaration 新增 kind、required_services、required_resources；TaskResources 新增 agent_resolver。任务列表的记录方法及新 DTO、异常均从 axc_agent_engine.host 导入。自定义配置校验不会执行插件初始化或探测文件/外部资源；静态通过不能替代真实装配。详细行为和异常见 [SDK](SDK.md) 与 [任务运行时](TASK_RUNTIME.md)。
+
+
 [公开 SDK](SDK.md) · [能力覆盖清单](API_COVERAGE.md) · [工作方式](HOW_IT_WORKS.md)
 
 本指南以 Git 提交 `596bfc8` 的 3.3.2 公开接口为起点，同时覆盖其后的插件基座开发版。当前工作版本不变，尚未据此发布新的版本号。旧名称、旧路径和旧参数已经移除，没有兼容别名。升级时一次性修改宿主、插件、示例及存储实现。

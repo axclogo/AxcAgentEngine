@@ -38,6 +38,8 @@ from axc_agent_engine.extensions.errors import (
 	ExecutionCancelledError,
 	HostActionRequiredError,
 	InvalidArgumentError,
+	MessageDeliveryCode,
+	MessageDeliveryError,
 	MissingServiceError,
 	NotFoundError,
 	ProviderError,
@@ -51,7 +53,13 @@ from axc_agent_engine.extensions.interaction import InteractionChannel
 from axc_agent_engine.extensions.models import AgentModels
 from axc_agent_engine.extensions.policy import CapabilityInspector
 from axc_agent_engine.extensions.run_context import checkpoint_owner_conflict, dict_or_empty
-from axc_agent_engine.extensions.run_request import RunOptions, RunRequest, SendMessageStatus, require_identifier
+from axc_agent_engine.extensions.run_request import (
+	RunOptions,
+	RunRequest,
+	SendMessageStatus,
+	require_identifier,
+	require_text,
+)
 from axc_agent_engine.extensions.runtime_services import (
 	AGENT_RUNTIME_SERVICES,
 	EXECUTOR_FACTORY,
@@ -263,7 +271,8 @@ class Agent:
 		self, run_id: str, text: str, *, message_id: str, session_id: str | None = None
 	) -> SendMessageStatus:
 		"""Persist follow-up input or return its receipt. 持久化插话或返回回执；不存在、冲突及满队列明确抛错。"""
-		for name, value in (("run_id", run_id), ("message_id", message_id), ("text", text)):
+		require_text(text, "text")
+		for name, value in (("run_id", run_id), ("message_id", message_id)):
 			require_identifier(value, name)
 		if session_id is not None:
 			require_identifier(session_id, "session_id")
@@ -274,14 +283,20 @@ class Agent:
 			for ctx in token.contexts:
 				if ctx.runtime.agent_owner is self and ctx.state.metadata.get("session_id", "") == session_id:
 					return self._message_status(await ctx.runtime.inbox.send(message_id, text), run_id)
-			raise StateConflictError(f"Run {run_id} belongs to another Agent or session {session_id}")
+			raise MessageDeliveryError(
+				MessageDeliveryCode.OWNERSHIP_MISMATCH,
+				f"Run {run_id} belongs to another Agent or session {session_id}",
+			)
 		store = self._services.checkpoint_store
 		checkpoint = await store.find_latest_checkpoint(run_id) if store is not None else None
 		if checkpoint is None:
 			raise NotFoundError(f"Run not found: {run_id}")
 		meta = checkpoint.state.get("metadata", {})
 		if meta.get("agent_name") != self.registered_name or meta.get("session_id", "") != session_id:
-			raise StateConflictError(f"Run {run_id} belongs to another Agent or session {session_id}")
+			raise MessageDeliveryError(
+				MessageDeliveryCode.OWNERSHIP_MISMATCH,
+				f"Run {run_id} belongs to another Agent or session {session_id}",
+			)
 		inbox = checkpoint.state.get("inbox", {})
 		status = receipt(dict(inbox.get("entries", [])), inbox.get("consumed", 0), message_id, text, False)
 		return self._message_status(status, run_id)
@@ -289,7 +304,7 @@ class Agent:
 	@staticmethod
 	def _message_status(status: str, run_id: str) -> SendMessageStatus:
 		if status in {"closed", "full"}:
-			raise StateConflictError(f"Run {run_id} inbox is {status}")
+			raise MessageDeliveryError(MessageDeliveryCode(status), f"Run {run_id} inbox is {status}")
 		return SendMessageStatus(status)
 
 	async def run(
@@ -425,7 +440,7 @@ class Agent:
 		"""Stream a resumed run with optional new input. 流式恢复运行，可传新输入；未知写入结果须宿主先核对。"""
 		require_identifier(run_id, "run_id")
 		if input is not None:
-			require_identifier(input, "input")
+			require_text(input, "input")
 		options = RunOptions() if options is None else options
 		if not isinstance(options, RunOptions):
 			raise InvalidArgumentError("options must be RunOptions or None")

@@ -509,3 +509,11 @@ python -m pytest -q tests/engine/test_example_strategies.py tests/engine/test_st
 `ToolDeclaration.loadable` 明确是否允许按名字写入插件 load/defer，默认 False；`condition` 说明自动工具出现条件，默认空串。builtin_tools 的普通 17 项为 True，tool_search 为 False 且条件是 defer 非空。固定自动工具无需 loadable=True；MCP 动态发现仍由 `PluginDeclaration.dynamic_tools` 标识。宿主通过 PluginRegistry 的声明即可生成静态加载清单，不能硬编码排除 tool_search。
 
 本轮新增插件宿主模块和 sidecar 各应用包 `__all__` 一并冻结，见 [覆盖清单](API_COVERAGE.md#插件对宿主开放的能力)。提示词内容及前缀不属于协议；宿主应使用任务记录、会话数据及公开服务。
+
+## 静态资源声明与输入语义
+
+行为插件可声明 `required_resources: ClassVar[tuple[str, ...]]`，供宿主通过 PluginRegistry 的 PluginDeclaration 查询显式资源挂载要求；required_services 仍只从 manifest.requires 派生。资源键只说明宿主挂载，不是服务实现，也不触发自动创建或关闭。策略类别由 ExecutionStrategyPlugin 类型派生并通过 declaration.kind 公开，内核不承担策略识别。
+
+`extensions.run_request.require_identifier(value, name)` 用于不透明 ID（不改写标识）；`require_text(value, name)` 用于正文、路径文本、取消原因等非空白文本。两者均拒绝非字符串/纯空白并抛 InvalidArgumentError，保留原始 Unicode、空格和换行；不能把正文当作 ID 处理。插件开发可直接导入这两个函数，普通宿主使用对应公开操作即可。
+
+自定义 LLMProvider 的 chat/stream 必须接受关键字 `context: ModelCallContext | None`；用途属于调用上下文，不是模型 API 请求参数。辅助服务继续接受 purpose，再构造该上下文传入供应方。新交互审批发起方须提供 ApprovalRequest.risk_level，不依赖通道推测风险。详见 [SDK](SDK.md)。

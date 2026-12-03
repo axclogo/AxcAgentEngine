@@ -38,18 +38,18 @@ EO 已由 task_runtime 提供：`submit_task_result` 只提交候选，独立验
 
 ## 工作台能力的插件组合
 
-本组包含 10 个显式可选插件目录。批次、加工和创作工具使用各自 behavior 清单，符合现有注册器约定；不修改注册器来支持同包额外行为入口。
+本组包含 10 个显式可选插件目录。生成统一单作业与批次工具；加工、编辑和创作工具使用各自 behavior 清单，符合现有注册器约定；不修改注册器来支持同包额外行为入口。
 
 | 插件 | 当前职责 |
 | --- | --- |
 | media_assets | 本地素材库、搜索/标签、容量、显式历史引用保护 |
-| media_generation | 通用生成请求、精确报价、预算、原作业恢复及批次服务 |
-| media_generation_batches | 报价与已授权批次的 Agent 工具，不含授权 |
+| media_generation | 单作业/批次服务与统一工具、精确报价、共用预算及原作业恢复 |
 | media_processing | 图片/音视频加工、多轨、字幕、工程导出及 transforms 服务 |
 | media_transforms | 图片、预览、联系表、字幕文件和归档工具 |
 | media_review | 技术检查、注入语义审片器、定位与证据 |
 | media_workflow | 可复用配方、输入/输出引用、持久执行、取消和恢复 |
 | video_project | 分镜、角色/场景参考、版本、标注和编辑文档 |
+| video_editing | 编辑器无关命令、项目版本与共享撤销/重做工具 |
 | video_creative | 用已选引擎模型生成提示词、分镜、素材描述和字幕译文草稿 |
 | video_production | 固定版本制作、独立审查及现有任务验收器 |
 

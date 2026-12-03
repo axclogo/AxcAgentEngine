@@ -22,6 +22,8 @@ from axc_agent_engine.host import (
 	LLMMessage,
 	LLMResponse,
 	LLMStreamChunk,
+	MessageDeliveryCode,
+	MessageDeliveryError,
 	MissingServiceError,
 	NotFoundError,
 	PluginRegistry,
@@ -29,7 +31,6 @@ from axc_agent_engine.host import (
 	RunCancellation,
 	RunOptions,
 	SendMessageStatus,
-	StateConflictError,
 	StrategyDescription,
 	ToolCatalog,
 	ToolDescription,
@@ -215,6 +216,9 @@ async def test_missing_optional_services_and_invalid_identifiers(loaded):
 
 async def test_cancellation_and_followup_return_typed_results(loaded):
 	host, _, agent, model = loaded
+	assert not host.is_run_active("active")
+	with pytest.raises(InvalidArgumentError):
+		host.is_run_active(" ")
 	model.pause = True
 
 	async def consume():
@@ -222,16 +226,26 @@ async def test_cancellation_and_followup_return_typed_results(loaded):
 
 	pending = asyncio.create_task(consume())
 	await asyncio.wait_for(model.started.wait(), 1)
+	assert host.is_run_active("active")
 	assert await agent.send_message("active", "next", message_id="message") is SendMessageStatus.ACCEPTED
-	with pytest.raises(StateConflictError, match="message"):
+	with pytest.raises(MessageDeliveryError) as duplicate:
 		await agent.send_message("active", "changed", message_id="message")
-	with pytest.raises(StateConflictError, match="another Agent"):
+	assert duplicate.value.code is MessageDeliveryCode.MESSAGE_ID_CONFLICT
+	with pytest.raises(MessageDeliveryError) as foreign:
 		await agent.send_message("active", "foreign", message_id="foreign", session_id="other")
+	assert foreign.value.code is MessageDeliveryCode.OWNERSHIP_MISMATCH
+	for index in range(127):
+		await agent.send_message("active", "填充", message_id=f"fill-{index}")
+	with pytest.raises(MessageDeliveryError) as full:
+		await agent.send_message("active", "满了", message_id="overflow")
+	assert full.value.code is MessageDeliveryCode.FULL
 	cancelled = host.cancel_run("active", reason="requested by user")
 	assert isinstance(cancelled, RunCancellation)
 	assert cancelled.reason == "requested by user" and not cancelled.already_cancelled
 	assert host.cancel_run("active", reason="requested again").already_cancelled
+	assert host.is_run_active("active")
 	assert (await asyncio.wait_for(pending, 1))[-1].type == EventType.CANCELLED
+	assert not host.is_run_active("active")
 
 
 @pytest.mark.parametrize(
@@ -357,3 +371,23 @@ async def test_missing_template_reports_resource_id(loaded):
 	host, _, _, _ = loaded
 	with pytest.raises(NotFoundError, match="absent-agent.yaml"):
 		host.load_agent_template("/absent-agent.yaml")
+
+
+async def test_completed_inbox_reports_closed_with_structured_reason(tmp_path):
+	from axc_agent_engine.host import InMemoryCheckpointStore
+
+	host = create_host(services=HostServices(checkpoint_store=InMemoryCheckpointStore()))
+	path = tmp_path / "agent.yaml"
+	path.write_text("name: worker\nruntime: {strategy: react}\n")
+	try:
+		agent = await host.load_agent_template(path).instantiate(models=AgentModels(default=PublicModel()))
+		await agent.run("finish", options=RunOptions(run_id="done"))
+		assert not host.is_run_active("done")
+		with pytest.raises(MessageDeliveryError) as closed:
+			await agent.send_message("done", "too late", message_id="new")
+		assert closed.value.code is MessageDeliveryCode.CLOSED
+		with pytest.raises(MessageDeliveryError) as foreign:
+			await agent.send_message("done", "wrong session", message_id="new", session_id="other")
+		assert foreign.value.code is MessageDeliveryCode.OWNERSHIP_MISMATCH
+	finally:
+		await host.close()

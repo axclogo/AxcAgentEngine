@@ -45,6 +45,8 @@ from axc_agent_engine.plugins.runtime.task_runtime.models import (
 	TaskContract,
 	TaskEvent,
 	TaskLease,
+	TaskPage,
+	TaskQuery,
 	TaskRecord,
 	TaskStatus,
 	TaskSubmission,
@@ -64,6 +66,7 @@ class _TaskFailure:
 
 	record: TaskRecord
 	error: Exception
+	runtime_failure: bool = False
 
 
 def _execution_result(outcome: TaskRecord | _TaskFailure | Exception) -> TaskRecord:
@@ -111,7 +114,7 @@ class TaskRuntime:
 		await self.service.validate_submission(contract, idempotency_key)
 
 	async def _validate_resources(self, contract: TaskContract) -> None:
-		self._executor.require_agent(contract.agent_name)
+		await self._executor.require_agent(contract.agent_name)
 		if contract.workspace is not None and self.resources.workspaces is None:
 			raise MissingServiceError(f"Task {contract.task_id} requires TaskResources.workspaces")
 		for check in contract.checks:
@@ -156,14 +159,18 @@ class TaskRuntime:
 				done, _ = await asyncio.wait(workers, timeout=poll_interval_seconds)
 				for worker in done:
 					workers.remove(worker)
-					_execution_result(await worker)
+					outcome = await worker
+					if isinstance(outcome, _TaskFailure) and outcome.runtime_failure:
+						raise outcome.error
 		finally:
 			for worker in workers:
 				worker.cancel()
 			results = await asyncio.gather(*workers, return_exceptions=True)
 			for result in results:
-				if isinstance(result, (TaskRecord, _TaskFailure, Exception)):
-					_execution_result(result)
+				if isinstance(result, Exception):
+					raise result
+				if isinstance(result, _TaskFailure) and result.runtime_failure:
+					raise result.error
 
 	async def wait_task(self, task_id: str, *, timeout_seconds: float | None = None) -> TaskRecord:
 		if timeout_seconds is not None and (
@@ -193,6 +200,10 @@ class TaskRuntime:
 				if record.status == TaskStatus.READY or record.reason == "dependencies_pending":
 					outcome = await self._wait_worker(task_id, remaining, timeout_seconds)
 					if isinstance(outcome, _TaskFailure):
+						if outcome.runtime_failure or not isinstance(
+							outcome.error, (TaskError, ValidationError, TaskExecutionError)
+						):
+							raise outcome.error
 						return outcome.record
 					if outcome.status == TaskStatus.BLOCKED:
 						return outcome
@@ -209,6 +220,10 @@ class TaskRuntime:
 			if deadline.expired() and timeout_seconds is not None:
 				raise TaskWaitTimeoutError(task_id, timeout_seconds) from exc
 			raise
+
+	async def list_tasks(self, query: TaskQuery | None = None) -> TaskPage:
+		self._require_open()
+		return await self.service.query_tasks(TaskQuery() if query is None else query)
 
 	async def get_task(self, task_id: str) -> TaskRecord:
 		return await self.service.get(task_id)
@@ -310,9 +325,9 @@ class TaskRuntime:
 				outcome = await self._owned_outcome(lease)
 				record = outcome.record if isinstance(outcome, _TaskFailure) else outcome
 				updated = await self._reconcile_root(record)
-				if updated != record:
-					return updated
-				return outcome
+				if isinstance(outcome, _TaskFailure):
+					return _TaskFailure(updated, outcome.error, outcome.runtime_failure)
+				return updated
 
 	async def _reconcile_root(self, record: TaskRecord) -> TaskRecord:
 		if self._reconciler is None or self._closed or record.status != TaskStatus.BLOCKED:
@@ -320,18 +335,25 @@ class TaskRuntime:
 		return await self._reconciler.run(record)
 
 	async def _owned_outcome(self, lease: TaskLease) -> TaskRecord | _TaskFailure:
+		operation = asyncio.create_task(self._execute_owned(lease))
 		try:
-			return await self._execute_owned(lease)
-		except (TaskError, ValidationError, TaskExecutionError) as exc:
-			record = await self.get_task(lease.task_id)
-			attempt = record.attempts[-1]
-			if (
-				record.status in {TaskStatus.BLOCKED, TaskStatus.FAILED}
-				and attempt.attempt_id == lease.attempt_id
-				and attempt.error == str(exc)
-			):
-				return _TaskFailure(record, exc)
-			raise
+			outcome = (await asyncio.gather(asyncio.shield(operation), return_exceptions=True))[0]
+		except asyncio.CancelledError:
+			operation.cancel()
+			return await operation
+		if not isinstance(outcome, BaseException):
+			return outcome
+		if not isinstance(outcome, Exception):
+			raise outcome
+		record = await self.get_task(lease.task_id)
+		attempt = record.attempts[-1]
+		if (
+			record.status in {TaskStatus.BLOCKED, TaskStatus.FAILED}
+			and attempt.attempt_id == lease.attempt_id
+			and attempt.error == str(outcome)
+		):
+			return _TaskFailure(record, outcome, runtime_failure=True)
+		raise outcome
 
 	async def _acquire_claim(self, record: TaskRecord) -> TaskLease | None:
 		"""Join an in-flight claim before acknowledging cancellation. 确认取消前收拢尚未返回的领取事务。"""
@@ -375,7 +397,7 @@ class TaskRuntime:
 				return latest
 			raise
 
-	async def _execute_owned(self, lease: TaskLease) -> TaskRecord:
+	async def _execute_owned(self, lease: TaskLease) -> TaskRecord | _TaskFailure:
 		operation = asyncio.create_task(self._produce_and_verify(lease))
 		monitor = asyncio.create_task(self._monitor(lease))
 		try:
@@ -423,7 +445,7 @@ class TaskRuntime:
 			if exc.code != TaskErrorCode.OWNERSHIP_CONFLICT:
 				raise
 
-	async def _produce_and_verify(self, lease: TaskLease) -> TaskRecord:
+	async def _produce_and_verify(self, lease: TaskLease) -> TaskRecord | _TaskFailure:
 		record = await self.service.get(lease.task_id)
 		try:
 			prepared = await self._context.build(record, lease)
@@ -437,7 +459,16 @@ class TaskRuntime:
 		)
 		with bind_task(binding):
 			await binding.guard()
-			result = await self._executor.execute(TaskExecution(record, lease, prepared))
+			result = (
+				await asyncio.gather(
+					self._executor.execute(TaskExecution(record, lease, prepared)), return_exceptions=True
+				)
+			)[0]
+		if isinstance(result, Exception) and not isinstance(result, ExecutionCancelledError):
+			record = await self.service.settle(lease, str(result), SettlementStatus.UNKNOWN)
+			return _TaskFailure(record, result)
+		if isinstance(result, BaseException):
+			raise result
 		if workspace is not None:
 			ref = await self._snapshot_workspace(workspace)
 			result = result.model_copy(update={"artifacts": (*result.artifacts, ref)})
@@ -453,13 +484,16 @@ class TaskRuntime:
 				or item.contract.task_id in record.contract.dependencies
 			)
 		)
+		return await self._verify(lease, record, related)
+
+	async def _verify(self, lease: TaskLease, record: TaskRecord, related: tuple[TaskRecord, ...]) -> TaskRecord:
 		checks = []
 		for check in record.contract.checks:
 			verifier = self.resources.verifiers.get_verifier(check.verifier_id)
 			check_input = VerificationInput(
 				record.model_copy(deep=True),
 				check.model_copy(deep=True),
-				prepared.manifest.requirements,
+				record.attempts[-1].manifest.requirements,
 				self.resources.artifacts,
 				tuple(item.model_copy(deep=True) for item in related),
 			)

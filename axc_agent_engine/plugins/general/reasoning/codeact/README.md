@@ -23,3 +23,5 @@ For program modes, also mount an executor and grant capabilities. See [SDK](../.
 [Acceptance tests / 验收测试](../../../../../tests/acceptance/test_execution_modes.py)
 
 Tasks require WorkspaceHandle.program_executor; GitWorktreeProvider accepts program_executor_factory. The global Agent mount never replaces a missing task workspace executor.
+
+Static discovery through PluginRegistry.get_plugin_declaration exposes kind="strategy", required_resources=("program.executor",), and the manifest-owned required_services. This query never constructs an executor.

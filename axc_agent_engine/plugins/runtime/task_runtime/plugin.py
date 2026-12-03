@@ -12,7 +12,7 @@ from axc_agent_engine.plugins.runtime.task_runtime.resources import TaskResource
 
 def task_runtime_plugin(resources: TaskResources) -> Plugin:
 	def setup(scope: Scope) -> None:
-		executor = AgentTaskExecutor(scope.require(AGENT_LOOKUP), resources.run_options)
+		executor = AgentTaskExecutor(scope.require(AGENT_LOOKUP), resources.run_options, resources.agent_resolver)
 		runtime = TaskRuntime(resources, executor, executor.reconcile)
 		scope.provide(TASKS, runtime)
 		scope.before_close(runtime.close)

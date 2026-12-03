@@ -21,6 +21,7 @@ from axc_agent_engine.extensions.errors import (
 )
 from axc_agent_engine.extensions.events import Event, EventType
 from axc_agent_engine.extensions.execution import ExecutionContext
+from axc_agent_engine.extensions.model_provider import ModelCallContext
 from axc_agent_engine.extensions.schema import LLMResponse
 from axc_agent_engine.extensions.stream_sink import StreamSink
 from axc_agent_engine.plugins.runtime.model_runtime.aggregator import StreamAggregator
@@ -179,7 +180,9 @@ class LLMCaller:
 		kwargs = self._build_kwargs(ctx, tools)
 
 		async def run(client: LLMProvider) -> tuple[dict, list[Event]]:
-			llm_resp: LLMResponse = await client.chat(messages, tools, **kwargs)
+			llm_resp: LLMResponse = await client.chat(
+				messages, tools, context=ModelCallContext("conversation"), **kwargs
+			)
 			return self._process_sync_response(ctx, _ensure_llm_response(llm_resp))
 
 		return await self._call_with_retry(ctx, run, fallback_allowed=lambda: True)
@@ -237,7 +240,7 @@ class LLMCaller:
 		"""Aggregate provider chunks and forward stream events.
 		通过 StreamAggregator 聚合 LLMStreamChunk，并产生实时 delta 事件。"""
 		aggregator = StreamAggregator()
-		aiter = client.stream(messages, tools, **kwargs)
+		aiter = client.stream(messages, tools, context=ModelCallContext("conversation"), **kwargs)
 		emitter = StreamEventEmitter(ctx, stream_sink)
 		usage_reporter = StreamUsageReporter()
 

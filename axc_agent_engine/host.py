@@ -90,6 +90,7 @@ from axc_agent_engine.extensions.checkpoint import (
 )
 from axc_agent_engine.extensions.commands import CommandExecutor, CommandResult, CommandSpec
 from axc_agent_engine.extensions.compaction import CompactionState
+from axc_agent_engine.extensions.config_validation import AgentConfigIssue
 from axc_agent_engine.extensions.declarations import CapabilityDeclaration, PluginDeclaration, ToolDeclaration
 from axc_agent_engine.extensions.errors import (
 	AxcError,
@@ -102,6 +103,8 @@ from axc_agent_engine.extensions.errors import (
 	LLMError,
 	LLMTimeoutError,
 	MaxRoundsError,
+	MessageDeliveryCode,
+	MessageDeliveryError,
 	MissingServiceError,
 	NotFoundError,
 	PluginError,
@@ -141,7 +144,7 @@ from axc_agent_engine.extensions.interaction import (
 	RequestClosed,
 	RunClosed,
 )
-from axc_agent_engine.extensions.model_provider import LLMProvider
+from axc_agent_engine.extensions.model_provider import LLMProvider, ModelCallContext
 from axc_agent_engine.extensions.models import AgentModels
 from axc_agent_engine.extensions.policy import PolicyDecision, PolicyEvaluator, PolicyRequest
 from axc_agent_engine.extensions.programs import ProgramExecutor, ProgramRequest, ProgramResult
@@ -223,6 +226,8 @@ from axc_agent_engine.plugins.runtime.task_runtime.models import (
 	TaskEffect,
 	TaskEvent,
 	TaskLease,
+	TaskPage,
+	TaskQuery,
 	TaskRecord,
 	TaskResult,
 	TaskStatus,
@@ -240,6 +245,7 @@ from axc_agent_engine.plugins.runtime.task_runtime.ports import (
 	WorkspaceProvider,
 )
 from axc_agent_engine.plugins.runtime.task_runtime.resources import (
+	TaskAgentResolver,
 	TaskResources,
 	TaskRunIdentity,
 	TaskRunOptionsFactory,
@@ -304,6 +310,7 @@ __all__ = [  # noqa: RUF022
 	"RunCancellation",
 	"SendMessageStatus",
 	"AgentDescription",
+	"AgentConfigIssue",
 	"StrategyDescription",
 	"ToolDescription",
 	"ToolCatalog",
@@ -314,6 +321,7 @@ __all__ = [  # noqa: RUF022
 	"OpenAIClient",
 	"RateLimitedProvider",
 	"LLMProvider",
+	"ModelCallContext",
 	"AgentModels",
 	"LLMMessage",
 	"LLMResponse",
@@ -372,6 +380,7 @@ __all__ = [  # noqa: RUF022
 	"TaskRuntime",
 	"Requirements",
 	"TaskResources",
+	"TaskAgentResolver",
 	"TaskRunIdentity",
 	"TaskRunOptionsFactory",
 	"TaskStatus",
@@ -405,6 +414,8 @@ __all__ = [  # noqa: RUF022
 	"BranchReplacement",
 	"AttemptRecord",
 	"TaskRecord",
+	"TaskQuery",
+	"TaskPage",
 	"TaskEvent",
 	"TaskLease",
 	"VerifierRegistry",
@@ -463,6 +474,8 @@ __all__ = [  # noqa: RUF022
 	"InvalidArgumentError",
 	"NotFoundError",
 	"StateConflictError",
+	"MessageDeliveryCode",
+	"MessageDeliveryError",
 	"HostActionRequiredError",
 	"MissingServiceError",
 	"ConfigError",

@@ -2,7 +2,7 @@
   "schema_version": 1,
   "id": "video_project",
   "name": "Video Project",
-  "description": "Explicit optional video project service and Agent tools.",
+  "description": "Editor-neutral video projects and collaborative editing: versioned assets/timelines, atomic RFC 6902 commands, persistent receipts and shared undo/redo. For human/Agent workbenches; hosts adapt Twick or other editors and own media resources. 编辑器无关的视频项目与人机协作编辑：版本化素材和时间线、原子 JSON Patch、持久回执及共享撤销重做；宿主对接编辑器并管理媒体资源。",
   "version": "1.0.0",
   "entrypoints": {
     "runtime": {
@@ -10,6 +10,14 @@
       "dependencies": [],
       "provides": [
         "video.projects.v1"
+      ],
+      "requires": []
+    },
+    "editing_runtime": {
+      "id": "video_project.editing.runtime",
+      "dependencies": [],
+      "provides": [
+        "video.project_editing.v1"
       ],
       "requires": []
     },

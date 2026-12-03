@@ -69,7 +69,9 @@ async def test_cancelled_request_is_closed_once_and_cannot_consume_later_replies
 
 async def test_bad_replies_are_rejected_without_consuming_the_pending_request():
 	channel = interaction_channel()
-	task = asyncio.create_task(channel.request_interaction("approval_request", {"tool_name": "write"}, 1))
+	task = asyncio.create_task(
+		channel.request_interaction("approval_request", {"tool_name": "write", "risk_level": "moderate"}, 1)
+	)
 	request = await anext(channel)
 	for payload in [{"approved": "false"}, {"answer": "yes"}, {"approved": True, "extra": 1}]:
 		with pytest.raises(InvalidArgumentError):

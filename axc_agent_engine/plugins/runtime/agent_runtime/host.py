@@ -23,6 +23,7 @@ from pydantic import ValidationError
 from axc_agent_engine.extensions.agent import AgentDefinition, AgentResources, AgentScheduling
 from axc_agent_engine.extensions.agent_ports import Agent, AgentLifecycle
 from axc_agent_engine.extensions.base import BasePlugin
+from axc_agent_engine.extensions.config_validation import AgentConfigIssue
 from axc_agent_engine.extensions.context import PluginContext, agent_info_from_runtime, model_info_from_models
 from axc_agent_engine.extensions.errors import (
 	ConfigError,
@@ -42,7 +43,7 @@ from axc_agent_engine.extensions.models import AgentModels
 from axc_agent_engine.extensions.registry import PluginRegistryPort
 from axc_agent_engine.extensions.resources import ResourceRegistry, ensure_resource_registry
 from axc_agent_engine.extensions.run_context import dict_or_empty
-from axc_agent_engine.extensions.run_request import RunCancellation, require_identifier
+from axc_agent_engine.extensions.run_request import RunCancellation, require_identifier, require_text
 from axc_agent_engine.extensions.runtime_ports import ToolRegistryPort
 from axc_agent_engine.extensions.runtime_services import (
 	AGENT_FACTORY,
@@ -54,6 +55,7 @@ from axc_agent_engine.extensions.schema import AgentConfig
 from axc_agent_engine.extensions.tool_names import ToolNameMappingConfig
 from axc_agent_engine.kernel import Kernel, Plugin, Scope, load_manifest
 from axc_agent_engine.plugin_support.concurrency import ExecutionLimiter
+from axc_agent_engine.plugins.runtime.agent_runtime.config_validation import strategy_configs, validate_agent_config
 from axc_agent_engine.plugins.runtime.agent_runtime.input import PassthroughInputProvider
 from axc_agent_engine.plugins.runtime.agent_runtime.loader import PluginCleanup, initialized_plugins
 from axc_agent_engine.plugins.runtime.agent_runtime.registry import PluginRegistry
@@ -69,7 +71,7 @@ logger = logging.getLogger(__name__)
 class AgentConfigLoader:
 	def load(self, yaml_path: str | Path) -> tuple[Path, AgentConfig, str]:
 		if isinstance(yaml_path, str):
-			require_identifier(yaml_path, "Agent YAML path")
+			require_text(yaml_path, "Agent YAML path")
 		elif not isinstance(yaml_path, Path):
 			raise InvalidArgumentError(f"Agent YAML path must be str or Path: {yaml_path!r}")
 		path = Path(yaml_path)
@@ -169,6 +171,10 @@ class Host:
 		"""Plugins allowed by this host. 宿主允许加载的插件。"""
 		return self._plugin_registry
 
+	def validate_agent_config(self, config: dict[str, Any]) -> list[AgentConfigIssue]:
+		"""Validate schema and selection without I/O or instantiation. 校验结构及策略选择，不读取文件或构造实例。"""
+		return validate_agent_config(config, self._plugin_registry)
+
 	def load_agent_template(self, yaml_path: str | Path) -> AgentTemplate:
 		"""Load Agent YAML as a reusable template without binding models or plugins.
 		中文：加载 Agent YAML 为可复用模板，不绑定模型或插件。"""
@@ -190,7 +196,7 @@ class Host:
 			raise StateConflictError("Host is closed")
 		if config.name in self._agents:
 			raise StateConflictError(f"Agent is already loaded: {config.name}; unload it before replacement")
-		plugins_raw = self._strategy_configs(config)
+		plugins_raw = strategy_configs(config)
 		resources = self._build_instance_resources(mounts)
 		agent_default = models.default
 		scope = self._kernel.scope.child()
@@ -219,18 +225,6 @@ class Host:
 			self._agents[config.name] = agent
 			self._pending_scopes.discard(scope)
 		return agent
-
-	@staticmethod
-	def _strategy_configs(config: AgentConfig) -> dict:
-		plugins_raw = {k: v.model_dump() for k, v in config.plugins.items()}
-		if config.runtime.strategy:
-			selected = plugins_raw.setdefault(config.runtime.strategy, {"enabled": True})
-			configured = config.plugins.get(config.runtime.strategy)
-			if configured is not None and "enabled" not in configured.model_fields_set:
-				selected["enabled"] = True
-			if not selected["enabled"]:
-				raise PluginInitError(f"Execution strategy {config.runtime.strategy} is disabled")
-		return plugins_raw
 
 	@contextmanager
 	def _initialized_plugins(self, configs: dict, ctx: PluginContext) -> Iterator[list[BasePlugin]]:
@@ -293,10 +287,15 @@ class Host:
 	def list_agents(self) -> list[Agent]:
 		return list(self._agents.values())
 
+	def is_run_active(self, run_id: str) -> bool:
+		"""Include queued runs until cleanup finishes. 从排队占用到清理完成均视为活动运行。"""
+		require_identifier(run_id, "run_id")
+		return self._run_control.is_active(run_id)
+
 	def cancel_run(self, run_id: str, *, reason: str) -> RunCancellation:
 		"""Request cancellation; missing runs raise NotFoundError. 请求取消；运行不存在时抛 NotFoundError。"""
 		require_identifier(run_id, "run_id")
-		require_identifier(reason, "reason")
+		require_text(reason, "reason")
 		token = self._run_control.token(run_id)
 		if token is None:
 			raise NotFoundError(f"Run is not active: {run_id}")

@@ -12,7 +12,7 @@ This optional composition supports code-first design, versioning, build, preview
 | [app_release](../../general/development/app_release/README.md) | Fixed delivery files, publication intent and original-job reconciliation | `RELEASES` |
 | game_studio | Optional Agent tool bindings for the production services | `GameStudioPlugin` |
 
-Reuse builtin_tools/CodeAct for source editing, existing host command executors for explicit dependency installation, and media_generation/media_generation_batches/media_assets/media_processing/media_transforms/media_workflow for media. Host-selected AgentModels still controls text providers; a text model does not implicitly provide image, 3D or speech generation. External media generation retains its original authorization, budgets and durable job IDs.
+Reuse builtin_tools/CodeAct for source editing, existing host command executors for explicit dependency installation, and media_generation/media_assets/media_processing/media_transforms/media_workflow for media. Host-selected AgentModels still controls text providers; a text model does not implicitly provide image, 3D or speech generation. External media generation retains its original authorization, budgets and durable job IDs.
 
 There is no new reasoning loop: POR plans, ReAct/CodeAct operates, EO verifies against immutable task contracts. This is an optional tool composition, not a default bundle. Generic services can be used independently for ordinary applications.
 

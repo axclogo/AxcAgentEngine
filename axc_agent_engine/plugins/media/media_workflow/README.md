@@ -11,3 +11,5 @@ succeeded means the recipe executed, not task acceptance. Use existing POR/ReAct
 Public exports: WORKFLOWS, MediaRecipe, MediaWorkflowPort, RecipeRevision, RecipeRun, RecipeStep, StepReceipt, MediaWorkflowPlugin, SQLiteRecipeStore, workflows_plugin.
 
 The host entry is `save_recipe(recipe, expected_revision)` / `read_recipe(id, revision)`. Recipe and revision DTOs serialize to JSON for import/export and reusable templates; use fresh output bindings for each run. `captions` uses `CaptionFileRequest`, allowing a normalized transcription output to become SRT/VTT/JSON. See [restart/cancel acceptance](../../../../tests/video_workstation/test_recipes.py) and [caption-file acceptance](../../../../tests/video_workstation/test_export_and_regressions.py). No model inference is performed by the recipe scheduler.
+
+Registration metadata and interface dependencies are owned by [manifest.json](manifest.json).

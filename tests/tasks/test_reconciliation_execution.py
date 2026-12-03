@@ -22,6 +22,7 @@ from axc_agent_engine.host import (
 	ReconciliationEvidence,
 	ReconciliationRecord,
 	ReconciliationRun,
+	TaskConflictError,
 	ToolObservation,
 )
 from axc_agent_engine.plugins.runtime.agent_runtime.registry import PluginRegistry
@@ -171,7 +172,9 @@ async def root_engine(service, tmp_path, monkeypatch, applied, conclude):
 async def test_root_reconciliation_uses_actual_request_and_distinct_run(service, tmp_path, monkeypatch, applied):
 	engine, model, state = await root_engine(service, tmp_path, monkeypatch, applied, True)
 	try:
-		record = await asyncio.wait_for(engine.capabilities.require(TASKS).execute_task("task"), 5)
+		with pytest.raises(TaskConflictError, match="no result submitted"):
+			await asyncio.wait_for(engine.tasks.execute_task("task"), 5)
+		record = await engine.tasks.get_task("task")
 		assert record.status == ("failed" if applied else "ready")
 		assert state == (["delivery"] if applied else [])
 		assert len(record.attempts) == 1 and len(record.reconciliation_runs) == 1
@@ -196,7 +199,9 @@ async def test_root_reconciliation_uses_actual_request_and_distinct_run(service,
 async def test_root_without_conclusion_remains_blocked_and_never_relaunches(service, tmp_path, monkeypatch):
 	engine, model, _ = await root_engine(service, tmp_path, monkeypatch, True, False)
 	try:
-		record = await engine.capabilities.require(TASKS).execute_task("task")
+		with pytest.raises(TaskConflictError, match="no result submitted"):
+			await engine.tasks.execute_task("task")
+		record = await engine.tasks.get_task("task")
 		assert record.status == "blocked" and record.reason == "核对运行未给出结论"
 		assert record.reconciliation_runs[0].status == "no_conclusion"
 		assert record.attempts[0].reconciliation_required
@@ -325,7 +330,9 @@ async def test_root_run_receives_host_approval_options(service, tmp_path, monkey
 		request = await anext(channel)
 		assert request["tool_name"] == "reconcile_task" and request["reconciliation"]["task_id"] == "task"
 		channel.reply_to_request(request["request_id"], reply={"approved": True})
-		record = await asyncio.wait_for(pending, 3)
+		with pytest.raises(TaskConflictError, match="no result submitted"):
+			await asyncio.wait_for(pending, 3)
+		record = await engine.tasks.get_task("task")
 		assert await anext(channel) == {"type": "run_closed"}
 		assert all(item.root_task_id == "task" for item in identities)
 		assert [item.kind for item in identities] == ["execution", "reconciliation"]

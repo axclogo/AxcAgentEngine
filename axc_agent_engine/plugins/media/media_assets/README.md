@@ -7,3 +7,5 @@ Import copies a workspace file, records SHA-256, streams, byte size, provenance,
 Public host exports: ASSETS, AssetImport, AssetLibraryPort, AssetRecord, MediaAssetsPlugin, SQLiteAssetStore, assets_plugin. Missing files, invalid media, stale writes, storage limits and database failures propagate. One writing host owns each database. Use separate databases and roots for each application. Runtime shutdown stops imports without closing host resources.
 
 Import copies a workspace file; external upload/download is a host responsibility. Retention pins are explicit, not automatically inferred from project databases. The host must pin every retained project revision before granting purge access. Purge is host-only: archive first, release owners deliberately, then purge. An interrupted purge leaves a `.purge-*` file for host reconciliation; no automatic orphan deletion occurs. See [library acceptance](../../../../tests/video_workstation/test_library_and_edits.py).
+
+Registration metadata and interface dependencies are owned by [manifest.json](manifest.json).

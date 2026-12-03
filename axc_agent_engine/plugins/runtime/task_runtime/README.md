@@ -69,3 +69,5 @@ verifier evidence, transaction boundaries and workspace release.
 ## Host entry point
 
 Import ordinary host construction, resource contracts and run operations only from `axc_agent_engine.host`; no extra plugin-specific host interface is required. Runtime factories and service composition in this directory belong to plugin development, not a second ordinary host API. Access tasks through `host.tasks`, without constructing the domain runtime directly.
+
+Root unknown-write failures reconcile immediately regardless of exception type. execute_task rethrows the original error after reconciliation, even if the record changed. Workers continue after a durably recorded Agent attempt failure; scheduling, persistence, verification, reconciliation and cleanup failures still stop them. list_tasks(TaskQuery(...)) returns a read-only TaskPage with filtered records and an exclusive task-ID cursor. TaskResources.agent_resolver optionally supplies an async name-to-Agent resolver for submission, execution and reconciliation; it is authoritative and host-owned. See the task guide for pagination, cancellation and ownership details.

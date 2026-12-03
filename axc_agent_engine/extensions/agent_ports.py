@@ -5,12 +5,13 @@ from __future__ import annotations
 from asyncio import Queue
 from collections.abc import AsyncGenerator, AsyncIterator
 from pathlib import Path
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 from axc_agent_engine.extensions.agent_description import AgentDescription, ToolCatalog
 from axc_agent_engine.extensions.base import BasePlugin, PreToolCallDecision
 from axc_agent_engine.extensions.checkpoint import ForkCleanupResult, ForkedRun
 from axc_agent_engine.extensions.compaction import CompactionState
+from axc_agent_engine.extensions.config_validation import AgentConfigIssue
 from axc_agent_engine.extensions.events import Event
 from axc_agent_engine.extensions.execution import ExecutionContext
 from axc_agent_engine.extensions.models import AgentModels
@@ -168,6 +169,8 @@ class HookManagerPort(Protocol):
 class Host(Protocol):
 	events: Queue[Event]
 
+	def validate_agent_config(self, config: dict[str, Any]) -> list[AgentConfigIssue]: ...
+
 	def load_agent_template(self, yaml_path: str | Path) -> AgentTemplate: ...
 
 	def get_agent(self, name: str) -> Agent: ...
@@ -175,6 +178,8 @@ class Host(Protocol):
 	def find_agent(self, name: str) -> Agent | None: ...
 
 	def list_agents(self) -> list[Agent]: ...
+
+	def is_run_active(self, run_id: str) -> bool: ...
 
 	def cancel_run(self, run_id: str, *, reason: str) -> RunCancellation: ...
 

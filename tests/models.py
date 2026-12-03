@@ -10,12 +10,12 @@ class TextProvider:
 	def __init__(self, script):
 		self.ask = script
 
-	async def chat(self, messages, **kwargs):
+	async def chat(self, messages, *, context=None, **kwargs):
 		return LLMResponse(message=LLMMessage(content=await self.ask(messages[0]["content"], **kwargs)))
 
 
 def scripted_text_model(cls):
-	async def chat(self, messages, **kwargs):
+	async def chat(self, messages, *, context=None, **kwargs):
 		return LLMResponse(message=LLMMessage(content=await self.ask(messages[0]["content"], **kwargs)))
 
 	cls.chat = chat
@@ -26,7 +26,7 @@ class ObservationProvider:
 	model = "observation"
 	tool_name_mapping = None
 
-	async def chat(self, messages, **kwargs):
+	async def chat(self, messages, *, context=None, **kwargs):
 		import json
 
 		prompt = messages[0]["content"]

@@ -7,3 +7,5 @@
 宿主公开导出：ASSETS、AssetImport、AssetLibraryPort、AssetRecord、MediaAssetsPlugin、SQLiteAssetStore、assets_plugin。资源缺失、媒体无效、版本过期、容量不足及数据库失败均直接报错。每个库由一个写入宿主持有；不同应用使用独立数据库和工作区。关闭运行时会停止导入，不关闭宿主资源。
 
 导入只复制工作区文件，外部上传/下载归宿主。引用保护为显式 pin，不自动推断其他项目数据库；允许清理前须保护所有保留历史版本。purge 仅宿主可用，先归档、明确释放引用，再清除。清除中断留下的 `.purge-*` 文件由宿主核对，不自动删除孤儿文件。见[素材库验收](../../../../tests/video_workstation/test_library_and_edits.py)。
+
+注册元数据和接口依赖由 [manifest.json](manifest.json) 定义。

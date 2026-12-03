@@ -29,3 +29,5 @@ OpenAI 响应中的错误帧、输出上限终止（`length`）与内容过滤�
 ## 宿主入口
 
 日常宿主构造、资源协议与运行操作只从 `axc_agent_engine.host` 导入；无需实现额外的插件专属宿主接口。此目录的运行时工厂和服务装配属于插件开发层，不是第二套宿主 API。任务接口使用 `host.tasks`，不直接构造领域运行时。
+
+模型供应方通过 chat/stream 的 context 关键字接收公开 ModelCallContext。主调用 purpose="conversation"，辅助调用保留原用途（摘要、观察、记忆等）；重试、显式 fallback、RateLimitedProvider 均保留上下文。OpenAIClient 在本地消费，不作为 HTTP 参数发送。按用途路由及记账由宿主负责；直接客户端调用可省略 context，引擎 model_options 不能覆盖用途。

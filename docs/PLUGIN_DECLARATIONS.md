@@ -20,7 +20,9 @@ PluginDeclaration(
     name: str, display_name: str,
     tools: tuple[ToolDeclaration, ...],
     capabilities: tuple[CapabilityDeclaration, ...],
-    depends_on: tuple[str, ...], dynamic_tools: bool = False, host_operations: tuple[str, ...] = (), exclusive_host_operations: tuple[str, ...] = (),
+    depends_on: tuple[str, ...], kind: Literal["behavior", "strategy"] = "behavior",
+    required_services: tuple[str, ...] = (), required_resources: tuple[str, ...] = (),
+    dynamic_tools: bool = False, host_operations: tuple[str, ...] = (), exclusive_host_operations: tuple[str, ...] = (),
 )
 
 PluginRegistry.get_plugin_manifest(self, plugin_name: str) -> PluginManifest
@@ -30,6 +32,8 @@ PluginRegistry.register_factory(
     self, name: str, factory: Callable[[], BasePlugin], *, plugin_cls: type[BasePlugin] | None = None,
 ) -> None
 ```
+
+`get_plugin_declaration(name).kind` 是宿主判断策略的公开字段：策略为 "strategy"，其他行为插件为 "behavior"。注册表从已注册类的策略契约派生类别，无须宿主导入 ExecutionStrategyPlugin。required_services 原样来自入口清单 requires；required_resources 来自插件只读类声明，表示宿主必须挂载的资源键（CodeAct/PTC 为 program.executor）。依赖插件的资源要求用 get_plugin_dependencies 枚举后分别查询；类型、可选条件和所有权见各插件 README。不按目录分类推断执行策略，也不构造插件来查询。
 
 三个声明类型都是不可变 dataclass，可以通过 `dataclasses.asdict()` 转成可 JSON 序列化的数据。
 插件类声明字段：`tool_declarations`、`capability_declarations`、`dynamic_tools`、`host_operations`、`exclusive_host_operations`，依赖由 `manifest.json` 的入口 `dependencies` 声明，`depends_on` 仅为只读派生视图。

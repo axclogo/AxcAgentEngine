@@ -17,6 +17,7 @@
     "RunCancellation",
     "SendMessageStatus",
     "AgentDescription",
+    "AgentConfigIssue",
     "StrategyDescription",
     "ToolDescription",
     "ToolCatalog",
@@ -26,6 +27,7 @@
     "OpenAIClient",
     "RateLimitedProvider",
     "LLMProvider",
+    "ModelCallContext",
     "AgentModels",
     "LLMMessage",
     "LLMResponse",
@@ -81,6 +83,7 @@
     "TaskRuntime",
     "Requirements",
     "TaskResources",
+    "TaskAgentResolver",
     "TaskRunIdentity",
     "TaskRunOptionsFactory",
     "TaskStatus",
@@ -114,6 +117,8 @@
     "BranchReplacement",
     "AttemptRecord",
     "TaskRecord",
+    "TaskQuery",
+    "TaskPage",
     "TaskEvent",
     "TaskLease",
     "VerifierRegistry",
@@ -170,6 +175,8 @@
     "InvalidArgumentError",
     "NotFoundError",
     "StateConflictError",
+    "MessageDeliveryCode",
+    "MessageDeliveryError",
     "HostActionRequiredError",
     "MissingServiceError",
     "ConfigError",
@@ -571,6 +578,32 @@
         "factory": null
       }
     },
+    "AgentConfigIssue": {
+      "path": {
+        "type": "tuple[int | str, Ellipsis]",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "code": {
+        "type": "str",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "message": {
+        "type": "str",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      }
+    },
     "StrategyDescription": {
       "name": {
         "type": "str",
@@ -735,6 +768,16 @@
         "keyword_only": false,
         "required": false,
         "default": "None",
+        "factory": null
+      }
+    },
+    "ModelCallContext": {
+      "purpose": {
+        "type": "str",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
         "factory": null
       }
     },
@@ -1404,8 +1447,8 @@
         "required": false
       },
       "risk_level": {
-        "type": "NotRequired[str]",
-        "required": false
+        "type": "Literal['safe', 'moderate', 'dangerous', 'blocked']",
+        "required": true
       },
       "file_changes": {
         "type": "NotRequired[list[dict[str, Any]]]",
@@ -1547,6 +1590,14 @@
       },
       "run_options": {
         "type": "None | TaskRunOptionsFactory",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "None",
+        "factory": null
+      },
+      "agent_resolver": {
+        "type": "Callable[[str], Awaitable[Agent]] | None",
         "init": true,
         "keyword_only": false,
         "required": false,
@@ -2828,6 +2879,70 @@
         "factory": null
       }
     },
+    "TaskQuery": {
+      "protocol_version": {
+        "type": "Literal[1]",
+        "required": false,
+        "default": "1",
+        "factory": null
+      },
+      "statuses": {
+        "type": "tuple[TaskStatus, Ellipsis]",
+        "required": false,
+        "default": "(<TaskStatus.DRAFT: 'draft'>, <TaskStatus.READY: 'ready'>, <TaskStatus.RUNNING: 'running'>, <TaskStatus.SUBMITTED: 'submitted'>, <TaskStatus.VERIFYING: 'verifying'>, <TaskStatus.ACCEPTED: 'accepted'>, <TaskStatus.BLOCKED: 'blocked'>, <TaskStatus.FAILED: 'failed'>, <TaskStatus.CANCEL_REQUESTED: 'cancel_requested'>, <TaskStatus.CANCELLED: 'cancelled'>, <TaskStatus.SUPERSEDED: 'superseded'>)",
+        "factory": null
+      },
+      "parent_task_id": {
+        "type": "Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MinLen(min_length=1), MaxLen(max_length=200), _PydanticGeneralMetadata(pattern='^[A-Za-z0-9_.:-]+$')])] | None",
+        "required": false,
+        "default": "None",
+        "factory": null
+      },
+      "roots_only": {
+        "type": "bool",
+        "required": false,
+        "default": "False",
+        "factory": null
+      },
+      "agent_name": {
+        "type": "Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MinLen(min_length=1), MaxLen(max_length=200), _PydanticGeneralMetadata(pattern='^[A-Za-z0-9_.:-]+$')])] | None",
+        "required": false,
+        "default": "None",
+        "factory": null
+      },
+      "after": {
+        "type": "Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MinLen(min_length=1), MaxLen(max_length=200), _PydanticGeneralMetadata(pattern='^[A-Za-z0-9_.:-]+$')])] | Literal['']",
+        "required": false,
+        "default": "''",
+        "factory": null
+      },
+      "limit": {
+        "type": "Annotated[int, Ge(ge=1), Le(le=1000)]",
+        "required": false,
+        "default": "100",
+        "factory": null
+      }
+    },
+    "TaskPage": {
+      "protocol_version": {
+        "type": "Literal[1]",
+        "required": false,
+        "default": "1",
+        "factory": null
+      },
+      "items": {
+        "type": "tuple[TaskRecord, Ellipsis]",
+        "required": true,
+        "default": "PydanticUndefined",
+        "factory": null
+      },
+      "next_cursor": {
+        "type": "Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MinLen(min_length=1), MaxLen(max_length=200), _PydanticGeneralMetadata(pattern='^[A-Za-z0-9_.:-]+$')])] | None",
+        "required": false,
+        "default": "None",
+        "factory": null
+      }
+    },
     "TaskEvent": {
       "protocol_version": {
         "type": "Literal[1]",
@@ -3575,6 +3690,30 @@
         "default": null,
         "factory": null
       },
+      "kind": {
+        "type": "Literal['behavior', 'strategy']",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "'behavior'",
+        "factory": null
+      },
+      "required_services": {
+        "type": "tuple[str, Ellipsis]",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "()",
+        "factory": null
+      },
+      "required_resources": {
+        "type": "tuple[str, Ellipsis]",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "()",
+        "factory": null
+      },
       "dynamic_tools": {
         "type": "bool",
         "init": true,
@@ -3805,6 +3944,12 @@
       "TOOL_CALL_COMPLETED": "tool_call_completed",
       "TOOL_CALL_REJECTED": "tool_call_rejected",
       "TOOL_CALL_FAILED": "tool_call_failed"
+    },
+    "MessageDeliveryCode": {
+      "CLOSED": "closed",
+      "FULL": "full",
+      "OWNERSHIP_MISMATCH": "ownership_mismatch",
+      "MESSAGE_ID_CONFLICT": "message_id_conflict"
     },
     "TaskErrorCode": {
       "INVALID_CONTRACT": "invalid_contract",
@@ -4174,6 +4319,12 @@
           "kind": "POSITIONAL_OR_KEYWORD",
           "type": "None | TaskRunOptionsFactory",
           "default": "None"
+        },
+        {
+          "name": "agent_resolver",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "Callable[[str], Awaitable[Agent]] | None",
+          "default": "None"
         }
       ],
       "return": "None"
@@ -4453,6 +4604,24 @@
           "type": "tuple[str, Ellipsis]"
         },
         {
+          "name": "kind",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "Literal['behavior', 'strategy']",
+          "default": "'behavior'"
+        },
+        {
+          "name": "required_services",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "tuple[str, Ellipsis]",
+          "default": "()"
+        },
+        {
+          "name": "required_resources",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "tuple[str, Ellipsis]",
+          "default": "()"
+        },
+        {
           "name": "dynamic_tools",
           "kind": "POSITIONAL_OR_KEYWORD",
           "type": "bool",
@@ -4576,6 +4745,20 @@
         ],
         "return": "Agent"
       },
+      "is_run_active": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "run_id",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "str"
+          }
+        ],
+        "return": "bool"
+      },
       "list_agents": {
         "parameters": [
           {
@@ -4621,6 +4804,20 @@
           }
         ],
         "return": "None"
+      },
+      "validate_agent_config": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "config",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "dict[str, Any]"
+          }
+        ],
+        "return": "list[AgentConfigIssue]"
       },
       "attributes": {
         "events": "Queue[Event]"
@@ -5137,6 +5334,21 @@
           }
         ],
         "return": "list[TaskEvent]"
+      },
+      "list_tasks": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "query",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "None | TaskQuery",
+            "default": "None"
+          }
+        ],
+        "return": "TaskPage"
       },
       "reconcile_effects": {
         "parameters": [
@@ -6443,6 +6655,12 @@
             "default": "None"
           },
           {
+            "name": "context",
+            "kind": "KEYWORD_ONLY",
+            "type": "ModelCallContext | None",
+            "default": "None"
+          },
+          {
             "name": "kwargs",
             "kind": "VAR_KEYWORD",
             "type": "Any"
@@ -6483,6 +6701,12 @@
             "name": "tools",
             "kind": "POSITIONAL_OR_KEYWORD",
             "type": "None | list[dict]",
+            "default": "None"
+          },
+          {
+            "name": "context",
+            "kind": "KEYWORD_ONLY",
+            "type": "ModelCallContext | None",
             "default": "None"
           },
           {

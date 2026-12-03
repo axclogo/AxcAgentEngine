@@ -15,6 +15,7 @@ from .declarations import CAPABILITY_DECLARATIONS, TOOL_DECLARATIONS
 class PTCPlugin(ExecutionStrategyPlugin):
 	manifest = load_manifest(Path(__file__).with_name("manifest.json"), entrypoint="behavior")
 	services = (PROGRAM_LOOP_FACTORY,)
+	required_resources = ("program.executor",)
 	tool_declarations = TOOL_DECLARATIONS
 	capability_declarations = CAPABILITY_DECLARATIONS
 	config_schema = config_schema(
@@ -30,7 +31,7 @@ class PTCPlugin(ExecutionStrategyPlugin):
 
 	def initialize(self, config: dict, plugin_ctx: PluginContext) -> None:
 		super().initialize(config, plugin_ctx)
-		self.executor = plugin_ctx.resources.require("program.executor", ProgramExecutor)
+		self.executor = plugin_ctx.resources.require(self.required_resources[0], ProgramExecutor)
 		self.settings = {field.key: config.get(field.key, field.default) for field in self.config_schema.fields}
 		if any(type(value) is not int or value < 1 for value in self.settings.values()):
 			raise ValueError("Program limits must be positive integers")

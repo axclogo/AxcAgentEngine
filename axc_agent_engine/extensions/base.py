@@ -72,6 +72,7 @@ class BasePlugin:
 	config_schema: PluginConfigSchema | dict | None = None
 	tool_declarations: ClassVar[tuple[ToolDeclaration, ...]] = ()
 	capability_declarations: ClassVar[tuple[CapabilityDeclaration, ...]] = ()
+	required_resources: ClassVar[tuple[str, ...]] = ()
 	host_operations: ClassVar[tuple[str, ...]] = ()
 	exclusive_host_operations: ClassVar[tuple[str, ...]] = ()
 	dynamic_tools: ClassVar[bool] = False

@@ -8,6 +8,7 @@ from axc_agent_engine.extensions.events import EventType
 from axc_agent_engine.extensions.execution import ExecutionConfig, ExecutionContext
 from axc_agent_engine.extensions.schema import LLMMessage, LLMResponse, LLMStreamChunk, LLMUsage
 from axc_agent_engine.extensions.stream_sink import QueueStreamSink
+from axc_agent_engine.host import ModelCallContext
 from axc_agent_engine.plugins.runtime.agent_runtime.plugin_manager import PluginManager
 from axc_agent_engine.plugins.runtime.model_runtime.caller import LLMCaller, StreamEventEmitter, StreamUsageReporter
 
@@ -55,7 +56,12 @@ async def test_sync_response_cache_hit_and_llm_options_are_forwarded(monkeypatch
 
 	assert message["content"] == "ok"
 	assert provider.chat_calls[0][0] == [{"role": "user", "content": "hi"}]
-	assert provider.chat_calls[0][2] == {"thinking": "auto", "parallel_tool_calls": True, "temperature": 0.2}
+	assert provider.chat_calls[0][2] == {
+		"thinking": "auto",
+		"parallel_tool_calls": True,
+		"temperature": 0.2,
+		"context": ModelCallContext("conversation"),
+	}
 	assert [event.type for event in events] == [EventType.CACHE_HIT, EventType.COST_UPDATE]
 	assert events[0].metadata == {"cached_tokens": 1, "cache_type": "prompt"}
 

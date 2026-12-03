@@ -36,6 +36,8 @@ answer = await agent.run("你好")
 | 方法 / 属性 | 返回 | 异常与条件 | 副作用 |
 | --- | --- | --- | --- |
 | `create_host(*, resources=None, concurrency=None, plugin_registry=None, runtime_plugins=(), services=None)` | `Host` | 配置或依赖不完整失败；同步装配部分失败抛 `RuntimeInitializationError`，带可回收资源 | 装配基础运行插件；不调用模型 |
+| `host.validate_agent_config(config: dict[str, Any])` | `list[AgentConfigIssue]` | 配置错误返回 path/code/message；非法插件注册元数据仍抛错 | 只校验，不加载；无 IO |
+| `host.is_run_active(run_id)` | `bool` | 非空字符串 ID，否则 `InvalidArgumentError`；未知或已释放返回 False | 只读，包括等待执行槽、执行及取消清理中的运行 |
 | `host.load_agent_template(yaml_path: str \| Path)` | `AgentTemplate` | 路径为非空 str 或 pathlib.Path，否则 `InvalidArgumentError`；YAML/引用提示词文件缺失 `NotFoundError`；目录路径 `InvalidArgumentError`；非 UTF-8 `ConfigError`；YAML/字段非法 `SchemaError`；其他读取 IO 故障 `HostActionRequiredError`，保留路径与 cause | 读取配置；不执行模型，不创建 Agent |
 | `await template.instantiate(*, models, mounts=None, metadata=None, overrides=None)` | `Agent` | 已关闭 Host/重名：`StateConflictError`；metadata 非 dict：`InvalidArgumentError`；非法覆盖：`SchemaError`；模型/插件配置：`ConfigError`；插件声明/初始化：`PluginInitError`；服务缺失可为 `MissingServiceError` 或基座依赖校验 `ValueError`；回滚失败与原错误组成 BaseExceptionGroup | 初始化插件、绑定会话和工具，登记 Agent；失败回滚 |
 | `host.get_agent(name)` | `Agent` | 不存在：`NotFoundError`；非法标识：`InvalidArgumentError` | 无 |
@@ -46,6 +48,10 @@ answer = await agent.run("你好")
 | `await host.close()` | `None` | 活动运行/宿主操作内部关闭其所属 Host：`StateConflictError`；清理失败传播，多个失败可组成 BaseExceptionGroup；再次调用重试失败资源 | 停止运行和任务工作，关闭自有插件；不接管注入模型/外部数据库 |
 | `host.tasks` | `TaskRuntime` | 未挂载 task_runtime：`MissingServiceError` | 无；任务方法见下表 |
 | `host.events` | `asyncio.Queue[Event]` | `await get()` 在空队列时等待；`get_nowait()` 空队列抛 `asyncio.QueueEmpty` | 消费宿主级通知；不会重新执行运行 |
+
+`validate_agent_config` 接收已解析的配置字典，返回不可变 `AgentConfigIssue(path, code, message)` 列表；空列表表示静态校验通过。`path` 是字符串/索引组成的 tuple。顶层和 runtime 使用同一 AgentConfig schema，插件使用注册表的配置 schema，并复用策略选择及依赖检查；每个插件配置阶段报告首个错误，各插件可同时报告。不会调用工厂、initialize、模型或读取 system_prompt_file；资源存在性、插件 initialize 中的业务检查与真实装配仍在 instantiate 时执行。不能据此声称外部资源已就绪。
+
+`is_run_active` 查询当前 Host 的进程内占用，不查询历史检查点，也不证明运行健康或交付成功。调用取消后，在清理完成前仍可为 True；流迭代器尚未消费时不占用运行 ID。
 
 插件注册表由应用创建并保留 `registry` 变量，通过 `create_host(plugin_registry=registry)` 交给 Host。修改注册表不热替换已加载 Agent 的插件；普通 Host 不提供插件注册表查询属性。
 
@@ -154,19 +160,20 @@ async for event in agent.stream_run("检查报告", session_id="review", options
 | `execute_tasks(task_ids)` | `list[TaskRecord]` | 与 execute_task 相同；任一失败传播，其他任务已产生的副作用仍保留 | 并发执行 |
 | `wait_task(task_id, *, timeout_seconds=None)` | `TaskRecord` | 非法期限：`InvalidTaskError`；缺任务：`TaskNotFoundError`；0 < 有限期限 ≤ 86400 秒；仅自身等待期限到达抛 `TaskWaitTimeoutError`，自定义验收器/工具的 `TimeoutError` 原样传播 | 驱动可执行工作并等待；可返回失败/blocked 记录，不保证 accepted；None 无限等待，超时不撤销任务 |
 | `get_task(task_id)` / `find_task(task_id)` | `TaskRecord` / `TaskRecord \| None` | get 缺失 `TaskNotFoundError`；find 仅缺失返回 None，存储故障不吞掉 | 只读 |
+| `list_tasks(query: TaskQuery \| None = None)` | `TaskPage` | 非法 query：`InvalidTaskError`；关闭：`TaskConflictError`；存储故障传播 | 只读，过滤及游标规则见任务指南 |
 | `get_task_events(task_id, *, after_sequence=0)` | `list[TaskEvent]` | 缺任务：`TaskNotFoundError`；游标非非负整数：`InvalidTaskError` | 只读持久事件，返回严格晚于游标的记录 |
 | `check_requirements(task_id)` | `RequirementCheck` | 不存在：`TaskNotFoundError` | 只读任务和依赖所引用的版本及最新版；用 is_current 判断 |
 | `cancel_task(task_id, *, expected_version, reason)` | `TaskRecord` | 旧版本/不允许状态：`TaskConflictError`；非法输入：`InvalidTaskError`；缺任务：`TaskNotFoundError` | 持久请求后通知 worker 取消，不等待清理；未知写入保持 blocked，退出清理错误由执行/worker/关闭等待方观察 |
 | `reconcile_effects(task_id, *, expected_version, resolution)` | `TaskRecord` | 非 EffectResolution：`InvalidTaskError`；缺任务：`TaskNotFoundError`；状态/版本/尝试预算或过时需求冲突：`TaskConflictError`；子任务未核对：`TaskHostActionRequiredError` | 写入宿主核实后的效果处置，不凭空证明外部事实 |
 | `recover_tasks()` | `list[TaskRecord]` | 存储/资源错误传播；根核对自身期限到达为 `ExecutionTimeoutError`，宿主回调的 TimeoutError 原样传播 | 回收过期租约、记录中断、按规则进行只读核对 |
-| `run_workers(*, poll_interval_seconds=0.1)` | 持续运行，结束返回 `None` | 间隔不满足 0 < 秒数 ≤ 60（含非数值）：`InvalidTaskError`；关闭：`TaskConflictError`；worker 执行/退出清理异常原样传播 | 消费持久任务队列；由取消/Host 关闭停止 |
+| `run_workers(*, poll_interval_seconds=0.1)` | 持续运行，结束返回 `None` | 间隔不满足 0 < 秒数 ≤ 60（含非数值）：`InvalidTaskError`；关闭：`TaskConflictError`；已记录的 Agent 尝试失败不结束循环；调度、存储、验收、核对及退出清理故障原样传播 | 消费持久任务队列；由取消/Host 关闭停止 |
 | `release_workspace(task_id, *, attempt_id)` | `WorkspaceRecord` | 缺任务/尝试：`TaskNotFoundError`；活跃/并发释放：`TaskConflictError`；未知效果：`TaskHostActionRequiredError`；缺提供者：`MissingServiceError`；清理异常传播 | 先持久预约 releasing，再删除工作树并标记 released；失败保留 releasing 供宿主核查，保留不可变产物 |
 | `requirements.create(requirement)` | `RequirementRevision` | 非本 scope 或非首版：`InvalidTaskError`；已有同版本（即使内容相同）：`TaskConflictError` | 持久保存第 1 版 |
 | `requirements.revise(requirement, *, expected_revision)` | `RequirementRevision` | 非法 scope/版本增量：`InvalidTaskError`；需求缺失：`TaskNotFoundError`；expected_revision 过时：`TaskConflictError` | 保存下一版，使受影响未终结任务失效；历史 accepted 结论保留 |
 | `requirements.get_latest(requirement_id)` | `RequirementRevision` | 不存在：`TaskNotFoundError` | 只读最新版本 |
 | `requirements.get_revision(requirement_id, *, revision)` | `RequirementRevision` | revision 非正整数：`InvalidTaskError`；指定版本不存在：`TaskNotFoundError` | 只读指定版本 |
 
-表中任务方法均需 `await`。关闭后 submit_task(s)、execute_task(s)、wait_task、cancel_task、recover_tasks、reconcile_effects、run_workers、release_workspace 抛 `TaskConflictError`，不重新打开服务。`EffectResolution` 仅有 `SAFE_TO_RETRY` 和 `STOP_WITH_KNOWN_EFFECTS`；必须先在外部系统核实再提交结论。`TaskError` 的 code 标明具体任务错误；分类继承通用输入、缺失、冲突、需宿主处理与超时异常，参见 [任务指南](TASK_RUNTIME.md)。
+表中任务方法均需 `await`。关闭后 list_tasks、submit_task(s)、execute_task(s)、wait_task、cancel_task、recover_tasks、reconcile_effects、run_workers、release_workspace 抛 `TaskConflictError`，不重新打开服务。`EffectResolution` 仅有 `SAFE_TO_RETRY` 和 `STOP_WITH_KNOWN_EFFECTS`；必须先在外部系统核实再提交结论。`TaskError` 的 code 标明具体任务错误；分类继承通用输入、缺失、冲突、需宿主处理与超时异常，参见 [任务指南](TASK_RUNTIME.md)。
 
 <a id="registry-model-contract"></a>
 
@@ -260,6 +267,8 @@ Pydantic 继承的 `model_construct`、`model_rebuild`、`model_json_schema`、`
 
 | 构造入口 | 异常与条件 | 副作用 |
 | --- | --- | --- |
+| `ModelCallContext(purpose)` | 非空白字符串，否则 `InvalidArgumentError` | 不可变调用用途，不发起模型请求 |
+| `AgentConfigIssue(path, code, message)` | Python 参数约束，无额外业务检查 | 不可变配置诊断 |
 | `HostServices(...)` | 无业务校验异常；只有列出的资源字段 | 保存宿主资源引用，不关闭或连接资源 |
 | `ConcurrencyConfig(...)` | 并发非正整数、期限非有限正数：`InvalidArgumentError`；None 不限 | 保存准入配置 |
 | `RunOptions(...)` | 非法 run_id/stream/正整数空闲期限/交互通道、非 dict 选项或 metadata 内 run_id：`InvalidArgumentError` | 保存一次运行的配置 |
@@ -267,7 +276,7 @@ Pydantic 继承的 `model_construct`、`model_rebuild`、`model_json_schema`、`
 | `LLMConfig(...)` | 模型名、温度、token/并发/RPM/期限约束非法：`InvalidArgumentError` | 保存模型配置；不发送请求 |
 | `LLMMessage(...)` | 非法 role：`InvalidArgumentError`；不逐一校验所有消息负载字段 | 复制 tool_calls |
 | `Checkpoint(...)` | 空身份/kind、非非负整数 sequence、非 Enum status、非 dict state/metadata：`InvalidArgumentError` | 复制 state/metadata；不保存快照 |
-| `TaskResources(...)` | scope/worker_id 非法、缺 store/artifacts/verifiers、非正整数 max_concurrent、非 callable run_options：`InvalidTaskError` | 保存显式资源；不自动创建数据库/工作区 |
+| `TaskResources(...)` | scope/worker_id 非法、缺 store/artifacts/verifiers、非正整数 max_concurrent、非 callable run_options/agent_resolver：`InvalidTaskError` | 保存显式资源；不自动创建数据库/工作区 |
 | `WorkspaceHandle(...)` | contains_effects 非 bool：`InvalidArgumentError` | 声明已交付资源的身份；不创建目录 |
 | `CommandSpec(...)` | 互斥执行形式、空 argv/command/cwd、非法 timeout：`InvalidArgumentError` | 描述命令；不执行 |
 | `ToolCatalog(_items)` | 无构造时业务异常；_items 为 ToolDescription 元组 | 保存只读目录快照；普通宿主通过 agent.tools 获取 |
@@ -275,7 +284,7 @@ Pydantic 继承的 `model_construct`、`model_rebuild`、`model_json_schema`、`
 
 “其余”包括 RunCancellation、AgentDescription、StrategyDescription、ToolDescription、LLMResponse、LLMStreamChunk、LLMUsage、ToolNameMappingConfig、Event、Session、RewindResult、CompactionState、CheckpointStoreStats、ForkedRun、ForkFailure、ForkCleanupResult、TaskRunIdentity、VerificationInput、ArtifactLifetime、ArtifactStats、ArtifactCollectionResult、ArtifactRead、ArtifactSearchMatch、ToolArtifactRef、PolicyRequest、PolicyDecision、AuditEvent、CommandResult、InputProviderResult。ArtifactLifetime 的期限选择及 durable 处理在 ArtifactStore 写入时应用，不在 DTO 构造时校验。
 
-`name in registry` 返回 bool，无状态变更；它不是严格 get 查询。`Verifier(VerificationInput)` 与 `TaskRunOptionsFactory(TaskRunIdentity)` 是宿主实现的 callable 类型约定，不能直接实例化来得到默认实现。
+`name in registry` 返回 bool，无状态变更；它不是严格 get 查询。`TaskAgentResolver(agent_name)` 是返回 Agent 的异步回调；`Verifier(VerificationInput)` 与 `TaskRunOptionsFactory(TaskRunIdentity)` 是宿主实现的 callable 类型约定，不能直接实例化来得到默认实现。
 
 <a id="property-contract"></a>
 
@@ -379,3 +388,11 @@ agent = await template.instantiate(
 该本地适配器不提供系统安全隔离。宿主可实现 `ProgramExecutor.run(request, dispatch)`，在自己的隔离环境执行 Python，通过 `dispatch` 调用注册工具，返回 `ProgramResult(stdout, stderr, exit_code)`。返回或抛错前必须结束所有程序和 dispatch 工作，取消不能遗留后台调用。引擎不关闭宿主持有的执行器。完整预算、工具 SDK、检查点和失败条件见各插件说明。
 
 宿主可以从注册表读取五个插件的配置 schema；其 `description` 与清单说明包含工作方式、模式区别、侧重点和适用场景，适合直接展示到五选一界面。选择模式不会自动授予文件、网络或代码执行权限。
+
+## 插话拒绝与模型调用上下文
+
+`Agent.send_message` 的状态冲突使用 `MessageDeliveryError(StateConflictError)`，通过 `.code: MessageDeliveryCode` 判断：`CLOSED="closed"`、`FULL="full"`、`OWNERSHIP_MISMATCH="ownership_mismatch"`、`MESSAGE_ID_CONFLICT="message_id_conflict"`。同 ID 同正文仍返回原回执；找不到运行仍抛 NotFoundError。宿主无需解析异常文本。正文和取消原因允许多行、Unicode 和空格，只拒绝非字符串及纯空白，不做标识格式处理。
+
+`LLMProvider.chat(messages, tools=None, *, context: ModelCallContext | None=None, **kwargs)` 和 `stream` 使用同一上下文参数。引擎主调用（含流式、重试及显式 fallback）传 `purpose="conversation"`；辅助调用原样传用途，如 `context.summarizer`、`context.tool_summary`、`memory.plugin`、`planning.observer`、`planning.replanner`、`eo.evaluate`。插件可提供自己的非空用途名称。宿主供应方可以据此选模型或记账；引擎不创建供应商客户端或接管凭据。上下文独立于 model_options，不能用 model_options 覆盖引擎用途。直接调用客户端而未传 context 时为 None；OpenAIClient 消费此本地参数、不写入 HTTP 请求体，RateLimitedProvider 原样转交。
+
+`ApprovalRequest.risk_level` 必填，取 `safe / moderate / dangerous / blocked`。HumanInTheLoop 在工具实际调用时使用声明的 tool.risk_level 作为基线，通过已挂载 RISK_CLASSIFIER 按名称和实际参数分类；官方分类器只向更高风险提升，包含 shell 命令检查和参数规则。阈值决定是否产生请求；auto_approve 是显式免审批配置。风险不是能力授权，审批不能解除其他策略的禁止。外部交互请求发起方也必须提供有效等级，缺失/非法值在发布前抛 InvalidArgumentError；不会默认为 safe。

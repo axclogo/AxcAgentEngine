@@ -1,8 +1,8 @@
 """Public versioned project contracts. 公开的版本化项目契约。"""
 
-from typing import Literal, Protocol, Self, runtime_checkable
+from typing import Annotated, Literal, Protocol, Self, runtime_checkable
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
 
 from axc_agent_engine.kernel import ServiceKey
 from axc_agent_engine.plugins.media.media_processing.contracts import CropRegion, Timeline
@@ -161,3 +161,92 @@ class ProjectPort(Protocol):
 
 
 PROJECTS = ServiceKey[ProjectPort]("video.projects.v1", ProjectPort)
+
+
+class PatchOperation(Document):
+	model_config = ConfigDict(extra="ignore")
+	path: str = Field(pattern=r"^(?:/(?:[^~]|~[01])*)*$")
+
+
+class PatchValue(PatchOperation):
+	op: Literal["add", "replace", "test"]
+	value: JsonValue
+
+
+class PatchRemove(PatchOperation):
+	op: Literal["remove"]
+
+
+class PatchTransfer(PatchOperation):
+	op: Literal["move", "copy"]
+	from_: str = Field(alias="from", pattern=r"^(?:/(?:[^~]|~[01])*)*$")
+
+
+JsonPatchOperation = Annotated[PatchValue | PatchRemove | PatchTransfer, Field(discriminator="op")]
+
+
+class EditCommand(Document):
+	protocol: Literal["axc.video.edit/1"] = "axc.video.edit/1"
+	command_id: str = Field(min_length=1)
+	project_id: str = Field(min_length=1)
+	expected_revision: int = Field(ge=1, strict=True)
+	actor: str = Field(min_length=1)
+	action: Literal["apply", "undo", "redo"]
+	patch: tuple[JsonPatchOperation, ...] = ()
+	target_command_id: str | None = Field(default=None, min_length=1)
+
+	@model_validator(mode="after")
+	def action_payload(self) -> Self:
+		if self.action == "apply" and (not self.patch or self.target_command_id is not None):
+			raise ValueError("Apply requires a patch and no target_command_id")
+		if self.action != "apply" and (self.patch or self.target_command_id is None):
+			raise ValueError("Undo/redo requires target_command_id and no patch")
+		return self
+
+
+class EditReceipt(Document):
+	protocol: Literal["axc.video.edit/1"] = "axc.video.edit/1"
+	command_id: str
+	project_id: str
+	actor: str
+	action: Literal["apply", "undo", "redo"]
+	target_command_id: str | None
+	base_revision: int = Field(ge=1)
+	revision: int = Field(ge=2)
+	patch: tuple[dict[str, JsonValue], ...]
+	inverse: tuple[dict[str, JsonValue], ...]
+
+
+class EditState(Document):
+	protocol: Literal["axc.video.edit/1"] = "axc.video.edit/1"
+	current: Revision
+	undo_command_id: str | None
+	redo_command_id: str | None
+
+
+@runtime_checkable
+class ProjectEditingPort(Protocol):
+	def edit(self, command: EditCommand) -> EditReceipt: ...
+	def edit_state(self, project_id: str) -> EditState: ...
+	def edit_history(self, project_id: str, after_revision: int = 0, limit: int = 100) -> tuple[EditReceipt, ...]: ...
+
+
+EDITING = ServiceKey[ProjectEditingPort]("video.project_editing.v1", ProjectEditingPort)
+
+
+def editing_protocol() -> dict:
+	return {
+		"protocol": "axc.video.edit/1",
+		"patch_standard": "https://www.rfc-editor.org/rfc/rfc6902",
+		"pointer_standard": "https://www.rfc-editor.org/rfc/rfc6901",
+		"patch_operations": ["add", "remove", "replace", "move", "copy", "test"],
+		"time_unit": "seconds",
+		"source_reference": "project_asset_id",
+		"undo_policy": "shared_linear_history",
+		"schemas": {
+			"project": Project.model_json_schema(),
+			"command": EditCommand.model_json_schema(),
+			"receipt": EditReceipt.model_json_schema(),
+			"state": EditState.model_json_schema(),
+		},
+	}

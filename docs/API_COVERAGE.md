@@ -642,6 +642,25 @@ Git prepare 取消/失败只回收本次独占创建且未交付的目录；清�
 | `CapabilityDeclaration.__init__` | [SDK](SDK.md#tool-declaration-contract) | [x] |
 | `PluginDeclaration.__init__` | [SDK](SDK.md#tool-declaration-contract) | [x] |
 
+| `AgentConfigIssue.__init__` | [SDK](SDK.md#constructor-contract) | [x] |
+| `Host.is_run_active` | [SDK](SDK.md#host-contract) | [x] |
+| `Host.validate_agent_config` | [SDK](SDK.md#host-contract) | [x] |
+| `ModelCallContext.__init__` | [SDK](SDK.md#constructor-contract) | [x] |
+| `TaskAgentResolver.__call__` | [SDK](SDK.md#constructor-contract) | [x] |
+| `TaskPage.__init__` | [SDK](SDK.md#task-data-contract) | [x] |
+| `TaskPage.model_copy` | [SDK](SDK.md#task-data-contract) | [x] |
+| `TaskPage.model_dump` | [SDK](SDK.md#task-data-contract) | [x] |
+| `TaskPage.model_dump_json` | [SDK](SDK.md#task-data-contract) | [x] |
+| `TaskPage.model_validate` | [SDK](SDK.md#task-data-contract) | [x] |
+| `TaskPage.model_validate_json` | [SDK](SDK.md#task-data-contract) | [x] |
+| `TaskQuery.__init__` | [SDK](SDK.md#task-data-contract) | [x] |
+| `TaskQuery.model_copy` | [SDK](SDK.md#task-data-contract) | [x] |
+| `TaskQuery.model_dump` | [SDK](SDK.md#task-data-contract) | [x] |
+| `TaskQuery.model_dump_json` | [SDK](SDK.md#task-data-contract) | [x] |
+| `TaskQuery.model_validate` | [SDK](SDK.md#task-data-contract) | [x] |
+| `TaskQuery.model_validate_json` | [SDK](SDK.md#task-data-contract) | [x] |
+| `TaskRuntime.list_tasks` | [SDK](SDK.md#task-contract) | [x] |
+
 ## 插件对宿主开放的能力
 
 本节、主宿主门面及下述 sidecar 应用包共同构成冻结范围。插件专属能力唯一入口为 `plugins.<分类路径>.<插件目录>.host` 的显式 `__all__`；注册类继续从 `axc_agent_engine.host` 导入，不在各插件 host 重复导出。分类目录可任意嵌套，清单 ID 独立于模块路径；以下表格记录当前确切导入位置。宿主 host 导出不自动成为跨插件服务协议，插件间仍须声明公共契约与服务依赖。底层协议及私有实现的物理路径不是宿主契约。冻结包括名称、输入字段、签名、默认值、返回、异常和副作用；版本号不变。
@@ -722,3 +741,12 @@ sidecar 根为命名空间，不再聚合应用符号。以下各应用包 `__al
 | `LocalPythonProgramExecutor.run` | [程序资源](API_COVERAGE.md#program-execution-contract) | [x] |
 
 任务工作区的 `WorkspaceHandle.program_executor` 可提供专属程序执行器；`GitWorktreeProvider(..., program_executor_factory=...)` 按契约和工作区根路径创建它。任务程序不使用 Agent 全局 mount 绕过工作区资源要求。`contains_effects` 仍是宿主对隔离范围的明确保证，本地适配器不能据此自动宣称隔离。
+
+## 视频项目与协作编辑专属宿主接口
+
+新增编辑协议按本次授权开放；下列模块及 DTO/方法纳入插件宿主契约快照，主门面不重复导出。返回、异常、事务及资源归属见[项目插件契约](../axc_agent_engine/plugins/video/video_project/README.zh-CN.md#编辑器无关的编辑协议)。行为类的构造与注册 ID 属于宿主边界，生命周期 hook 归插件开发契约。
+
+| 公开模块 | 显式导出 |
+| --- | --- |
+| `axc_agent_engine.plugins.video.video_project.host` | `EDITING`、`PROJECTS`、`Annotation`、`Asset`、`Character`、`Clip`、`EditCommand`、`EditReceipt`、`EditState`、`Project`、`ProjectEditingPort`、`ProjectPort`、`Revision`、`SQLiteProjectStore`、`Scene`、`Shot`、`VideoProjectPlugin`、`editing_protocol`、`project_editing_plugin`、`project_plugin` |
+| `axc_agent_engine.plugins.video.video_editing.host` | `VideoEditingPlugin` |

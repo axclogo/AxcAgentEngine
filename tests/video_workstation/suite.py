@@ -15,7 +15,7 @@ from axc_agent_engine.plugins.media.media_processing.host import FFmpegProcessor
 from axc_agent_engine.plugins.media.media_review.host import review_plugin
 from axc_agent_engine.plugins.media.media_workflow.host import WORKFLOWS, SQLiteRecipeStore, workflows_plugin
 from axc_agent_engine.plugins.video.video_production.host import PRODUCTION, SQLiteProductionStore, production_plugin
-from axc_agent_engine.plugins.video.video_project.host import SQLiteProjectStore, project_plugin
+from axc_agent_engine.plugins.video.video_project.host import SQLiteProjectStore, project_editing_plugin, project_plugin
 from tests.video_workstation.conftest import FixtureProvider
 
 
@@ -60,6 +60,7 @@ async def open_media_suite(root, *, provider=None, registry=None):
 			assets_plugin(assets),
 			workflows_plugin(recipes),
 			project_plugin(projects),
+			project_editing_plugin(projects),
 			review_plugin(),
 			production_plugin(productions),
 		),

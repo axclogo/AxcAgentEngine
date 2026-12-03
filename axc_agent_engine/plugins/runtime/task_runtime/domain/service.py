@@ -28,6 +28,8 @@ from axc_agent_engine.plugins.runtime.task_runtime.models import (
 	TaskContract,
 	TaskEvent,
 	TaskLease,
+	TaskPage,
+	TaskQuery,
 	TaskRecord,
 	TaskResult,
 	TaskStatus,
@@ -89,6 +91,11 @@ class TaskService:
 			return [tx.task(item.contract.task_id) for item in snapshots]
 
 		return await self.store.transact(self.scope_id, apply)
+
+	async def query_tasks(self, query: TaskQuery) -> TaskPage:
+		if not isinstance(query, TaskQuery):
+			raise InvalidTaskError(TaskErrorCode.INVALID_CONTRACT, "query must be TaskQuery")
+		return await self.store.read(self.scope_id, lambda tx: _query_tasks(tx, query))
 
 	async def list_tasks(self) -> list[TaskRecord]:
 		return await self.store.read(self.scope_id, lambda tx: tx.tasks())
@@ -381,3 +388,22 @@ def _require_artifact_authority(tx: TaskTransaction, record: TaskRecord, result:
 		owned = (ref.producer_task_id, ref.producer_attempt_id) == (result.task_id, result.attempt_id)
 		if not owned and ref not in allowed:
 			raise InvalidTaskError(TaskErrorCode.FORBIDDEN, "Result artifact is outside inherited authority")
+
+
+def _query_tasks(tx: TaskTransaction, query: TaskQuery) -> TaskPage:
+	items = []
+	after = query.after
+	while page := tx.select_tasks(tuple(query.statuses), after):
+		for record in page:
+			contract = record.contract
+			if query.parent_task_id is not None and contract.parent_task_id != query.parent_task_id:
+				continue
+			if query.roots_only and contract.parent_task_id is not None:
+				continue
+			if query.agent_name is not None and contract.agent_name != query.agent_name:
+				continue
+			if len(items) == query.limit:
+				return TaskPage(items=tuple(items), next_cursor=items[-1].contract.task_id)
+			items.append(record)
+		after = page[-1].contract.task_id
+	return TaskPage(items=tuple(items))

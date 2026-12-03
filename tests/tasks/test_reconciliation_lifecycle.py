@@ -166,14 +166,14 @@ def test_approval_receipts_require_consistent_request_identity():
 			ReconciliationApproval(**args)
 
 
-def test_task_options_reject_wrong_type_and_identity_override():
+async def test_task_options_reject_wrong_type_and_identity_override():
 	identity = TaskRunIdentity("scope", "task", "task", "attempt", "run", "reconciliation")
 	with pytest.raises(InvalidTaskError, match="RunOptions"):
 		AgentTaskExecutor(lambda name: None, lambda value: None)._options(identity)
 	with pytest.raises(ValueError, match="identity"):
 		AgentTaskExecutor(lambda name: None, lambda value: RunOptions(run_id="other"))._options(identity)
 	with pytest.raises(TaskError, match="Agent not registered"):
-		AgentTaskExecutor(lambda name: None).require_agent("missing")
+		await AgentTaskExecutor(lambda name: None).require_agent("missing")
 
 
 async def test_reconciliation_requires_binding_and_trusted_approval_state(service):

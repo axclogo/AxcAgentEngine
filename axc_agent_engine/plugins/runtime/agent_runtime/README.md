@@ -33,3 +33,5 @@ An input provider is authoritative for the messages sent to the model. Returning
 ## Host entry point
 
 Import ordinary host construction, resource contracts and run operations only from `axc_agent_engine.host`; no extra plugin-specific host interface is required. Runtime factories and service composition in this directory belong to plugin development, not a second ordinary host API. Access tasks through `host.tasks`, without constructing the domain runtime directly.
+
+`Host.validate_agent_config(dict)` returns structured `AgentConfigIssue` values without loading Agents, invoking factories or reading referenced files. It shares configuration schemas, dependency and strategy-selection rules with loading; resource and initialize-time checks remain in instantiate. `Host.is_run_active(run_id)` is a read-only, process-local query covering admission through cleanup, including queued runs. Follow-up rejection uses `MessageDeliveryError.code` (closed, full, ownership_mismatch, message_id_conflict). Plugin declarations expose kind, required_services from the manifest, and required_resources; introspection never constructs plugins.

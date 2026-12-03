@@ -2,7 +2,7 @@
   "schema_version": 1,
   "id": "media_generation",
   "name": "Media Generation",
-  "description": "Explicit optional media generation service and Agent tools.",
+  "description": "Media generation jobs and batches: exact quotes, host-authorized budgets, provider receipts and cancellation. Agent tools handle proposals and authorized execution; hosts own authorization, providers and files. 单作业与批次共用生成账本：精确报价、预算预留、供应商回执及取消。Agent 仅提出报价并推进已授权作业，费用授权、供应商和文件资源归宿主。",
   "version": "1.0.0",
   "entrypoints": {
     "runtime": {
@@ -18,7 +18,8 @@
       "dependencies": [],
       "provides": [],
       "requires": [
-        "media.generation.v1"
+        "media.generation.v1",
+        "media.generation.batches.v1"
       ]
     },
     "batches_runtime": {

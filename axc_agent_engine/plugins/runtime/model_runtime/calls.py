@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 from axc_agent_engine.extensions.errors import ProviderContractError
 from axc_agent_engine.extensions.events import Event, EventType
 from axc_agent_engine.extensions.model_calls import bind_model_services
+from axc_agent_engine.extensions.model_provider import ModelCallContext
 from axc_agent_engine.extensions.schema import LLMResponse
 from axc_agent_engine.plugin_support.context_budget import assert_context_budget
 
@@ -49,7 +50,7 @@ async def auxiliary_text(model, prompt: str, *, purpose: str, **kwargs) -> str:
 
 		await current_execution_hooks().guard()
 	started = time.monotonic()
-	response = await model.chat(messages, **kwargs)
+	response = await model.chat(messages, context=ModelCallContext(purpose), **kwargs)
 	if not isinstance(response, LLMResponse):
 		raise TypeError("Auxiliary models must return LLMResponse text without tool calls")
 	if bound is not None:

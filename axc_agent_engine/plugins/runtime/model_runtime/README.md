@@ -36,3 +36,5 @@ Plugin clients of `MODEL_CALLER_FACTORY` may pass a `StreamSink` to receive live
 ## Host entry point
 
 Import ordinary host construction, resource contracts and run operations only from `axc_agent_engine.host`; no extra plugin-specific host interface is required. Runtime factories and service composition in this directory belong to plugin development, not a second ordinary host API. Access tasks through `host.tasks`, without constructing the domain runtime directly.
+
+Providers receive the public ModelCallContext through the context keyword on chat/stream. Main calls use purpose="conversation"; auxiliary calls preserve their purpose (summaries, observations, memory extraction, etc.). Retries, explicit fallback and RateLimitedProvider preserve it. OpenAIClient consumes context locally and never sends it as an API parameter. The host owns purpose-based routing and accounting. Direct client calls may omit context; engine model_options cannot replace it.

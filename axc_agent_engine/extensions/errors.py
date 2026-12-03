@@ -64,6 +64,21 @@ class StateConflictError(AxcError, RuntimeError):
 	"""The object's current state forbids the operation. 对象当前状态不允许此操作。"""
 
 
+class MessageDeliveryCode(StrEnum):
+	CLOSED = "closed"
+	FULL = "full"
+	OWNERSHIP_MISMATCH = "ownership_mismatch"
+	MESSAGE_ID_CONFLICT = "message_id_conflict"
+
+
+class MessageDeliveryError(StateConflictError):
+	"""A structured rejection of follow-up input. 具有稳定原因码的插话拒绝。"""
+
+	def __init__(self, code: MessageDeliveryCode, message: str) -> None:
+		super().__init__(message)
+		self.code = MessageDeliveryCode(code)
+
+
 class HostActionRequiredError(AxcError, RuntimeError):
 	"""The host must resolve an external outcome or resource failure. 宿主须核对外部结果或处理资源故障。"""
 

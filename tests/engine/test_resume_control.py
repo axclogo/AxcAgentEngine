@@ -209,7 +209,7 @@ async def test_cancel_while_waiting_for_slot_releases_run_claim(tmp_path):
 			state={"system_prompt": "", "state_version": 1, "strategy": "react", "metadata": {"session_id": "same"}},
 		)
 	)
-	async with host(tmp_path, {"react": {"enabled": True}}, model, store) as (_, agent):
+	async with host(tmp_path, {"react": {"enabled": True}}, model, store) as (engine, agent):
 		blocker = asyncio.create_task(
 			collect(agent.stream_run("block", session_id="same", options=RunOptions(run_id="block")))
 		)
@@ -217,9 +217,11 @@ async def test_cancel_while_waiting_for_slot_releases_run_claim(tmp_path):
 		waiting = asyncio.create_task(agent.resume_run("queue"))
 		try:
 			await asyncio.wait_for(queued.wait(), 2)
+			assert engine.is_run_active("queue")
 			waiting.cancel()
 			with pytest.raises(asyncio.CancelledError):
 				await waiting
+			assert not engine.is_run_active("queue")
 		finally:
 			model.release.set()
 			await blocker

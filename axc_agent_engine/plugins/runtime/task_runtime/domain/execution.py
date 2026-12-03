@@ -16,7 +16,11 @@ from axc_agent_engine.plugins.runtime.task_runtime.errors import (
 	TaskNotFoundError,
 )
 from axc_agent_engine.plugins.runtime.task_runtime.models import TaskLease, TaskRecord, TaskResult
-from axc_agent_engine.plugins.runtime.task_runtime.resources import TaskRunIdentity, TaskRunOptionsFactory
+from axc_agent_engine.plugins.runtime.task_runtime.resources import (
+	TaskAgentResolver,
+	TaskRunIdentity,
+	TaskRunOptionsFactory,
+)
 
 
 @dataclass(frozen=True)
@@ -27,26 +31,38 @@ class TaskExecution:
 
 
 class TaskExecutor(Protocol):
-	def require_agent(self, agent_name: str) -> None: ...
+	async def require_agent(self, agent_name: str) -> None: ...
 	async def execute(self, execution: TaskExecution) -> TaskResult: ...
 
 
 class AgentTaskExecutor:
 	"""Preserve terminal semantics and structured output. 保留终止语义和结构化输出。"""
 
-	def __init__(self, agent_getter: Callable[[str], Any], run_options: TaskRunOptionsFactory | None = None) -> None:
+	def __init__(
+		self,
+		agent_getter: Callable[[str], Any],
+		run_options: TaskRunOptionsFactory | None = None,
+		agent_resolver: TaskAgentResolver | None = None,
+	) -> None:
 		self._agent_getter = agent_getter
 		self._run_options = run_options
+		self._agent_resolver = agent_resolver
 
-	def require_agent(self, agent_name: str) -> None:
-		if self._agent_getter(agent_name) is None:
+	async def require_agent(self, agent_name: str) -> None:
+		await self._resolve_agent(agent_name)
+
+	async def _resolve_agent(self, agent_name: str):
+		agent = (
+			self._agent_getter(agent_name) if self._agent_resolver is None else await self._agent_resolver(agent_name)
+		)
+		if agent is None:
 			raise TaskNotFoundError(TaskErrorCode.MISSING_REFERENCE, f"Agent not registered: {agent_name}")
+		return agent
 
 	async def execute(self, execution: TaskExecution) -> TaskResult:
 		from axc_agent_engine.extensions.events import TERMINAL_EVENTS, EventType
 
-		self.require_agent(execution.record.contract.agent_name)
-		agent = self._agent_getter(execution.record.contract.agent_name)
+		agent = await self._resolve_agent(execution.record.contract.agent_name)
 		attempt = execution.record.attempts[-1]
 		stream = agent.stream_run(
 			execution.prepared.prompt,
@@ -106,8 +122,7 @@ class AgentTaskExecutor:
 	async def reconcile(self, binding: TaskBinding) -> None:
 		from axc_agent_engine.extensions.events import TERMINAL_EVENTS, EventType
 
-		self.require_agent(binding.contract.agent_name)
-		agent = self._agent_getter(binding.contract.agent_name)
+		agent = await self._resolve_agent(binding.contract.agent_name)
 		stream = agent.stream_run(
 			binding.required_prompt,
 			session_id=binding.reconciliation_run_id,

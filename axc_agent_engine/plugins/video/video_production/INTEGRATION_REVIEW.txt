@@ -6,8 +6,7 @@ A 项目已经使用引擎，B 项目使用本次媒体/视频能力。不同环
 
 先读 AGENTS.md、docs/README.md、docs/ARCHITECTURE.md、docs/PLUGIN_DEVELOPMENT.md，再读以下新增插件的 README、manifest、contracts 和 host.py：
 media/media_assets：素材导入、元数据、容量、显式历史引用保护。
-media/media_generation：作业、精确报价、预算、原作业核对；另提供批次服务。
-media/media_generation_batches：批次报价、读取、推进、取消的独立 Agent 工具。
+media/media_generation：单作业与批次服务、精确报价、共用预算、原作业核对；统一 Agent 工具，不开放费用授权。
 media/media_processing：FFmpeg 本地处理、多轨、字幕、图片、工程导出；另提供 transforms 服务。
 media/media_transforms：图片、预览、联系表、字幕文件和归档工具。
 media/media_review：技术规则、语义审查器协议、带定位证据的审查报告。

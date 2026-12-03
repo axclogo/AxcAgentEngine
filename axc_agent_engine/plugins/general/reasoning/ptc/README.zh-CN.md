@@ -27,3 +27,5 @@ runtime:
 任务必须由 WorkspaceHandle.program_executor 提供专属执行器；GitWorktreeProvider 可配置 program_executor_factory。不会用 Agent 全局 mount 绕过任务工作区隔离要求。
 
 PTC 不接受延迟原生工具配置：存在 deferred 工具时在模型调用前直接报错。请把需要的工具显式 load，避免工具搜索钩子向 PTC 添加额外原生调用入口。`run_code` 是本模式保留名称，与宿主注册工具冲突时直接报错。
+
+通过 PluginRegistry.get_plugin_declaration 静态查询可得到 kind="strategy"、required_resources=("program.executor",) 和来自清单的 required_services；查询不构造执行器。

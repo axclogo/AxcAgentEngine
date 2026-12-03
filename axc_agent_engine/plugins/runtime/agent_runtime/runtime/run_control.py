@@ -99,3 +99,6 @@ class RunControlRegistry:
 
 	def token(self, run_id: str) -> RunControlToken | None:
 		return self._tokens.get(run_id)
+
+	def is_active(self, run_id: str) -> bool:
+		return run_id in self._claimed or run_id in self._tokens

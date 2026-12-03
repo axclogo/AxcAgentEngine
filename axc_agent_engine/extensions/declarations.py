@@ -70,12 +70,16 @@ class PluginDeclaration:
 	tools: tuple[ToolDeclaration, ...]
 	capabilities: tuple[CapabilityDeclaration, ...]
 	depends_on: tuple[str, ...]
+	kind: Literal["behavior", "strategy"] = "behavior"
+	required_services: tuple[str, ...] = ()
+	required_resources: tuple[str, ...] = ()
 	dynamic_tools: bool = False
 	host_operations: tuple[str, ...] = ()
 	exclusive_host_operations: tuple[str, ...] = ()
 
 	def __post_init__(self) -> None:
 		_validate_label(self.name, "plugin name")
+		self._validate_requirements()
 		for field, item_type in (("tools", ToolDeclaration), ("capabilities", CapabilityDeclaration)):
 			items = getattr(self, field)
 			if not isinstance(items, tuple) or any(not isinstance(item, item_type) for item in items):
@@ -105,3 +109,13 @@ class PluginDeclaration:
 			_validate_label(dependency, "dependency")
 		if not isinstance(self.dynamic_tools, bool):
 			raise PluginInitError(f"Plugin {self.name} dynamic_tools must be a boolean")
+
+	def _validate_requirements(self) -> None:
+		if self.kind not in ("behavior", "strategy"):
+			raise PluginInitError("Plugin kind must be behavior or strategy")
+		for field in ("required_services", "required_resources"):
+			items = getattr(self, field)
+			if not isinstance(items, tuple) or len(set(items)) != len(items):
+				raise PluginInitError(f"{field} must be a tuple of unique names")
+			for name in items:
+				_validate_label(name, field)

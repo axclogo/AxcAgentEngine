@@ -11,3 +11,5 @@ succeeded 只表示配方执行完毕，不代表任务验收。推理和独立�
 公开导出：WORKFLOWS、MediaRecipe、MediaWorkflowPort、RecipeRevision、RecipeRun、RecipeStep、StepReceipt、MediaWorkflowPlugin、SQLiteRecipeStore、workflows_plugin。
 
 宿主方法为 `save_recipe(recipe, expected_revision)` / `read_recipe(id, revision)`。配方和版本 DTO 可序列化 JSON，用于导入导出及复用模板；每次运行绑定新的输出路径。captions 使用 CaptionFileRequest，可把规范化转写结果变为 SRT/VTT/JSON。见[恢复/取消验收](../../../../tests/video_workstation/test_recipes.py)及[字幕文件验收](../../../../tests/video_workstation/test_export_and_regressions.py)。配方推进器不执行模型推理。
+
+注册元数据和接口依赖由 [manifest.json](manifest.json) 定义。

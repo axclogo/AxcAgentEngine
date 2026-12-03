@@ -196,7 +196,7 @@ async def test_release_rejects_active_attempt_and_other_scope(service, workspace
 
 async def test_unknown_file_write_cannot_be_released_or_retried(service, workspace_setup, tmp_path):
 	_, provider, spec = workspace_setup
-	engine = await engine_for(service, provider, tmp_path, [])
+	engine = await engine_for(service, provider, tmp_path, [_response("No supported reconciliation conclusion")])
 
 	async def disconnected(execution):
 		binding = current_binding()
@@ -211,6 +211,7 @@ async def test_unknown_file_write_cannot_be_released_or_retried(service, workspa
 			await engine.capabilities.require(TASKS).execute_task("task")
 		record = await engine.capabilities.require(TASKS).get_task("task")
 		assert record.status == "blocked"
+		assert record.reconciliation_runs[0].status == "no_conclusion"
 		with pytest.raises(TaskHostActionRequiredError, match="unreconciled"):
 			await engine.capabilities.require(TASKS).release_workspace(
 				"task", attempt_id=record.attempts[-1].attempt_id

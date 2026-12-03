@@ -12,6 +12,8 @@ from axc_agent_engine.plugins.runtime.task_runtime.models import (
 	RequirementRevision,
 	TaskContract,
 	TaskEvent,
+	TaskPage,
+	TaskQuery,
 	TaskRecord,
 	TaskSubmission,
 	WorkspaceRecord,
@@ -91,6 +93,8 @@ class TaskRuntime(Protocol):
 	async def wait_task(self, task_id: str, *, timeout_seconds: float | None = None) -> TaskRecord:
 		"""Drive eligible work; None waits indefinitely, deadline raises TaskWaitTimeoutError. 驱动可执行任务；None 无限等待，到期抛超时。"""
 		...
+
+	async def list_tasks(self, query: TaskQuery | None = None) -> TaskPage: ...
 
 	async def get_task(self, task_id: str) -> TaskRecord:
 		"""Read one record; TaskNotFoundError on missing ID. 只读记录；不存在抛 TaskNotFoundError。"""
