@@ -11,7 +11,7 @@ from axc_agent_engine.plugins.general.reasoning.por.planning.planning_service im
 class RoutingDecision:
 	"""Routing decision for a single model response. 单轮 LLM 输出后的运行时路由决策。"""
 
-	action: str  # English: allowed values are final_answer | tool_calls | por_plan. 中文：可选值为 final_answer | tool_calls | por_plan。
+	action: str  # Allowed: final_answer, tool_calls, por_plan. 仅允许这三种动作。
 	plan: Plan | None = None
 
 

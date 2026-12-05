@@ -360,7 +360,8 @@ def validate_result(tx: TaskTransaction, lease: TaskLease, result: TaskResult) -
 		raise TaskHostActionRequiredError(
 			TaskErrorCode.OUTCOME_UNKNOWN,
 			f"Unsettled tool writes prevent result submission: {detail}. "
-			"Reconciliation is required; a superior task must inspect and verify effects with read-only tools, then use reconcile_task. Never repeat writes or assume wait_task settles them.",
+			"Reconciliation is required; a superior task must inspect and verify effects with read-only tools, "
+			"then use reconcile_task. Never repeat writes or assume wait_task settles them.",
 		)
 	expected = {ref.requirement_id for ref in record.contract.requirements}
 	if set(result.completed_requirements) | set(result.unfulfilled_requirements) != expected:

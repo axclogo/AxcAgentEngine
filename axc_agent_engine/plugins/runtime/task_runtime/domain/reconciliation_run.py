@@ -130,7 +130,9 @@ class RootReconciler:
 			{
 				"task": task_observation(record),
 				"reconciliation_run_id": run.run_id,
-				"current_version_source": "Use state_version from the newest successful read observation receipt; the task snapshot is initial.",
+				"current_version_source": (
+					"Use state_version from the newest successful read observation receipt; the task snapshot is initial."
+				),
 				"requirements": [item.model_dump(mode="json") for item in attempt.manifest.requirements]
 				if attempt.manifest
 				else [],
