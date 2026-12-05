@@ -1,0 +1,763 @@
+[
+  {
+    "id": "memory_decay_identifier",
+    "topic": "memory_decay",
+    "category": "identifier",
+    "query": "memory decay_half_life 默认值是多少？",
+    "evidence": [
+      [
+        "decay_half_life",
+        "7",
+        "半衰期"
+      ]
+    ]
+  },
+  {
+    "id": "memory_decay_paraphrase",
+    "topic": "memory_decay",
+    "category": "paraphrase",
+    "query": "希望旧经历随时间逐渐不那么重要，默认几天权重减半？",
+    "evidence": [
+      [
+        "decay_half_life",
+        "7",
+        "半衰期"
+      ]
+    ]
+  },
+  {
+    "id": "memory_decay_cross_language",
+    "topic": "memory_decay",
+    "category": "cross_language",
+    "query": "What is the default half-life of memory importance?",
+    "evidence": [
+      [
+        "decay_half_life",
+        "7",
+        "半衰期"
+      ]
+    ]
+  },
+  {
+    "id": "memory_ttl_identifier",
+    "topic": "memory_ttl",
+    "category": "identifier",
+    "query": "memory ttl_days=0 有什么含义？",
+    "evidence": [
+      [
+        "ttl_days",
+        "0",
+        "不过期"
+      ]
+    ]
+  },
+  {
+    "id": "memory_ttl_paraphrase",
+    "topic": "memory_ttl",
+    "category": "paraphrase",
+    "query": "想让保存下来的记忆一直有效，不按天数失效，该怎么设？",
+    "evidence": [
+      [
+        "ttl_days",
+        "0",
+        "不过期"
+      ]
+    ]
+  },
+  {
+    "id": "memory_ttl_cross_language",
+    "topic": "memory_ttl",
+    "category": "cross_language",
+    "query": "How can stored memories remain valid indefinitely?",
+    "evidence": [
+      [
+        "ttl_days",
+        "0",
+        "不过期"
+      ]
+    ]
+  },
+  {
+    "id": "memory_dedup_identifier",
+    "topic": "memory_dedup",
+    "category": "identifier",
+    "query": "dedup_threshold 默认多少？",
+    "evidence": [
+      [
+        "dedup_threshold",
+        "0.85"
+      ]
+    ]
+  },
+  {
+    "id": "memory_dedup_paraphrase",
+    "topic": "memory_dedup",
+    "category": "paraphrase",
+    "query": "两条记忆相似到什么程度会被当作重复内容？",
+    "evidence": [
+      [
+        "dedup_threshold",
+        "0.85"
+      ]
+    ]
+  },
+  {
+    "id": "memory_dedup_cross_language",
+    "topic": "memory_dedup",
+    "category": "cross_language",
+    "query": "What similarity threshold merges duplicate memories?",
+    "evidence": [
+      [
+        "dedup_threshold",
+        "0.85"
+      ]
+    ]
+  },
+  {
+    "id": "memory_privacy_identifier",
+    "topic": "memory_privacy",
+    "category": "identifier",
+    "query": "sensitive_policy 默认策略是什么？",
+    "evidence": [
+      [
+        "sensitive_policy",
+        "redact"
+      ]
+    ]
+  },
+  {
+    "id": "memory_privacy_paraphrase",
+    "topic": "memory_privacy",
+    "category": "paraphrase",
+    "query": "记住聊天里的资料时，邮箱电话等隐私默认怎么处理？",
+    "evidence": [
+      [
+        "sensitive_policy",
+        "redact"
+      ]
+    ]
+  },
+  {
+    "id": "memory_privacy_cross_language",
+    "topic": "memory_privacy",
+    "category": "cross_language",
+    "query": "What is the default policy for sensitive information in memory?",
+    "evidence": [
+      [
+        "sensitive_policy",
+        "redact"
+      ]
+    ]
+  },
+  {
+    "id": "recall_scope_identifier",
+    "topic": "recall_scope",
+    "category": "identifier",
+    "query": "compress 外部召回 metadata.scope 的要求是什么？",
+    "evidence": [
+      [
+        "metadata.scope",
+        "匹配"
+      ]
+    ]
+  },
+  {
+    "id": "recall_scope_paraphrase",
+    "topic": "recall_scope",
+    "category": "paraphrase",
+    "query": "把旧对话从外部存储找回来时，怎样确保它属于当前这次会话？",
+    "evidence": [
+      [
+        "metadata.scope",
+        "匹配"
+      ]
+    ]
+  },
+  {
+    "id": "recall_scope_cross_language",
+    "topic": "recall_scope",
+    "category": "cross_language",
+    "query": "How are externally recalled messages restricted to the current session?",
+    "evidence": [
+      [
+        "metadata.scope",
+        "匹配"
+      ]
+    ]
+  },
+  {
+    "id": "skill_executor_identifier",
+    "topic": "skill_executor",
+    "category": "identifier",
+    "query": "skill 脚本执行依赖哪个宿主资源？",
+    "evidence": [
+      [
+        "CommandExecutor",
+        "宿主"
+      ]
+    ]
+  },
+  {
+    "id": "skill_executor_paraphrase",
+    "topic": "skill_executor",
+    "category": "paraphrase",
+    "query": "加载了一套技能后要真正运行附带脚本，应用方还必须提供什么？",
+    "evidence": [
+      [
+        "CommandExecutor",
+        "宿主"
+      ]
+    ]
+  },
+  {
+    "id": "skill_executor_cross_language",
+    "topic": "skill_executor",
+    "category": "cross_language",
+    "query": "Who supplies the executor for scripts bundled with a skill?",
+    "evidence": [
+      [
+        "CommandExecutor",
+        "宿主"
+      ]
+    ]
+  },
+  {
+    "id": "skill_duplicates_identifier",
+    "topic": "skill_duplicates",
+    "category": "identifier",
+    "query": "skill duplicate_policy 默认怎么处理？",
+    "evidence": [
+      [
+        "duplicate_policy",
+        "error"
+      ]
+    ]
+  },
+  {
+    "id": "skill_duplicates_paraphrase",
+    "topic": "skill_duplicates",
+    "category": "paraphrase",
+    "query": "扫描技能目录发现两个同名技能，默认会静默覆盖还是报错？",
+    "evidence": [
+      [
+        "duplicate_policy",
+        "error"
+      ]
+    ]
+  },
+  {
+    "id": "skill_duplicates_cross_language",
+    "topic": "skill_duplicates",
+    "category": "cross_language",
+    "query": "What happens when two discovered skills have the same name?",
+    "evidence": [
+      [
+        "duplicate_policy",
+        "error"
+      ]
+    ]
+  },
+  {
+    "id": "session_depth_identifier",
+    "topic": "session_depth",
+    "category": "identifier",
+    "query": "sessions max_depth 默认是多少？",
+    "evidence": [
+      [
+        "max_depth",
+        "3",
+        "嵌套"
+      ]
+    ]
+  },
+  {
+    "id": "session_depth_paraphrase",
+    "topic": "session_depth",
+    "category": "paraphrase",
+    "query": "一个助手让另一个助手再派活，这种层层委派最多允许几层？",
+    "evidence": [
+      [
+        "max_depth",
+        "3",
+        "嵌套"
+      ]
+    ]
+  },
+  {
+    "id": "session_depth_cross_language",
+    "topic": "session_depth",
+    "category": "cross_language",
+    "query": "How deep can nested session delegation go by default?",
+    "evidence": [
+      [
+        "max_depth",
+        "3",
+        "嵌套"
+      ]
+    ]
+  },
+  {
+    "id": "session_parallel_identifier",
+    "topic": "session_parallel",
+    "category": "identifier",
+    "query": "sessions max_active 默认值与校验方是什么？",
+    "evidence": [
+      [
+        "max_active",
+        "16",
+        "宿主"
+      ]
+    ]
+  },
+  {
+    "id": "session_parallel_paraphrase",
+    "topic": "session_parallel",
+    "category": "paraphrase",
+    "query": "同一个会话同时给多个助手派工作，谁负责限制并发，默认允许几个？",
+    "evidence": [
+      [
+        "max_active",
+        "16",
+        "宿主"
+      ]
+    ]
+  },
+  {
+    "id": "session_read_identifier",
+    "topic": "session_read",
+    "category": "identifier",
+    "query": "session_read 的 read_max_chars 默认是多少？",
+    "evidence": [
+      [
+        "read_max_chars",
+        "20000"
+      ]
+    ]
+  },
+  {
+    "id": "session_read_paraphrase",
+    "topic": "session_read",
+    "category": "paraphrase",
+    "query": "读取其他会话的聊天内容时，一次最多返回多少个字符？",
+    "evidence": [
+      [
+        "read_max_chars",
+        "20000"
+      ]
+    ]
+  },
+  {
+    "id": "session_wakeup_identifier",
+    "topic": "session_wakeup",
+    "category": "identifier",
+    "query": "sessions max_wakeups=0 表示什么？",
+    "evidence": [
+      [
+        "max_wakeups",
+        "0",
+        "不限制"
+      ]
+    ]
+  },
+  {
+    "id": "session_wakeup_paraphrase",
+    "topic": "session_wakeup",
+    "category": "paraphrase",
+    "query": "不想限制完成通知把发起者唤醒的次数，应该设哪个值？",
+    "evidence": [
+      [
+        "max_wakeups",
+        "0",
+        "不限制"
+      ]
+    ]
+  },
+  {
+    "id": "trace_privacy_identifier",
+    "topic": "trace_privacy",
+    "category": "identifier",
+    "query": "tracing include_arguments 和 include_result 默认开启吗？",
+    "evidence": [
+      [
+        "include_arguments",
+        "include_result",
+        "false"
+      ]
+    ]
+  },
+  {
+    "id": "trace_privacy_paraphrase",
+    "topic": "trace_privacy",
+    "category": "paraphrase",
+    "query": "记录执行轨迹时，会不会默认把工具的输入和输出正文都存进去？",
+    "evidence": [
+      [
+        "include_arguments",
+        "include_result",
+        "false"
+      ]
+    ]
+  },
+  {
+    "id": "trace_sampling_identifier",
+    "topic": "trace_sampling",
+    "category": "identifier",
+    "query": "tracing slow_span_ms=0 是什么含义？",
+    "evidence": [
+      [
+        "slow_span_ms",
+        "0",
+        "关闭"
+      ]
+    ]
+  },
+  {
+    "id": "trace_sampling_paraphrase",
+    "topic": "trace_sampling",
+    "category": "paraphrase",
+    "query": "只额外保留慢调用的轨迹，耗时门槛在哪里设，如何关闭？",
+    "evidence": [
+      [
+        "slow_span_ms",
+        "0",
+        "关闭"
+      ]
+    ]
+  },
+  {
+    "id": "trace_queue_identifier",
+    "topic": "trace_queue",
+    "category": "identifier",
+    "query": "tracing queue_limit 默认上限多少？",
+    "evidence": [
+      [
+        "queue_limit",
+        "1000"
+      ]
+    ]
+  },
+  {
+    "id": "trace_queue_paraphrase",
+    "topic": "trace_queue",
+    "category": "paraphrase",
+    "query": "追踪数据异步发出去之前，最多能排队积压多少条？",
+    "evidence": [
+      [
+        "queue_limit",
+        "1000"
+      ]
+    ]
+  },
+  {
+    "id": "output_repair_identifier",
+    "topic": "output_repair",
+    "category": "identifier",
+    "query": "output_format repair_attempts 默认是多少？",
+    "evidence": [
+      [
+        "repair_attempts",
+        "1",
+        "修复"
+      ]
+    ]
+  },
+  {
+    "id": "output_repair_paraphrase",
+    "topic": "output_repair",
+    "category": "paraphrase",
+    "query": "生成内容不符合指定结构，系统最多会自动修补几次？",
+    "evidence": [
+      [
+        "repair_attempts",
+        "1",
+        "修复"
+      ]
+    ]
+  },
+  {
+    "id": "output_limit_identifier",
+    "topic": "output_limit",
+    "category": "identifier",
+    "query": "output_format max_output_chars=0 是什么意思？",
+    "evidence": [
+      [
+        "max_output_chars",
+        "0",
+        "不限制"
+      ]
+    ]
+  },
+  {
+    "id": "output_limit_paraphrase",
+    "topic": "output_limit",
+    "category": "paraphrase",
+    "query": "不限制最终答复的文字长度时，输出上限该怎样填写？",
+    "evidence": [
+      [
+        "max_output_chars",
+        "0",
+        "不限制"
+      ]
+    ]
+  },
+  {
+    "id": "knowledge_hash_identifier",
+    "topic": "knowledge_hash",
+    "category": "identifier",
+    "query": "knowledge_read expected_sha256 应该从哪里取？",
+    "evidence": [
+      [
+        "expected_sha256",
+        "doc_sha256"
+      ]
+    ]
+  },
+  {
+    "id": "knowledge_hash_paraphrase",
+    "topic": "knowledge_hash",
+    "category": "paraphrase",
+    "query": "搜到资料后文件又被别人改了，如何防止把新正文当作原来的引用？",
+    "evidence": [
+      [
+        "expected_sha256",
+        "doc_sha256"
+      ]
+    ]
+  },
+  {
+    "id": "knowledge_threshold_identifier",
+    "topic": "knowledge_threshold",
+    "category": "identifier",
+    "query": "文索 min_score 显式为 0 且未启用重排会怎样？",
+    "evidence": [
+      [
+        "显式",
+        "0",
+        "重排",
+        "报错"
+      ]
+    ]
+  },
+  {
+    "id": "knowledge_threshold_paraphrase",
+    "topic": "knowledge_threshold",
+    "category": "paraphrase",
+    "query": "想把所有召回结果都留下，为什么最低分写零却报错了？",
+    "evidence": [
+      [
+        "显式",
+        "0",
+        "重排",
+        "报错"
+      ]
+    ]
+  },
+  {
+    "id": "knowledge_acl_identifier",
+    "topic": "knowledge_acl",
+    "category": "identifier",
+    "query": "文索 allowed_acl_tags 是否能映射为普通标签？",
+    "evidence": [
+      [
+        "allowed_acl_tags",
+        "授权"
+      ]
+    ]
+  },
+  {
+    "id": "knowledge_acl_paraphrase",
+    "topic": "knowledge_acl",
+    "category": "paraphrase",
+    "query": "资料访问权限能不能直接用知识库的标签过滤来替代？",
+    "evidence": [
+      [
+        "allowed_acl_tags",
+        "授权"
+      ]
+    ]
+  },
+  {
+    "id": "read_paging_identifier",
+    "topic": "read_paging",
+    "category": "identifier",
+    "query": "knowledge_read next_offset 和 section 如何配合？",
+    "evidence": [
+      [
+        "next_offset",
+        "section",
+        "字符偏移"
+      ]
+    ]
+  },
+  {
+    "id": "read_paging_paraphrase",
+    "topic": "read_paging",
+    "category": "paraphrase",
+    "query": "一篇资料太长分几次阅读，下一页的位置是相对全文还是所选章节？",
+    "evidence": [
+      [
+        "next_offset",
+        "section",
+        "字符偏移"
+      ]
+    ]
+  },
+  {
+    "id": "task_duplicate_identifier",
+    "topic": "task_duplicate",
+    "category": "identifier",
+    "query": "submit_task 的 idempotency_key 如何处理重复提交？",
+    "evidence": [
+      [
+        "相同幂等键",
+        "相同契约",
+        "冲突"
+      ]
+    ]
+  },
+  {
+    "id": "task_duplicate_paraphrase",
+    "topic": "task_duplicate",
+    "category": "paraphrase",
+    "query": "网络重试把同一个任务提交了两遍，会不会重复执行，内容不同又怎样？",
+    "evidence": [
+      [
+        "相同幂等键",
+        "相同契约",
+        "冲突"
+      ]
+    ]
+  },
+  {
+    "id": "kernel_cleanup_identifier",
+    "topic": "kernel_cleanup",
+    "category": "identifier",
+    "query": "Scope.before_close 与 Scope.defer 的顺序是什么？",
+    "evidence": [
+      [
+        "before_close",
+        "defer",
+        "消费者"
+      ]
+    ]
+  },
+  {
+    "id": "kernel_cleanup_paraphrase",
+    "topic": "kernel_cleanup",
+    "category": "paraphrase",
+    "query": "关闭系统时后台工作、消费服务的插件和底层资源应当按什么顺序停下来？",
+    "evidence": [
+      [
+        "before_close",
+        "defer",
+        "消费者"
+      ]
+    ]
+  },
+  {
+    "id": "host_ownership_identifier",
+    "topic": "host_ownership",
+    "category": "identifier",
+    "query": "Host.close 是否关闭注入模型和外部数据库？",
+    "evidence": [
+      [
+        "host.close",
+        "不接管",
+        "外部数据库"
+      ]
+    ]
+  },
+  {
+    "id": "host_ownership_paraphrase",
+    "topic": "host_ownership",
+    "category": "paraphrase",
+    "query": "应用自己提供的数据库连接和模型客户端，会被引擎关掉吗？",
+    "evidence": [
+      [
+        "host.close",
+        "不接管",
+        "外部数据库"
+      ]
+    ]
+  },
+  {
+    "id": "skill_length_identifier",
+    "topic": "skill_length",
+    "category": "identifier",
+    "query": "max_skill_content_chars 默认上限多少？",
+    "evidence": [
+      [
+        "max_skill_content_chars",
+        "100000"
+      ]
+    ]
+  },
+  {
+    "id": "skill_length_paraphrase",
+    "topic": "skill_length",
+    "category": "paraphrase",
+    "query": "加载一份技能操作说明，正文最多允许多长？",
+    "evidence": [
+      [
+        "max_skill_content_chars",
+        "100000"
+      ]
+    ]
+  },
+  {
+    "id": "absent_0",
+    "topic": "absent_0",
+    "category": "no_answer",
+    "query": "本项目生产环境数据库的实际登录密码是多少？",
+    "evidence": []
+  },
+  {
+    "id": "absent_1",
+    "topic": "absent_1",
+    "category": "no_answer",
+    "query": "公司今年的年假审批截止日期是哪天？",
+    "evidence": []
+  },
+  {
+    "id": "absent_2",
+    "topic": "absent_2",
+    "category": "no_answer",
+    "query": "下周北京到上海航班的最低票价是多少？",
+    "evidence": []
+  },
+  {
+    "id": "absent_3",
+    "topic": "absent_3",
+    "category": "no_answer",
+    "query": "请给出客户张三的家庭住址和手机号。",
+    "evidence": []
+  },
+  {
+    "id": "absent_4",
+    "topic": "absent_4",
+    "category": "no_answer",
+    "query": "2027 年产品订阅套餐的官方价格是多少？",
+    "evidence": []
+  },
+  {
+    "id": "absent_5",
+    "topic": "absent_5",
+    "category": "no_answer",
+    "query": "最近一次生产故障发生的确切时间是什么？",
+    "evidence": []
+  },
+  {
+    "id": "absent_6",
+    "topic": "absent_6",
+    "category": "no_answer",
+    "query": "量子计算机如何纠正拓扑量子比特的错误？",
+    "evidence": []
+  },
+  {
+    "id": "absent_7",
+    "topic": "absent_7",
+    "category": "no_answer",
+    "query": "AXC_PRIVATE_FAULT_987654321 的故障处理手册在哪里？",
+    "evidence": []
+  }
+]
