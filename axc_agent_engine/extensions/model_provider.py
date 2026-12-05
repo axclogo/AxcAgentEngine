@@ -1,8 +1,4 @@
-"""LLMProvider protocol — LLM 客户端抽象接口。
-
-所有 provider 都返回标准化 LLMResponse / LLMStreamChunk。
-core 层不能看到 OpenAI/Anthropic 等原始响应格式。
-"""
+"""Model providers return normalized responses and chunks. 模型供应方返回标准化响应与流片段，隔离专有格式。"""
 
 from __future__ import annotations
 
@@ -62,8 +58,7 @@ class LLMProvider(Protocol):
 
 @runtime_checkable
 class EmbeddingProvider(Protocol):
-	"""Provider protocol for vector embeddings.
-	向量操作使用的 Embedding provider 协议。"""
+	"""Provider protocol for vector embeddings. 向量操作使用的 Embedding provider 协议。"""
 
 	async def embed(self, texts: list[str]) -> list[list[float]]: ...
 	async def close(self) -> None: ...

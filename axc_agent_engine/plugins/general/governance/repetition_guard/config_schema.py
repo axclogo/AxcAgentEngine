@@ -19,6 +19,7 @@ REPETITION_GUARD_CONFIG_SCHEMA = config_schema(
 						label="类型",
 						type="string",
 						description="规则类型。",
+						required=True,
 						label_en="Type",
 						enum=["same_call", "same_tool", "total_tool", "response_pattern", "result_pattern"],
 					),

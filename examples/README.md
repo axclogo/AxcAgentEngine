@@ -3,7 +3,7 @@
 先完成 [30 行快速开始](../docs/GETTING_STARTED.md)，再按下面的学习顺序阅读。目录编号保留已有示例定位；学习顺序按概念安排。
 普通宿主只从 `axc_agent_engine.host` 导入；05、08、11 中实现插件的文件另用公开插件开发契约，06、07 使用独立 sidecar 应用的公开包。
 
-安装 `python -m pip install -e ".[dev,api]"`。除离线 09 外，直接运行需要明确配置 `AXC_LLM_BASE_URL`、`AXC_LLM_API_KEY`、`AXC_LLM_MODEL`；三个值都必填，没有默认凭据。下列命令均从仓库根目录运行。
+安装 `python -m pip install -e ".[dev,api]"`。01–15 中除离线 09 外，直接运行需要明确配置 `AXC_LLM_BASE_URL`、`AXC_LLM_API_KEY`、`AXC_LLM_MODEL`；三个值都必填，没有默认凭据。下列命令均从仓库根目录运行。
 
 | 顺序 | 示例 | 本例新增 | 命令 |
 | --- | --- | --- | --- |
@@ -23,9 +23,19 @@
 | 14 | [行为插件开发](05_custom_plugin/README.md) | 用 manifest 注册 StatsPlugin，观察钩子和每次运行隔离的统计。插件实现使用开发层；run.py 只用宿主门面。 | `python -m examples.05_custom_plugin.run` |
 | 15 | [策略插件开发](08_custom_loop/README.md) | 注册 SingleReplyPlugin 替换完整执行循环；同模板显式选择 single_reply 或 por。 | `python -m examples.08_custom_loop.run` |
 
+## 媒体与游戏的独立宿主示例
+
+以下示例使用本地真实处理器、浏览器或 Godot，不要求模型账号。按各自说明显式准备资源，输出和证据保留在指定工作区，不执行公网发布。
+
+| 示例 | 真实流程 |
+| --- | --- |
+| [16 本地媒体](16_media/README.md) | 输入视频→剪辑→预览→技术审查→素材与工程归档 |
+| [17 网页游戏](17_web_game/README.md) | 固定源码→本地预览→点击与状态断言→截图/录屏→交付目录 |
+| [18 Godot](18_godot/README.md) | 工程导入→源码版本→原生试玩→资源包导出→运行和停止 |
+
 ## 自动运行边界
 
-`python -m pytest tests/docs tests/engine/test_example_strategies.py -q --no-cov` 实际执行所有示例。
+`python -m pytest tests/docs tests/engine/test_example_strategies.py -q --no-cov` 实际执行 01–15 学习示例。16–18 的实际运行资源与验收命令见[开发指南](../docs/CONTRIBUTING.md#媒体与游戏真实资源验收)。
 快速开始通过真实回环 HTTP 服务调用 OpenAIClient；其他示例注入实现 LLMProvider 的受控模型，触发真实工具、交互、任务、工作树及恢复流程。
 不 monkeypatch Host 或任务执行器，不导入 task_runtime/domain 伪装宿主调用。HTTP 测试需要允许本机回环端口；无需访问外网。
 

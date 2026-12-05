@@ -8,7 +8,7 @@ from axc_agent_engine.plugins.general.context.graph._config import GraphConfig
 from axc_agent_engine.plugins.general.context.graph._store import GraphStore, _normalize_entity_text
 from axc_agent_engine.plugins.general.context.graph.policy import GraphPolicy
 from axc_agent_engine.plugins.general.context.graph.source_loader import GraphSourceAccess, GraphSourceLoader
-from axc_agent_engine.plugins.general.context.graph.utils import clean_text, filter_metadata, metadata
+from axc_agent_engine.plugins.general.context.graph.utils import filter_metadata, metadata
 
 
 class GraphWriteRejected(ValueError):
@@ -47,8 +47,9 @@ class GraphService:
 			entity = row.entity
 			lines.append(f"- {entity['name']} ({entity.get('type', '')}): {entity.get('description', '')}")
 			for rel in row.relations[:3]:
-				target_name = rel.get("target_name") or rel.get("source_name") or rel.get("target_id", "")
-				lines.append(f"  -> {rel['relation_type']} -> {target_name}")
+				source_name = rel.get("source_name") or rel["source_id"]
+				target_name = rel.get("target_name") or rel["target_id"]
+				lines.append(f"  {source_name} --[{rel['relation_type']}]--> {target_name}")
 		return "\n".join(lines)
 
 	def search(self, query: str, depth_value: Any, limit_value: Any) -> tuple[dict[str, Any], int]:
@@ -65,11 +66,11 @@ class GraphService:
 		return {"results": results, "count": len(results), "depth": depth}, limit
 
 	def upsert_entity(self, args: dict[str, Any]) -> dict[str, Any]:
-		name = clean_text(args.get("name", ""), self.config.max_name_length).strip()
-		entity_type = clean_text(args.get("entity_type", "concept"), self.config.max_name_length) or "concept"
-		description = clean_text(args.get("description", ""), self.config.max_description_length)
+		name = self._clean_text(args.get("name", ""), self.config.max_name_length).strip()
+		entity_type = self._clean_text(args.get("entity_type", "concept"), self.config.max_name_length) or "concept"
+		description = self._clean_text(args.get("description", ""), self.config.max_description_length)
 		aliases = [
-			clean_text(alias, self.config.max_name_length)
+			self._clean_text(alias, self.config.max_name_length)
 			for alias in string_array(args.get("aliases", []), "aliases")
 			if alias.strip()
 		]
@@ -87,10 +88,12 @@ class GraphService:
 		return {"entity": entity, "name": name, "type": entity_type}
 
 	def upsert_relation(self, args: dict[str, Any]) -> dict[str, Any]:
-		source = clean_text(args.get("source", ""), self.config.max_name_length).strip()
-		target = clean_text(args.get("target", ""), self.config.max_name_length).strip()
-		relation_type = clean_text(args.get("relation_type", "RELATED_TO"), self.config.max_name_length) or "RELATED_TO"
-		description = clean_text(args.get("description", ""), self.config.max_description_length)
+		source = self._clean_text(args.get("source", ""), self.config.max_name_length).strip()
+		target = self._clean_text(args.get("target", ""), self.config.max_name_length).strip()
+		relation_type = (
+			self._clean_text(args.get("relation_type", "RELATED_TO"), self.config.max_name_length) or "RELATED_TO"
+		)
+		description = self._clean_text(args.get("description", ""), self.config.max_description_length)
 		meta = metadata(args.get("metadata", {}), self.config.namespace)
 		if error := self.validate_relation_type(relation_type):
 			raise GraphWriteRejected(error, "graph.relation_type_denied")
@@ -268,3 +271,11 @@ class GraphService:
 				read_source=self.read_source, upsert_entity=self.upsert_entity, upsert_relation=self.upsert_relation
 			),
 		)
+
+	def _clean_text(self, value: Any, max_length: int) -> str:
+		text = str(value or "").strip()
+		if max_length == 0:
+			return ""
+		if len(text) > max_length:
+			raise GraphWriteRejected(f"Graph text exceeds configured limit ({len(text)}/{max_length})")
+		return text

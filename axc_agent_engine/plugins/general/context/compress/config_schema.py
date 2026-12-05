@@ -255,10 +255,10 @@ COMPRESS_CONFIG_SCHEMA = config_schema(
 				),
 				PluginConfigField(
 					key="compressed_threshold",
-					label="压缩阈值",
+					label="召回下限",
 					type="number",
-					description="低于该阈值的条目会被过滤或压缩。",
-					label_en="Compressed threshold",
+					description="低于该阈值的条目被过滤；其余低相关度条目保留原文并标注。",
+					label_en="Recall threshold",
 					default=0.35,
 				),
 			],

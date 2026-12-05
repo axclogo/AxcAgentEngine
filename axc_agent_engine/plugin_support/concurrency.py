@@ -1,8 +1,4 @@
-"""Concurrency primitives for engine-level backpressure.
-
-These utilities protect the Agent runtime itself. Transport-level policies such
-as per-WebSocket limits still belong to the host.
-引擎背压使用的并发控制接口。"""
+"""Engine backpressure; transport limits belong to hosts. 引擎背压；传输层限流由宿主负责。"""
 
 from __future__ import annotations
 

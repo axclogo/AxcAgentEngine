@@ -49,3 +49,5 @@ plugins:
 ## 宿主入口
 
 从 `axc_agent_engine.host` 导入并注册 `RepetitionGuardPlugin`。本插件无需宿主实现额外的插件专属接口，也没有第二个 `host.py` 导入入口。按上文配置声明参数并注入主门面已有资源；不要导入实现或提示词。资源所有权与 Agent/Task 公共操作仍归主宿主入口。
+
+规则必须声明受支持的 `type`，显式 `limit` 及工具覆盖值必须为非负整数。`same_call` 和 `same_tool` 统计连续调用，`total_tool` 统计当前运行中该工具的累计调用；零上限立即拒绝对应工具调用。文本模式统计连续匹配，未匹配会重置计数。

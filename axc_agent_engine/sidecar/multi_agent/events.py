@@ -8,8 +8,7 @@ from axc_agent_engine.sidecar.multi_agent.types import MultiAgentEventType
 
 @dataclass
 class MultiAgentEvent:
-	"""An event in a multi-agent conversation.
-	多 Agent 会话事件"""
+	"""An event in a multi-agent conversation. 多 Agent 会话事件"""
 
 	type: MultiAgentEventType
 	agent_name: str = ""

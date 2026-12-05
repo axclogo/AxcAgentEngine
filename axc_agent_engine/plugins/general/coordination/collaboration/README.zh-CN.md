@@ -54,3 +54,5 @@ plugins:
 ## 宿主入口
 
 从 `axc_agent_engine.host` 导入并注册 `CollaborationPlugin`。本插件无需宿主实现额外的插件专属接口，也没有第二个 `host.py` 导入入口。按上文配置声明参数并注入主门面已有资源；不要导入实现或提示词。资源所有权与 Agent/Task 公共操作仍归主宿主入口。
+
+模型传入的非法 `wait_task.timeout_seconds` 在开始等待前返回可纠正工具错误；宿主配置错误与任务服务异常仍直接传播。

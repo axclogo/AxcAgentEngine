@@ -426,7 +426,14 @@ async def test_scope_separators_and_legacy_prefixes():
 	assert (await p._tool_memory_list({}, {"exec_ctx": other})).content["count"] == 0
 	await kv.set_value("memory:n|tenant_id=a:extra:id", {"id": "id", "content": "legacy from a different tenant"})
 	await kv.set_value(
-		"memory:n|tenant_id=a:id", {"id": "id", "content": "legacy from a", "metadata": {"scope": "n|tenant_id=a"}}
+		"memory:n|tenant_id=a:id",
+		{
+			"id": "id",
+			"layer": "semantic",
+			"content": "legacy from a",
+			"created_at": "2026-12-05T00:00:00+00:00",
+			"metadata": {"scope": "n|tenant_id=a"},
+		},
 	)
 	normal = ExecutionContext()
 	normal.state.metadata.update(tenant_id="a")

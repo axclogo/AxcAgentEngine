@@ -344,13 +344,12 @@ class TestSafetyPluginWithToolOutput:
 		assert result.content == "13912345678"
 
 	@pytest.mark.asyncio
-	async def test_json_content_not_masked(self):
-		"""PII masking only applies to str content."""
+	async def test_json_content_is_masked(self):
+		"""Mask nested JSON strings too. 同样脱敏 JSON 中的文本。"""
 		from axc_agent_engine.plugins.general.governance.safety.plugin import SafetyPlugin
 
 		p = SafetyPlugin()
 		p.initialize({"pii_masking": True}, None)
 		output = ToolOutput.json_output({"phone": "13912345678"})
 		result = await p.post_tool_call(None, "t", {}, output, 0)
-		# JSON content is dict, not str, so masking doesn't apply
-		assert result.content["phone"] == "13912345678"
+		assert result.content["phone"] == "139****5678"

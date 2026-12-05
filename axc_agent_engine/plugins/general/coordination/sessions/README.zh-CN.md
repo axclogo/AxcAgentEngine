@@ -37,6 +37,8 @@ plugins:
 | `read_max_chars` | `20000` | session_read 单次返回的最大字符数。 |
 | `max_wakeups` | `100` | 发起方因完成通知自动唤醒的最大次数；0 表示不限制。 |
 
+`max_wakeups` 是经校验的宿主通知策略参数。宿主从 Agent 配置读取后传给 `decide_notice_delivery`；此插件不投递通知，也不维护第二份唤醒计数。
+
 ## 工具与依赖
 
 声明工具：`session_list`, `session_read`, `session_send`, `session_stop`, `session_create`, `session_watch`, `session_wait`
@@ -98,3 +100,5 @@ action = decide_notice_delivery(caller_state="idle", auto_wakeups=0, max_wakeups
 ID 对会话和运行两段分别进行百分号编码，冒号、百分号和 Unicode 不会导致跨段碰撞。
 宿主自行持久化、投递通知，并用稳定 ID 去重。唤醒计数和权限要求见[会话操作](../../../../../docs/SESSIONS.md)。
 回归入口：`tests/acceptance/test_graph_sessions_host.py`、`tests/plugins/test_sessions_notices.py`。
+
+省略 `session_read.limit` 时，默认取 20 与 `read_limit` 中的较小值；显式提供的越界值仍会被拒绝。

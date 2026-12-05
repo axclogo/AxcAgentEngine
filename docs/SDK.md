@@ -1,5 +1,7 @@
 # 宿主 SDK：输入、返回、异常和副作用
 
+本指南对应 4.0.0 的公开契约；3.3.x 和本地开发版调用方先核对[升级指南](MIGRATION.md)。
+
 [快速开始](GETTING_STARTED.md) · [工作方式](HOW_IT_WORKS.md) · [能力清单](API_COVERAGE.md) · [升级](MIGRATION.md)
 
 引擎日常操作从 `axc_agent_engine.host` 导入；插件专属宿主能力从 `axc_agent_engine.plugins.<分类路径>.<插件目录>.host` 导入，sidecar 使用各应用包，完整清单见 [API 覆盖](API_COVERAGE.md#插件对宿主开放的能力)。`Host`、`Agent`、`AgentTemplate` 是使用者类型；底层 `Kernel`、服务键与插件运行协议见[插件开发](PLUGIN_DEVELOPMENT.md)。以下 `host`、`agent`、`template` 均指已经成功创建的对象。
@@ -163,7 +165,7 @@ async for event in agent.stream_run("检查报告", session_id="review", options
 | `list_tasks(query: TaskQuery \| None = None)` | `TaskPage` | 非法 query：`InvalidTaskError`；关闭：`TaskConflictError`；存储故障传播 | 只读，过滤及游标规则见任务指南 |
 | `get_task_events(task_id, *, after_sequence=0)` | `list[TaskEvent]` | 缺任务：`TaskNotFoundError`；游标非非负整数：`InvalidTaskError` | 只读持久事件，返回严格晚于游标的记录 |
 | `check_requirements(task_id)` | `RequirementCheck` | 不存在：`TaskNotFoundError` | 只读任务和依赖所引用的版本及最新版；用 is_current 判断 |
-| `cancel_task(task_id, *, expected_version, reason)` | `TaskRecord` | 旧版本/不允许状态：`TaskConflictError`；非法输入：`InvalidTaskError`；缺任务：`TaskNotFoundError` | 持久请求后通知 worker 取消，不等待清理；未知写入保持 blocked，退出清理错误由执行/worker/关闭等待方观察 |
+| `cancel_task(task_id, *, expected_version: int \| None, reason)` | `TaskRecord` | 显式整数旧版本/不允许状态：`TaskConflictError`；非法输入：`InvalidTaskError`；缺任务：`TaskNotFoundError` | None 在事务内按当前状态请求停止，终态及已有取消原样返回；整数仍严格校验。持久请求后通知 worker，不等待清理；未知写入保持 blocked，清理错误由执行/worker/关闭等待方观察 |
 | `reconcile_effects(task_id, *, expected_version, resolution)` | `TaskRecord` | 非 EffectResolution：`InvalidTaskError`；缺任务：`TaskNotFoundError`；状态/版本/尝试预算或过时需求冲突：`TaskConflictError`；子任务未核对：`TaskHostActionRequiredError` | 写入宿主核实后的效果处置，不凭空证明外部事实 |
 | `recover_tasks()` | `list[TaskRecord]` | 存储/资源错误传播；根核对自身期限到达为 `ExecutionTimeoutError`，宿主回调的 TimeoutError 原样传播 | 回收过期租约、记录中断、按规则进行只读核对 |
 | `run_workers(*, poll_interval_seconds=0.1)` | 持续运行，结束返回 `None` | 间隔不满足 0 < 秒数 ≤ 60（含非数值）：`InvalidTaskError`；关闭：`TaskConflictError`；已记录的 Agent 尝试失败不结束循环；调度、存储、验收、核对及退出清理故障原样传播 | 消费持久任务队列；由取消/Host 关闭停止 |
@@ -172,6 +174,8 @@ async for event in agent.stream_run("检查报告", session_id="review", options
 | `requirements.revise(requirement, *, expected_revision)` | `RequirementRevision` | 非法 scope/版本增量：`InvalidTaskError`；需求缺失：`TaskNotFoundError`；expected_revision 过时：`TaskConflictError` | 保存下一版，使受影响未终结任务失效；历史 accepted 结论保留 |
 | `requirements.get_latest(requirement_id)` | `RequirementRevision` | 不存在：`TaskNotFoundError` | 只读最新版本 |
 | `requirements.get_revision(requirement_id, *, revision)` | `RequirementRevision` | revision 非正整数：`InvalidTaskError`；指定版本不存在：`TaskNotFoundError` | 只读指定版本 |
+
+取消 `execute_task` 的等待协程不会停止受保护的内部 worker。`cancel_task` 持久请求取消但不等待清理；`await host.close()` 停止并等待全部任务消费者，之后宿主才释放借用资源。界面或上层协程的 cancelled 不能代替持久 TaskRecord 状态；取消与完成竞争时以任务记录为准。
 
 表中任务方法均需 `await`。关闭后 list_tasks、submit_task(s)、execute_task(s)、wait_task、cancel_task、recover_tasks、reconcile_effects、run_workers、release_workspace 抛 `TaskConflictError`，不重新打开服务。`EffectResolution` 仅有 `SAFE_TO_RETRY` 和 `STOP_WITH_KNOWN_EFFECTS`；必须先在外部系统核实再提交结论。`TaskError` 的 code 标明具体任务错误；分类继承通用输入、缺失、冲突、需宿主处理与超时异常，参见 [任务指南](TASK_RUNTIME.md)。
 

@@ -1,11 +1,7 @@
 """POR 调度器 — 按依赖关系调度步骤执行"""
 
-import logging
-
 from axc_agent_engine.extensions.schema import StepStatus
 from axc_agent_engine.plugins.general.reasoning.por.planning.planner import Plan, PlanStep
-
-logger = logging.getLogger(__name__)
 
 
 def get_next_steps(plan: Plan) -> list[PlanStep]:

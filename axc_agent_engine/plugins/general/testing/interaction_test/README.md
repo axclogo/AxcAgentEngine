@@ -7,3 +7,5 @@ Package identity, entrypoint and interface declarations live in [manifest.json](
 Full composition and executable examples: [Game Studio](../../../game/game_studio/README.md). Regression and public host acceptance: `tests/game_studio/`.
 
 `active()` lists active session IDs. Inject an `InteractionDriver` for other testing backends.
+
+Session shutdown bypasses action locks so the driver can terminate blocked browser evaluation. Concurrent end calls share one close; cancelling a close waiter does not abandon resource release. Drivers must abort their owned session operations when closed. Local browser stop acceptance requires context release within five seconds, while the host browser stays connected.

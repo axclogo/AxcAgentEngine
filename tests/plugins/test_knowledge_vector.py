@@ -1,171 +1,83 @@
-"""Tests for official Knowledge plugin resource boundaries and hybrid retrieval."""
+"""Exercise external embeddings and optional callbacks. 验证外部向量模型及可选回调。"""
 
 import pytest
 
-pytestmark = pytest.mark.usefixtures("auxiliary_services")
-
-from axc_agent_engine.extensions import PluginContext
-from axc_agent_engine.extensions.resources import ResourceRegistry
-from axc_agent_engine.host import KnowledgePlugin
-from axc_agent_engine.plugins.general.context.knowledge.host import KnowledgeDocument, RetrievalResult
-
-
-class Embeddings:
-	async def embed(self, texts):
-		return [[1.0, 0.0] if "python" in text.lower() else [0.0, 1.0] for text in texts]
+from axc_agent_engine.host import ProviderContractError
+from axc_agent_engine.plugins.general.context.knowledge.host import (
+	ExternalEmbeddingKnowledgeIndex,
+	KnowledgeDocument,
+	KnowledgeSearchRequest,
+)
+from tests.knowledge import KeywordEmbedding
 
 
-class VectorStore:
+class RecordingEmbedding(KeywordEmbedding):
 	def __init__(self):
-		self.search_called = False
+		self.calls = []
 
-	async def search(self, embedding, top_k=5):
-		self.search_called = True
-		return [
-			{
-				"id": "vec1",
-				"text": "Python vector retrieval guide",
-				"score": 0.91,
-				"retrieval": "vector",
-				"source": "vector",
-				"metadata": {"namespace": "tenant-a", "chunk_id": 3},
-			}
-		]
+	async def embed(self, texts):
+		self.calls.append(texts)
+		return await super().embed(texts)
 
 
-class MountedIndex:
-	async def search(self, request):
-		assert request.filters.namespace == "tenant-a"
-		return [
-			RetrievalResult(
-				id="idx1",
-				text="Python hybrid retrieval setup",
-				score=0.95,
-				retrieval="mounted",
-				source="index",
-				metadata={"namespace": "tenant-a", "chunk_id": 1},
-			)
-		]
-
-
-class FailingIndex:
-	async def search(self, request):
-		raise RuntimeError("index down")
-
-
-@pytest.mark.asyncio
-async def test_sources_bm25_search_has_citations_and_trace(tmp_path):
-	doc = tmp_path / "tenant_a.md"
-	doc.write_text("# Help\n\nPython retrieval setup for employees.", encoding="utf-8")
-	plugin = KnowledgePlugin()
-	plugin.initialize(
-		{
-			"sources": ["tenant_a.md"],
-			"namespace": "tenant-a",
-			"metadata": {"acl_tags": ["employee"]},
-			"include_trace": True,
-		},
-		PluginContext(workspace=str(tmp_path)),
+async def test_chosen_model_embeds_documents_and_queries():
+	embedding = RecordingEmbedding()
+	index = ExternalEmbeddingKnowledgeIndex(embedding)
+	await index.add_documents(
+		[KnowledgeDocument("python", "Python guide"), KnowledgeDocument("planet", "Mercury observations")]
 	)
-
-	output = await plugin._tool_knowledge_search(
-		{
-			"query": "Python retrieval",
-			"namespace": "tenant-a",
-			"allowed_acl_tags": ["employee"],
-			"include_trace": True,
-		},
-		{},
-	)
-
-	assert not output.is_error
-	assert output.content["results"]
-	assert output.content["results"][0]["citation"]["source"].endswith("tenant_a.md")
-	assert output.content["trace"]["filtered"] is True
+	response = await index.search_with_trace(KnowledgeSearchRequest("python", include_trace=True))
+	assert embedding.calls == [["Python guide", "Mercury observations"], ["python"]]
+	assert response.results[0].id == "python" and response.ranked
+	assert response.metadata["backend"] == "External-Embedding"
+	assert response.trace.returned_count == 2
 
 
-@pytest.mark.asyncio
-async def test_mounted_index_is_part_of_plugin_hybrid_strategy():
-	plugin = KnowledgePlugin()
-	plugin.initialize(
-		{"namespace": "tenant-a"},
-		PluginContext(resources=ResourceRegistry({"knowledge.index": MountedIndex()})),
-	)
+async def test_empty_rerank_is_respected_and_bad_callbacks_fail():
+	class Reranker:
+		async def rerank(self, query, results, top_k):
+			return []
 
-	output = await plugin._tool_knowledge_search({"query": "python", "namespace": "tenant-a"}, {})
+	class Rewriter:
+		async def rewrite(self, query, max_queries):
+			return None
 
-	assert not output.is_error
-	assert output.content["results"][0]["id"] == "idx1"
-
-
-@pytest.mark.asyncio
-async def test_vector_store_requires_mounted_embedding():
-	plugin = KnowledgePlugin()
-	plugin.initialize({}, PluginContext(resources=ResourceRegistry({"knowledge.vector_store": VectorStore()})))
-
-	with pytest.raises(RuntimeError, match="knowledge.embedding"):
-		await plugin._tool_knowledge_search({"query": "python"}, {})
+	index = ExternalEmbeddingKnowledgeIndex(KeywordEmbedding(), reranker=Reranker())
+	await index.add_documents([KnowledgeDocument("doc", "python guide")])
+	response = await index.search_with_trace(KnowledgeSearchRequest("python", include_trace=True))
+	assert response.results == [] and response.trace.reranked
+	index.query_rewriter = Rewriter()
+	with pytest.raises(ProviderContractError, match="list of strings"):
+		await index.search("python")
 
 
-@pytest.mark.asyncio
-async def test_vector_store_and_bm25_are_fused_by_plugin(tmp_path):
-	doc = tmp_path / "doc.md"
-	doc.write_text("Python BM25 retrieval guide", encoding="utf-8")
-	vector_store = VectorStore()
-	plugin = KnowledgePlugin()
-	plugin.initialize(
-		{"sources": ["doc.md"]},
-		PluginContext(
-			workspace=str(tmp_path),
-			resources=ResourceRegistry(
-				{
-					"knowledge.embedding": Embeddings(),
-					"knowledge.vector_store": vector_store,
-				}
-			),
-		),
-	)
-
-	output = await plugin._tool_knowledge_search({"query": "python", "top_k": 3, "include_trace": True}, {})
-
-	assert not output.is_error
-	assert vector_store.search_called
-	assert output.content["results"]
-	assert output.content["trace"]["candidate_count"] >= 2
+async def test_supplied_vectors_still_use_chosen_model_for_queries():
+	embedding = RecordingEmbedding()
+	index = ExternalEmbeddingKnowledgeIndex(embedding)
+	index.set_documents([KnowledgeDocument("doc", "python")], [[0, 1, 0, 0, 0, 0, 1]])
+	assert (await index.vector_search("python"))[0].id == "doc"
+	assert embedding.calls == [["python"]]
 
 
-@pytest.mark.asyncio
-async def test_mounted_index_failure_is_not_silently_downgraded(tmp_path):
-	doc = tmp_path / "doc.md"
-	doc.write_text("Python BM25 retrieval guide", encoding="utf-8")
-	plugin = KnowledgePlugin()
-	plugin.initialize(
-		{"sources": ["doc.md"]},
-		PluginContext(workspace=str(tmp_path), resources=ResourceRegistry({"knowledge.index": FailingIndex()})),
-	)
-
-	with pytest.raises(RuntimeError, match="index down"):
-		await plugin._tool_knowledge_search({"query": "python"}, {})
+@pytest.mark.parametrize("vectors", [[[]], [[float("nan")]], [[1.0], [1.0, 2.0]]])
+async def test_invalid_vectors_preserve_existing_index(vectors):
+	index = ExternalEmbeddingKnowledgeIndex(KeywordEmbedding())
+	await index.add_documents([KnowledgeDocument("saved", "python guide")])
+	documents = [KnowledgeDocument(str(i), "replacement") for i in range(len(vectors))]
+	with pytest.raises(ProviderContractError):
+		index.set_documents(documents, vectors)
+	assert [doc.id for doc in await index.list_documents()] == ["saved"]
+	assert (await index.search("python"))[0].id == "saved"
 
 
-@pytest.mark.asyncio
-async def test_mounted_documents_feed_plugin_owned_strategy():
-	plugin = KnowledgePlugin()
-	plugin.initialize(
-		{},
-		PluginContext(
-			resources=ResourceRegistry(
-				{
-					"knowledge.documents": [
-						KnowledgeDocument(id="d1", text="Mounted document retrieval", metadata={"namespace": "n"}),
-					]
-				}
-			)
-		),
-	)
-	await plugin.on_execution_start(None)
+async def test_model_dimension_change_fails_instead_of_lexical_fallback():
+	class ChangingModel(RecordingEmbedding):
+		async def embed(self, texts):
+			return [[1.0]] if self.calls else await super().embed(texts)
 
-	output = await plugin._tool_knowledge_search({"query": "mounted", "namespace": "n"}, {})
-
-	assert not output.is_error
-	assert output.content["results"][0]["id"] == "d1"
+	index = ExternalEmbeddingKnowledgeIndex(ChangingModel())
+	await index.add_documents([KnowledgeDocument("doc", "python guide")])
+	with pytest.raises(ProviderContractError, match="dimensions"):
+		await index.search("python")
+	with pytest.raises(KeyError):
+		index.set_document_embedding("missing", [1])

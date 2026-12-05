@@ -23,7 +23,9 @@ async def test_rejected_entity_does_not_mutate(args):
 	store = InMemoryGraphStore()
 	plugin = GraphPlugin()
 	plugin.initialize({"allowed_entity_types": ["person"]}, PluginContext(resources={"graph.store": store}))
-	assert (await plugin._tool_upsert_entity(args, {})).is_error
+	assert (
+		await next(tool for tool in plugin.get_tools() if tool.name == "graph_upsert_entity").execute(args, {})
+	).is_error
 	assert store.list_entities() == []
 
 
@@ -33,7 +35,9 @@ async def test_rejected_relation_does_not_create_endpoints(kind, source):
 	plugin = GraphPlugin()
 	plugin.initialize({"allowed_relation_types": ["WORKS_AT"]}, PluginContext(resources={"graph.store": store}))
 	assert (
-		await plugin._tool_upsert_relation({"source": source, "target": "Acme", "relation_type": kind}, {})
+		await next(tool for tool in plugin.get_tools() if tool.name == "graph_upsert_relation").execute(
+			{"source": source, "target": "Acme", "relation_type": kind}, {}
+		)
 	).is_error
 	assert store.list_entities() == store.list_relations() == []
 

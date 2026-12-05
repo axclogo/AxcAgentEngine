@@ -6,9 +6,7 @@ from axc_agent_engine.adapters.storage.audit import InMemoryAuditSink
 from axc_agent_engine.extensions import PluginContext
 from axc_agent_engine.extensions.execution import ExecutionContext, ExecutionServices
 from axc_agent_engine.host import MemoryPlugin
-from axc_agent_engine.plugins.general.context.memory._support.graph import DefaultEntityResolver, GraphMemory
 from axc_agent_engine.plugins.general.context.memory._support.service import (
-	InMemoryMemoryStore,
 	MemoryAttributes,
 	MemoryItem,
 	MemoryLayer,
@@ -30,25 +28,6 @@ from axc_agent_engine.plugins.general.context.memory.plugin import (
 	_public_memory,
 )
 from tests.models import scripted_text_model
-
-
-def test_graph_memory_entities_relations_and_search():
-	graph = GraphMemory()
-	entity = graph.upsert_entity(" Alice ", "person", aliases=["A"])
-	same = graph.upsert_entity("A", "person")
-	assert same.id == entity.id
-	assert same.mention_count == 2
-	with pytest.raises(ValueError):
-		graph.upsert_entity(" ")
-	relation = graph.upsert_relation("Alice", "Bob", "KNOWS", "short", "m1")
-	relation2 = graph.upsert_relation("Alice", "Bob", "KNOWS", "longer description", "m1")
-	assert relation2.id == relation.id
-	assert relation2.description == "longer description"
-	matches = graph.search("Alice Bob", limit=1)
-	assert matches[0]["relation_type"] == "KNOWS"
-	assert graph.search("missing") == []
-	resolver = DefaultEntityResolver()
-	assert resolver.resolve("Alice", "organization", [], graph.entities) is None
 
 
 async def test_memory_repository_scope_privacy_and_helpers():
@@ -132,12 +111,12 @@ async def test_memory_plugin_loading_capacity_audit_and_extraction_paths():
 	ctx.state.metadata["agent_name"] = "agent"
 	await plugin.on_execution_start(ctx)
 	assert plugin._scope(ctx).loaded
-	await plugin.on_round_end(ctx, "long enough memory", "", [])
+	with pytest.raises(ValueError, match="requires a utility model"):
+		await plugin.on_round_end(ctx, "long enough memory", "", [])
+	await plugin._scope(ctx)._add_memory("long enough memory", 0.5, exec_ctx=ctx)
 	await plugin._scope(ctx)._add_memory("second memory", 0.2, exec_ctx=ctx)
 	assert len(plugin._scope(ctx)._service.dump()) == 1
 	assert (await audit.list_events())[-1].type == "memory_added"
-	assert plugin._scope(ctx)._valid_extracted_fact({"content": "x", "importance": "bad"}) is False
-	assert plugin._scope(ctx)._valid_extracted_fact({"content": "", "importance": 0.5}) is False
 	assert plugin._scope(ctx)._ttl_expired_ids() == []
 	plugin.inject_context(ctx)
 	await plugin.on_execution_end(ctx, "", "")
@@ -162,17 +141,16 @@ async def test_memory_plugin_loading_capacity_audit_and_extraction_paths():
 
 
 def test_memory_service_store_dedup_decay_context_and_fact_parsing_edges():
-	store = InMemoryMemoryStore()
-	service = MemoryService(store=store, policy=MemoryPolicy(dedup_threshold=0.5, decay_half_life_days=1))
+	service = MemoryService(policy=MemoryPolicy(dedup_threshold=0.5, decay_half_life_days=1))
 	with pytest.raises(ValueError):
 		service.add("   ")
 
 	identity = service.add(
 		content="I am a senior engineer",
-		attributes=MemoryAttributes(layer=MemoryLayer.IDENTITY, importance=9, confidence=2),
+		attributes=MemoryAttributes(layer=MemoryLayer.IDENTITY, importance=0.9, confidence=1),
 	)
 	semantic = service.add(
-		content="Python testing knowledge", attributes=MemoryAttributes(layer=MemoryLayer.SEMANTIC, importance="bad")
+		content="Python testing knowledge", attributes=MemoryAttributes(layer=MemoryLayer.SEMANTIC, importance=0.5)
 	)
 	episodic = service.add(content="temporary event", attributes=MemoryAttributes(layer=MemoryLayer.EPISODIC))
 	lesson = service.add(content="Always verify coverage", attributes=MemoryAttributes(layer=MemoryLayer.LESSON))
@@ -197,53 +175,9 @@ def test_memory_service_store_dedup_decay_context_and_fact_parsing_edges():
 	assert episodic.id in removed
 
 	dumped = service.dump()
-	service.load([*dumped, {"content": ""}])
+	service.load(dumped)
 	assert all(item.content for item in service.items)
-	assert store.get_item(identity.id) is not None
-	assert store.delete_item("missing") is False
-	with pytest.raises(KeyError):
-		store.update_item(MemoryItem(id="missing", layer="semantic", content="x"))
-
-
-def test_memory_service_external_store_replace_all_path_and_custom_protocols():
-	class Store:
-		def __init__(self):
-			self.items = {}
-
-		def add_item(self, item):
-			self.items[item.id] = item
-			return item
-
-		def get_item(self, item_id):
-			return self.items.get(item_id)
-
-		def list_items(self, layer=None):
-			return [item for item in self.items.values() if not layer or item.layer == str(layer)]
-
-		def update_item(self, item):
-			self.items[item.id] = item
-			return item
-
-		def delete_item(self, item_id):
-			return self.items.pop(item_id, None) is not None
-
-	class Dedup:
-		def find_duplicate(self, content, candidates, layer=None):
-			return candidates[0] if candidates else None
-
-	class Extractor:
-		def extract(self, text):
-			return [{"content": text, "importance": 0.7}]
-
-	store = Store()
-	service = MemoryService(store=store, deduplicator=Dedup(), fact_extractor=Extractor())
-	first = service.add("first")
-	second = MemoryItem(id="second", layer="semantic", content="second")
-	service.items = [second]
-
-	assert first.content == "first"
-	assert service.items == [second]
-	assert service.fact_extractor.extract("fact")[0]["content"] == "fact"
+	assert any(item.id == identity.id for item in service.items)
 
 
 def test_memory_fact_parser_similarity_and_item_roundtrip_edges():
@@ -266,21 +200,23 @@ def test_memory_fact_parser_similarity_and_item_roundtrip_edges():
 		SimilarityDeduplicator(1.0).find_duplicate("abc", [MemoryItem(id="m", layer="semantic", content="abc")]).id
 		== "m"
 	)
-	item = MemoryItem.from_dict({"content": "x", "importance": "0.2", "confidence": "0.3", "access_count": "2"})
+	original = MemoryItem(id="roundtrip", layer="semantic", content="x", importance=0.2, confidence=0.3, access_count=2)
+	item = MemoryItem.from_dict(original.to_dict())
 	assert item.content == "x"
 	assert item.access_count == 2
 
 
-def test_empty_custom_entity_resolver_is_used_for_graph_storage_and_retrieval():
-	class ExactNameResolver(dict):
-		def resolve(self, name, entity_type, aliases, entities):
-			return next((entity for entity in entities.values() if entity.name == name), None)
+@pytest.mark.parametrize("field", ["id", "layer", "content", "created_at"])
+def test_loaded_memory_does_not_invent_missing_identity_or_time(field):
+	record = MemoryItem(id="saved", layer="semantic", content="persisted fact").to_dict()
+	del record[field]
+	with pytest.raises((KeyError, TypeError)):
+		MemoryService().load([record])
 
-	resolver = ExactNameResolver()
-	graph = GraphMemory(resolver=resolver)
-	alice = graph.upsert_entity("Alice", aliases=["A"])
-	alias = graph.upsert_entity("A")
-	assert graph.resolver is resolver
-	assert alias.id != alice.id
-	graph.upsert_relation("Alice", "A", "RELATED_TO", source_memory_id="memory")
-	assert graph.search("Alice")[0]["target"] == "A"
+
+@pytest.mark.parametrize("importance", ["0.5", -1, 2, float("nan"), float("inf")])
+def test_memory_rejects_invalid_importance_without_mutation(importance):
+	service = MemoryService()
+	with pytest.raises(ValueError, match="importance"):
+		service.add("fact", attributes=MemoryAttributes(importance=importance))
+	assert service.items == []

@@ -27,8 +27,7 @@ class LLMJudge:
 		self._llm = llm_client
 
 	async def judge(self, case: EvalCase, result: EvalResult) -> tuple[float, str]:
-		"""Score a result and explain the score.
-		评估单个结果，返回 (score, reason)"""
+		"""Score a result and explain the score. 评估单个结果，返回 (score, reason)"""
 		prompt = JUDGE_PROMPT.format(
 			input=case.input,
 			expected=case.expected_output or "(无期望输出)",
@@ -39,8 +38,7 @@ class LLMJudge:
 
 	@staticmethod
 	def _parse_response(response: str) -> tuple[float, str]:
-		"""Parse a model evaluation.
-		解析 LLM 评估响应"""
+		"""Parse a model evaluation. 解析 LLM 评估响应"""
 		value, separator, reason = response.strip().partition("|")
 		score = float(value.strip())
 		if not 0.0 <= score <= 1.0:

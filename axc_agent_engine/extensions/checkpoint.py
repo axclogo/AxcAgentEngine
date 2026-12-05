@@ -1,9 +1,4 @@
-"""Execution checkpoint primitives.
-
-This module is a storage-neutral foundation for durable execution. Core loops
-can persist round, tool, POR, or simulation snapshots through CheckpointStore
-without coupling to a database implementation.
-持久执行的检查点接口。"""
+"""Storage-neutral round, tool and strategy checkpoints. 与存储无关的轮次、工具和策略检查点。"""
 
 from __future__ import annotations
 

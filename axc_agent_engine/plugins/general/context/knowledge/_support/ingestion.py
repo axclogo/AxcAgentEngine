@@ -144,11 +144,15 @@ class LocalFileIngestionPipeline:
 			yield resolved
 			return
 		if os.path.isdir(resolved):
-			for root, _, files in os.walk(resolved):
+			for root, _, files in os.walk(resolved, onerror=lambda error: errors.append(str(error))):
 				for filename in files:
 					path = os.path.join(root, filename)
 					if self._parser_for(path):
-						yield path
+						resolved_file = self._resolve_path(path)
+						if resolved_file is None:
+							errors.append(f"source not found or outside workspace: {path}")
+						else:
+							yield resolved_file
 
 	def _resolve_path(self, path: str) -> str | None:
 		if self.workspace:
@@ -164,11 +168,7 @@ class LocalFileIngestionPipeline:
 
 
 def _base_metadata(path: str) -> dict[str, Any]:
-	try:
-		stat = os.stat(path)
-		updated_at = stat.st_mtime
-	except OSError:
-		updated_at = 0.0
+	updated_at = os.stat(path).st_mtime
 	return {
 		"source": path,
 		"title": os.path.basename(path),

@@ -245,3 +245,233 @@ async def test_persisted_unknown_requires_host_reconciliation(suite, tmp_path):
 		assert reopened.read(record.id).status == "stopped"
 	finally:
 		await other.close()
+
+
+async def test_startup_counts_each_process_once_against_capacity(tmp_path):
+	driver = MemoryProcesses()
+	host = create_host(
+		runtime_plugins=(runtime_plugin(tmp_path / "runtime", driver, FixtureCommands(), max_processes=2),)
+	)
+	service = host.capabilities.require(RUNTIME)
+	first = asyncio.create_task(service.start(LaunchSpec(argv=("fixture",), cwd=str(tmp_path), ready_text="WAIT")))
+	try:
+		async with asyncio.timeout(1):
+			while not driver.handles:
+				await asyncio.sleep(0)
+		second = await service.start(LaunchSpec(argv=("fixture",), cwd=str(tmp_path), ready_text="READY"))
+		assert second.status == "running"
+		with pytest.raises(StateConflictError, match="limit"):
+			await service.start(second.spec)
+		first.cancel()
+		with pytest.raises(asyncio.CancelledError):
+			await first
+		assert len(driver.handles) == 2 and driver.handles[0].terminations == 1
+	finally:
+		await host.close()
+	assert driver.handles[1].terminations == 1
+
+
+async def test_failed_start_retains_handle_until_shutdown_cleanup_succeeds(tmp_path):
+	driver = MemoryProcesses()
+	launch = driver.launch
+	attempts = []
+
+	async def launch_with_failure(spec, log):
+		handle = await launch(spec, log)
+		terminate = handle.terminate
+
+		async def fail_once():
+			attempts.append("terminate")
+			if len(attempts) == 1:
+				raise OSError("cleanup unavailable")
+			await terminate()
+
+		handle.terminate = fail_once
+		return handle
+
+	driver.launch = launch_with_failure
+	host = create_host(runtime_plugins=(runtime_plugin(tmp_path / "runtime", driver, FixtureCommands()),))
+	service = host.capabilities.require(RUNTIME)
+	try:
+		with pytest.raises(OSError, match="cleanup unavailable"):
+			await service.start(
+				LaunchSpec(argv=("fixture",), cwd=str(tmp_path), ready_text="WAIT", startup_timeout=0.01)
+			)
+		assert service.list_processes()[0].status == "failed"
+		assert driver.handles[0].returncode is None
+	finally:
+		await host.close()
+	assert attempts == ["terminate", "terminate"]
+	assert driver.handles[0].returncode == -15
+
+
+async def test_failed_session_directory_creation_does_not_reserve_capacity(suite, tmp_path, monkeypatch):
+	host, _, _, driver = suite
+	service = host.capabilities.require(INTERACTION)
+	mkdir = Path.mkdir
+
+	def fail_session(path, *args, **kwargs):
+		if path.parent == tmp_path / "interaction":
+			raise OSError("session storage unavailable")
+		return mkdir(path, *args, **kwargs)
+
+	with monkeypatch.context() as patch:
+		patch.setattr(Path, "mkdir", fail_session)
+		with pytest.raises(OSError, match="storage unavailable"):
+			await service.open(SessionSpec(url="https://fixture.invalid"))
+	assert not service.active()
+	first = await service.open(SessionSpec(url="https://fixture.invalid"))
+	second = await service.open(SessionSpec(url="https://fixture.invalid"))
+	assert service.active() == (first, second)
+	await host.close()
+	assert all(session.closed for session in driver.sessions)
+
+
+async def test_failed_start_record_does_not_reserve_capacity(suite, tmp_path, monkeypatch):
+	host, driver, _, _ = suite
+	service = host.capabilities.require(RUNTIME)
+	write_text = Path.write_text
+
+	def fail_record(path, *args, **kwargs):
+		if path.parent == tmp_path / "runtime" and path.suffix == ".tmp":
+			raise OSError("process storage unavailable")
+		return write_text(path, *args, **kwargs)
+
+	with monkeypatch.context() as patch:
+		patch.setattr(Path, "write_text", fail_record)
+		with pytest.raises(OSError, match="storage unavailable"):
+			await service.start(LaunchSpec(argv=("fixture",), cwd=str(tmp_path)))
+	assert not driver.handles
+	record = await service.start(LaunchSpec(argv=("fixture",), cwd=str(tmp_path)))
+	assert record.status == "running"
+	await host.close()
+	assert driver.handles[0].terminations == 1
+
+
+async def test_host_close_joins_startup_before_reclaiming_its_handle(tmp_path):
+	driver = MemoryProcesses()
+	launch = driver.launch
+	terminating = asyncio.Event()
+	release = asyncio.Event()
+
+	async def launch_delayed_cleanup(spec, log):
+		handle = await launch(spec, log)
+		terminate = handle.terminate
+
+		async def delayed_terminate():
+			terminating.set()
+			await release.wait()
+			await terminate()
+
+		handle.terminate = delayed_terminate
+		return handle
+
+	driver.launch = launch_delayed_cleanup
+	host = create_host(runtime_plugins=(runtime_plugin(tmp_path / "runtime", driver, FixtureCommands()),))
+	service = host.capabilities.require(RUNTIME)
+	start = asyncio.create_task(service.start(LaunchSpec(argv=("fixture",), cwd=str(tmp_path), ready_text="WAIT")))
+	async with asyncio.timeout(2):
+		while not driver.handles:
+			await asyncio.sleep(0)
+		closing = asyncio.create_task(host.close())
+		await terminating.wait()
+		assert not closing.done()
+		release.set()
+		await closing
+	with pytest.raises(asyncio.CancelledError):
+		await start
+	assert driver.handles[0].terminations == 1
+	assert not service._handles and not service._calls and not service._monitors
+	assert service.list_processes()[0].status == "failed"
+
+
+async def test_stop_during_launch_cancels_start_before_it_can_resume(tmp_path):
+	entered = asyncio.Event()
+	release = asyncio.Event()
+	driver = MemoryProcesses()
+	launch = driver.launch
+
+	async def delayed_launch(spec, log):
+		entered.set()
+		await release.wait()
+		return await launch(spec, log)
+
+	driver.launch = delayed_launch
+	host = create_host(runtime_plugins=(runtime_plugin(tmp_path / "runtime", driver, FixtureCommands()),))
+	service = host.capabilities.require(RUNTIME)
+	try:
+		start = asyncio.create_task(service.start(LaunchSpec(argv=("fixture",), cwd=str(tmp_path))))
+		await entered.wait()
+		identifier = service.list_processes()[0].id
+		assert (await service.stop(identifier)).status == "stopped"
+		with pytest.raises(asyncio.CancelledError):
+			await start
+		release.set()
+		await asyncio.sleep(0)
+		assert not driver.handles and service.read(identifier).status == "stopped"
+		assert (await service.start(LaunchSpec(argv=("fixture",), cwd=str(tmp_path)))).status == "running"
+	finally:
+		await host.close()
+	assert all(handle.terminations == 1 for handle in driver.handles)
+
+
+async def test_interaction_close_aborts_operation_without_waiting_for_its_lock(tmp_path):
+	driver = MemoryInteraction()
+	host = create_host(runtime_plugins=(interaction_plugin(driver, tmp_path / "interaction"),))
+	service = host.capabilities.require(INTERACTION)
+	identifier = await service.open(SessionSpec(url="https://fixture.invalid"))
+	session = driver.sessions[0]
+	entered, terminated = asyncio.Event(), asyncio.Event()
+	close = session.close
+
+	async def blocked_action(action):
+		entered.set()
+		await terminated.wait()
+		raise RuntimeError("session terminated")
+
+	async def terminate_session():
+		assert session.lock.locked()
+		terminated.set()
+		return await close()
+
+	session.act, session.close = blocked_action, terminate_session
+	operation = asyncio.create_task(service.act(identifier, Interaction(kind="bridge")))
+	await entered.wait()
+	try:
+		async with asyncio.timeout(1):
+			assert (await service.end(identifier))["closed"]
+		with pytest.raises(RuntimeError, match="session terminated"):
+			await operation
+		assert not service.active()
+		assert (tmp_path / "interaction" / identifier / "closed.json").is_file()
+	finally:
+		await host.close()
+
+
+async def test_cancelled_and_concurrent_end_share_one_completed_close(tmp_path):
+	driver = MemoryInteraction()
+	host = create_host(runtime_plugins=(interaction_plugin(driver, tmp_path / "interaction"),))
+	service = host.capabilities.require(INTERACTION)
+	identifier = await service.open(SessionSpec(url="https://fixture.invalid"))
+	entered, release = asyncio.Event(), asyncio.Event()
+	close = driver.sessions[0].close
+	calls = []
+
+	async def delayed_close():
+		calls.append(identifier)
+		entered.set()
+		await release.wait()
+		return await close()
+
+	driver.sessions[0].close = delayed_close
+	first = asyncio.create_task(service.end(identifier))
+	await entered.wait()
+	second = asyncio.create_task(service.end(identifier))
+	first.cancel()
+	release.set()
+	with pytest.raises(asyncio.CancelledError):
+		await first
+	assert (await second)["closed"]
+	assert calls == [identifier]
+	assert not service.active() and not service._closing and not service.timers
+	await host.close()

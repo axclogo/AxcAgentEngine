@@ -24,7 +24,7 @@ class GraphAuditRecorder:
 		identity: ToolAuditIdentity,
 		outcome: ToolAuditOutcome,
 	) -> None:
-		if not self._config.audit_enabled or not exec_ctx or not exec_ctx.services.audit_sink:
+		if not self._config.audit_enabled or not exec_ctx or exec_ctx.services.audit_sink is None:
 			return
 		from axc_agent_engine.extensions.audit import AuditEvent
 

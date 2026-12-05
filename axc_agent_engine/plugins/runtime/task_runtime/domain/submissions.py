@@ -81,7 +81,8 @@ def replacement_record(tx: TaskTransaction, parent: TaskRecord, proposal: Replac
 		check_requirements(tx, child.contract)
 	if failed.status not in {TaskStatus.FAILED, TaskStatus.CANCELLED}:
 		raise CorrectableTaskError(
-			"Replaced child must be failed or cancelled; blocked writes require evidence-based reconcile_task or host reconciliation"
+			"Replaced child must be failed or cancelled; blocked writes require evidence-based "
+			"reconcile_task or host reconciliation"
 		)
 	if failed.attempts and (
 		failed.attempts[-1].settlement != "known"
@@ -154,5 +155,6 @@ def require_children(tx: TaskTransaction, record: TaskRecord) -> None:
 			TaskErrorCode.INVALID_TRANSITION,
 			"Required child or dependency is not accepted: " + ", ".join(pending) + ". "
 			"Use wait_task for active children. For failed/cancelled children, delegate a replacement, wait for "
-			"acceptance, then call replace_failed_task. For blocked unknown writes, use read-only tools and reconcile_task before replacing the branch.",
+			"acceptance, then call replace_failed_task. For blocked unknown writes, use read-only tools and "
+			"reconcile_task before replacing the branch.",
 		)

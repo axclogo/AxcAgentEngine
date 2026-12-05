@@ -104,13 +104,13 @@ class HumanInTheLoopPlugin(BasePlugin):
 		}
 		try:
 			response = await channel.request_interaction("approval_request", fields, self._timeout)
-			return self._approval_decision(exec_ctx, tool_name, arguments, response)
+			return self._approval_decision(exec_ctx, arguments, response)
 		except TimeoutError:
 			return PreToolCallDecision(
 				False, arguments, self.name, f"等待人工审批超时({self._timeout}s)", "tool.rejected_by_human_in_the_loop"
 			)
 
-	def _approval_decision(self, ctx: "ExecutionContext", name: str, arguments: dict, response: InteractionReply):
+	def _approval_decision(self, ctx: "ExecutionContext", arguments: dict, response: InteractionReply):
 		if response["approved"]:
 			from axc_agent_engine.extensions.approval import ToolApproval
 

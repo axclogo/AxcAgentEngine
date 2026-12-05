@@ -1,5 +1,4 @@
-"""Async task cleanup helpers.
-中文：异步任务清理辅助函数。"""
+"""Async task cleanup helpers. 异步任务清理辅助函数。"""
 
 from __future__ import annotations
 
@@ -10,8 +9,7 @@ from typing import Any, TypeVar
 
 
 async def cancel_and_wait(task: asyncio.Task[Any] | None) -> None:
-	"""Cancel and join a producer, preserving cleanup failures.
-	取消并回收生产任务，保留清理异常。"""
+	"""Cancel and join a producer, preserving cleanup failures. 取消并回收生产任务，保留清理异常。"""
 	if task is None:
 		return
 	if not task.done():

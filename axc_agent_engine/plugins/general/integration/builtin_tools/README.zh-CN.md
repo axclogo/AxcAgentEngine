@@ -73,3 +73,7 @@ The list above contains potential tools, not a load list. Only the 17 entries wi
 
 实际注册工具为 load（为空时取默认集）加上 defer 中尚未注册的工具；defer 不必是 load 的子集。延迟项最初不发送模型 schema，tool_search 激活后才提供，调用后再次隐藏。即使全部工具都延迟，tool_search 仍可用于激活。宿主仍须提供对应资源与权限。
 Registered tools are the load list (or defaults when empty), plus deferred tools not already registered. Defer need not be a subset of load. Deferred schemas are initially hidden, become visible after tool_search activation, and hide again after invocation. Tool_search remains available when all tools are deferred. Required host resources and permissions still apply.
+
+文件列表和目录树拒绝指向工作区外的软链接。命令退出码非零或超时时设置 ToolOutput.is_error，并保留日志与产物。HTTP JSON 请求体保留显式 false、0、空字符串和空容器值。
+
+执行器故障、缺失命令依赖及制品持久化失败会向运行流程抛错。已执行命令的非零退出码或超时作为明确失败的工具结果返回。HTTP 请求失败仍返回工具结果；响应制品写入失败直接抛错。

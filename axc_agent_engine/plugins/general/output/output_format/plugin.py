@@ -56,8 +56,6 @@ class OutputFormatPlugin(BasePlugin):
 		self._validation_service = self._build_service()
 
 	def inject_context(self, exec_ctx: "ExecutionContext", topic: str = "") -> str:
-		"""Add output formatting requirements to the system prompt.
-		注入格式要求到 system_prompt"""
 		if not self._type:
 			return ""
 		if self._type == "json_schema" and self._schema:
@@ -125,14 +123,12 @@ class OutputFormatPlugin(BasePlugin):
 			"schema_id": self._schema_id,
 			"schema_version": self._schema_version,
 		}
-		if isinstance(self._constraints, dict):
-			config.update(self._constraints)
-		elif self._constraints:
+		if self._constraints:
 			config["must_contain"] = [self._constraints]
 		return OutputFormatService(
 			self._type,
 			config,
-			utility_model=getattr(self._plugin_ctx, "utility_model", None),
+			utility_model=self._plugin_ctx.utility_model,
 			repair_timeout=self._repair_timeout,
 			max_output_chars=self._max_output_chars,
 		)
@@ -174,7 +170,7 @@ class OutputFormatPlugin(BasePlugin):
 		await self._audit(exec_ctx, payload)
 
 	async def _audit(self, exec_ctx: "ExecutionContext", payload: dict[str, Any]) -> None:
-		if not exec_ctx.services.audit_sink:
+		if exec_ctx.services.audit_sink is None:
 			return
 		from axc_agent_engine.extensions.audit import AuditEvent
 

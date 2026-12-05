@@ -47,8 +47,7 @@ def pack_context(
 
 
 def _message_groups(messages: list[dict[str, Any]]) -> list[list[int]]:
-	"""Group assistant tool calls with their tool results.
-	中文：将 assistant 工具调用与对应 tool 结果分组。"""
+	"""Keep each assistant call batch with its results. 保持 assistant 调用批次及对应结果完整。"""
 	grouped = _tool_call_groups(messages)
 	groups: list[list[int]] = []
 	emitted: set[int] = set()

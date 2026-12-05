@@ -1,6 +1,4 @@
-"""MaxRoundsStop — 轮次上限终止。
-MaxRoundsStop — stop at the round limit.
-"""
+"""MaxRoundsStop — 轮次上限终止。 MaxRoundsStop — stop at the round limit."""
 
 from __future__ import annotations
 
@@ -11,8 +9,7 @@ if TYPE_CHECKING:
 
 
 class MaxRoundsStop:
-	"""Stop when the maximum round count is reached.
-	达到最大轮次时停止。"""
+	"""Stop when the maximum round count is reached. 达到最大轮次时停止。"""
 
 	def __init__(self, max_rounds: int = 10) -> None:
 		self._max_rounds = max_rounds

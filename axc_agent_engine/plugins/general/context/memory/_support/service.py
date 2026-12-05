@@ -8,11 +8,10 @@ import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import StrEnum
-from typing import Any, Protocol, runtime_checkable
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
-from axc_agent_engine.plugins.general.context.memory._support.graph import GraphMemory
 from axc_agent_engine.plugins.general.context.memory._support.retrieval import (
 	BM25Index,
 	MemoryDocument,
@@ -67,102 +66,17 @@ class MemoryItem:
 
 	@classmethod
 	def from_dict(cls, data: dict[str, Any]) -> MemoryItem:
-		return cls(
-			id=str(data.get("id") or uuid.uuid4()),
-			layer=str(data.get("layer") or MemoryLayer.SEMANTIC),
-			content=str(data.get("content") or ""),
-			fact_type=str(data.get("fact_type") or "fact"),
-			importance=float(data.get("importance", 0.5)),
-			confidence=float(data.get("confidence", 0.8)),
-			source=str(data.get("source") or ""),
-			created_at=str(data.get("created_at") or datetime.now(UTC).isoformat()),
-			last_accessed_at=str(data.get("last_accessed_at") or ""),
-			access_count=int(data.get("access_count", 0)),
-			decay_score=float(data.get("decay_score", 1.0)),
-			content_hash=str(data.get("content_hash") or ""),
-			metadata=dict(data.get("metadata") or {}),
-		)
-
-
-@runtime_checkable
-class MemoryStore(Protocol):
-	"""Storage-neutral four-layer memory persistence. 与存储后端无关的四层记忆持久化接口。"""
-
-	def add_item(self, item: MemoryItem) -> MemoryItem: ...
-	def get_item(self, item_id: str) -> MemoryItem | None: ...
-	def list_items(self, layer: str | None = None) -> list[MemoryItem]: ...
-	def update_item(self, item: MemoryItem) -> MemoryItem: ...
-	def delete_item(self, item_id: str) -> bool: ...
-
-
-@runtime_checkable
-class MemoryRetriever(Protocol):
-	"""Retrieves relevant memories from a store. 从存储中检索相关记忆。"""
-
-	def retrieve(self, topic: str = "", layer: str | None = None, top_k: int = 5) -> list[MemoryItem]: ...
-
-
-@runtime_checkable
-class FactExtractor(Protocol):
-	"""Extracts structured facts from model output or conversation text. 从模型输出或对话文本抽取结构化事实。"""
-
-	def extract(self, text: str) -> list[dict[str, Any]]: ...
-
-
-@runtime_checkable
-class Deduplicator(Protocol):
-	"""Finds duplicate memory records. 查找重复记忆。"""
-
-	def find_duplicate(
-		self, content: str, candidates: list[MemoryItem], layer: str | None = None
-	) -> MemoryItem | None: ...
-
-
-@runtime_checkable
-class GraphMemoryStore(Protocol):
-	"""Graph memory operations used by layered memory. 分层记忆使用的图操作。"""
-
-	def search(self, query: str, limit: int = 10) -> list[dict[str, Any]]: ...
-
-
-class InMemoryMemoryStore:
-	"""No-database MemoryStore fallback. 无需数据库的记忆存储实现。"""
-
-	def __init__(self, items: list[MemoryItem] | None = None) -> None:
-		self._items: dict[str, MemoryItem] = {item.id: item for item in items or []}
-
-	def add_item(self, item: MemoryItem) -> MemoryItem:
-		self._items[item.id] = item
+		"""Load stored identity and time without inventing replacements. 读取持久身份与时间，不伪造替代值。"""
+		datetime.fromisoformat(data["created_at"])
+		item = cls(**data)
+		if not item.id or not item.content.strip():
+			raise ValueError("Stored memory requires nonempty id and content")
+		MemoryLayer(item.layer)
 		return item
-
-	def get_item(self, item_id: str) -> MemoryItem | None:
-		return self._items.get(item_id)
-
-	def list_items(self, layer: str | None = None) -> list[MemoryItem]:
-		return [item for item in self._items.values() if not layer or item.layer == str(layer)]
-
-	def update_item(self, item: MemoryItem) -> MemoryItem:
-		if item.id not in self._items:
-			raise KeyError(item.id)
-		self._items[item.id] = item
-		return item
-
-	def delete_item(self, item_id: str) -> bool:
-		return self._items.pop(item_id, None) is not None
-
-	def replace_all(self, items: list[MemoryItem]) -> None:
-		self._items = {item.id: item for item in items}
-
-
-class JsonFactExtractor:
-	"""FactExtractor backed by the engine's JSON fact response parser. 使用引擎 JSON 响应解析器的事实抽取器。"""
-
-	def extract(self, text: str) -> list[dict[str, Any]]:
-		return parse_facts_response(text)
 
 
 class SimilarityDeduplicator:
-	"""Character-shingle deduplicator used by the fallback memory service. 按字符片段判重的记忆服务。"""
+	"""Character-shingle memory deduplication. 按字符片段判重的记忆服务。"""
 
 	def __init__(self, threshold: float = 0.85) -> None:
 		self.threshold = threshold
@@ -195,41 +109,29 @@ class MemoryAttributes:
 
 
 class MemoryService:
-	"""Four-layer memory with deduplication, decay, BM25 retrieval, and graph hooks. 具有去重、衰减、BM25 检索和图钩子的四层记忆。"""
+	"""Four-layer memory with deduplication, decay, BM25 retrieval. 具有去重、衰减和 BM25 检索的四层记忆。"""
 
 	def __init__(
 		self,
 		*,
-		graph: GraphMemory | None = None,
-		store: MemoryStore | None = None,
-		deduplicator: Deduplicator | None = None,
-		fact_extractor: FactExtractor | None = None,
 		policy: MemoryPolicy | None = None,
 	) -> None:
 		policy = policy if policy is not None else MemoryPolicy()
-		self.dedup_threshold = policy.dedup_threshold
-		self.decay_half_life_days = max(1, policy.decay_half_life_days)
-		self.graph = GraphMemory() if graph is None else graph
-		self.store = InMemoryMemoryStore() if store is None else store
-		self.deduplicator = SimilarityDeduplicator(policy.dedup_threshold) if deduplicator is None else deduplicator
-		self.fact_extractor = JsonFactExtractor() if fact_extractor is None else fact_extractor
+		self.decay_half_life_days = policy.decay_half_life_days
+		self._items: dict[str, MemoryItem] = {}
+		self.deduplicator = SimilarityDeduplicator(policy.dedup_threshold)
 		self._bm25: dict[str, BM25Index] = {}
 		self._dirty_layers: set[str] = set()
 
 	@property
 	def items(self) -> list[MemoryItem]:
-		return self.store.list_items()
+		return list(self._items.values())
 
 	@items.setter
 	def items(self, value: list[MemoryItem]) -> None:
-		if isinstance(self.store, InMemoryMemoryStore):
-			self.store.replace_all(value)
-			return
-		current = self.store.list_items()
-		for item in current:
-			self.store.delete_item(item.id)
-		for item in value:
-			self.store.add_item(item)
+		self._bm25.clear()
+		self._dirty_layers.clear()
+		self._items = {item.id: item for item in value}
 
 	def add(
 		self,
@@ -257,7 +159,7 @@ class MemoryService:
 			source=source,
 			metadata=metadata or {},
 		)
-		self.store.add_item(item)
+		self._items[item.id] = item
 		self._dirty_layers.add(item.layer)
 		return item
 
@@ -311,15 +213,8 @@ class MemoryService:
 						metadata=result.metadata,
 					)
 				)
-			merged_inputs.append(weighted)
-		graph_ids = [row.get("source_memory_id") for row in self.graph.search(query, limit=top_k * 2)]
-		graph_results = [
-			RetrievalResult(id=str(memory_id), text="", score=1.0, retrieval="graph")
-			for memory_id in graph_ids
-			if memory_id
-		]
-		if graph_results:
-			merged_inputs.append(graph_results)
+			merged_inputs.append(sorted(weighted, key=lambda result: result.score, reverse=True))
+
 		return rrf_merge(*merged_inputs, top_k=top_k) if merged_inputs else []
 
 	def decay(self) -> None:
@@ -328,10 +223,7 @@ class MemoryService:
 			if item.layer in (MemoryLayer.IDENTITY, MemoryLayer.LESSON):
 				item.decay_score = 1.0
 				continue
-			try:
-				base = datetime.fromisoformat(item.last_accessed_at or item.created_at)
-			except ValueError:
-				base = now
+			base = datetime.fromisoformat(item.last_accessed_at or item.created_at)
 			days = max(0.0, (now - base).total_seconds() / 86400)
 			half_life = 30 if item.layer == MemoryLayer.SEMANTIC else self.decay_half_life_days
 			item.decay_score = math.pow(0.5, days / max(1, half_life))
@@ -367,20 +259,14 @@ class MemoryService:
 			remaining -= len(text)
 			if remaining <= 0:
 				break
-		if topic and remaining > 200:
-			graph_lines = [
-				f"- {row['source']} --[{row['relation_type']}]--> {row['target']}: {row['description']}"
-				for row in self.graph.search(topic, limit=5)
-			]
-			if graph_lines:
-				parts.append("【实体关系】\n" + "\n".join(graph_lines))
+
 		return "\n\n".join(parts)
 
 	def dump(self) -> list[dict[str, Any]]:
 		return [item.to_dict() for item in self.items]
 
 	def load(self, records: list[dict[str, Any]]) -> None:
-		self.items = [MemoryItem.from_dict(record) for record in records if record.get("content")]
+		self.items = [MemoryItem.from_dict(record) for record in records]
 		self._bm25.clear()
 		self._dirty_layers = {item.layer for item in self.items}
 
@@ -431,10 +317,6 @@ def char_similarity(a: str, b: str) -> float:
 
 
 def _normalize_importance(value: Any) -> float:
-	try:
-		number = float(value)
-	except (TypeError, ValueError):
-		return 0.5
-	if number > 1:
-		number = number / 10.0
-	return max(0.0, min(number, 1.0))
+	if type(value) not in {int, float} or not math.isfinite(value) or not 0 <= value <= 1:
+		raise ValueError("Memory importance must be a finite number between 0 and 1")
+	return float(value)

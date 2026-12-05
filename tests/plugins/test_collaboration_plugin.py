@@ -57,6 +57,26 @@ async def test_delegation_inherits_source_revisions_and_is_idempotent(service):
 	await runtime.close()
 
 
+@pytest.mark.parametrize("args", [{}, {"task_id": "child", "timeout_seconds": -1}])
+async def test_wait_invalid_arguments_remain_correctable_tool_feedback(service, args):
+	from axc_agent_engine.extensions.execution import ExecutionConfig, ExecutionContext
+	from axc_agent_engine.plugins.runtime.tool_runtime.tools.registry import ToolRegistry
+	from tests.tool_host import host_tool_calls
+
+	plugin, runtime = await plugin_runtime(service)
+	registry = ToolRegistry()
+	registry.register_many(plugin.get_tools())
+	ctx = ExecutionContext(config=ExecutionConfig(allowed_capabilities=frozenset({"agent_call"})))
+	try:
+		with task_execution_scope("task"):
+			results = await host_tool_calls([{"name": "wait_task", "arguments": args}], registry, [], ctx)
+		assert not results[0].success
+		assert "TaskWait" in results[0].error
+		assert (await runtime.get_task("task")).status == TaskStatus.RUNNING
+	finally:
+		await runtime.close()
+
+
 async def test_tool_cannot_forge_parent_or_escape_current_tree(service):
 	plugin, runtime = await plugin_runtime(service)
 	with pytest.raises(TaskError, match="executing task"):

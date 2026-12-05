@@ -76,3 +76,7 @@ finally:
 `MCPConnectionConfig` 是有类型的字典，不读取凭据。`stdio` 需要 `command`，可传 `args`、`cwd`、`env`；`http` / `streamable_http` / `sse` 需要 `url`，可传 `headers`。`name` 默认为 `unnamed`，省略传输类型时按是否提供 command 选择 stdio 或 HTTP。`timeout` 默认 60 秒，`connect_timeout` 默认 30 秒；`list_timeout`、`call_timeout` 可覆盖请求期限。连接启动异常原样传播，请求传输失败为 `MCPTransportError`，服务端错误为 `MCPApplicationError`。
 
 `list_tools()` 返回 `list[MCPTool]`；`call_tool(name, arguments, *, retryable=False)` 返回规范化远端内容。列工具允许一次重连，工具调用只有显式选择才重试。`close()` 释放当前连接，后续操作可重新连接。宿主直接创建的连接由宿主负责关闭，与行为插件自己创建的连接相互独立。内部内容转换与生命周期辅助函数不作为宿主接口。
+
+纯文本结果合并文本块；混合结果保留全部图片、资源等内容块，structuredContent 与配套 content 一并返回。配置选项与实际支持的 stdio、http、streamable_http、sse 传输一致。
+
+远端应用拒绝作为明确失败的工具结果返回。配置的重试策略耗尽后的传输故障，以及本地制品持久化失败，直接抛错并终止运行。

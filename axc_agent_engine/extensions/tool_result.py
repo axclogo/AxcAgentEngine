@@ -12,8 +12,7 @@ from axc_agent_engine.extensions.tool_output import ToolOutput
 
 @dataclass
 class ToolResult:
-	"""Normalized result of one tool execution.
-	工具执行结果。"""
+	"""Normalized result of one tool execution. 工具执行结果。"""
 
 	tool_call_id: str
 	tool_name: str

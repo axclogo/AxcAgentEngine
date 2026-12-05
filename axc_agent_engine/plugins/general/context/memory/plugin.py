@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import math
 import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -10,7 +11,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
 from axc_agent_engine.extensions.base import BasePlugin
-from axc_agent_engine.extensions.errors import LLMError, NotFoundError
+from axc_agent_engine.extensions.errors import ConfigError, LLMError, NotFoundError
 from axc_agent_engine.extensions.model_calls import AUXILIARY_MODEL, auxiliary_text
 from axc_agent_engine.extensions.schema import ToolDefinition
 from axc_agent_engine.kernel import load_manifest
@@ -164,7 +165,6 @@ class MemoryExtractionCallbacks:
 
 	add_memory: MemoryWriter
 	is_duplicate: Callable[[str], bool]
-	valid_fact: Callable[[dict[str, Any]], bool]
 	on_failure: Callable[[Exception], Awaitable[None]]
 
 
@@ -179,8 +179,6 @@ class MemoryExtractionService:
 		try:
 			content = await auxiliary_text(llm, prompt, purpose="memory.plugin")
 			for item in parse_facts_response(content):
-				if not callbacks.valid_fact(item):
-					continue
 				if len(item["content"]) >= self.min_content_length and not callbacks.is_duplicate(item["content"]):
 					layer = MemoryLayer.EPISODIC if item["type"] == "episodic" else MemoryLayer.SEMANTIC
 					await callbacks.add_memory(
@@ -196,14 +194,7 @@ class MemoryExtractionService:
 
 
 class MemoryPlugin(BasePlugin):
-	"""Persist memory through the host key-value store.
-	记忆系统 — 依赖 KVStore Protocol 持久化
-
-	        配置项：
-	          context_budget: int = 2000          # 上下文注入字符预算
-	          decay_half_life: int = 7            # 衰减半衰期（天）
-	          dedup_threshold: float = 0.85       # 去重相似度阈值
-	          min_content_length: int = 50        # 最小记忆内容长度"""
+	"""Persist scoped memory through the host KVStore. 通过宿主 KVStore 持久化作用域记忆。"""
 
 	manifest = load_manifest(Path(__file__).with_name("manifest.json"), entrypoint="behavior")
 	services = (AUXILIARY_MODEL,)
@@ -230,6 +221,12 @@ class MemoryPlugin(BasePlugin):
 		self._max_memories = config.get("max_memories", 10000)
 		self._ttl_days = config.get("ttl_days", 0)
 		self._auto_extract = config.get("auto_extract", True)
+		if self._decay_half_life <= 0:
+			raise ConfigError("memory.decay_half_life must be positive")
+		if min(self._context_budget, self._min_content_length, self._max_memories, self._ttl_days) < 0:
+			raise ConfigError("Memory budgets, content length, capacity and TTL must be non-negative")
+		if not math.isfinite(self._dedup_threshold) or not 0 <= self._dedup_threshold <= 1:
+			raise ConfigError("memory.dedup_threshold must be between 0 and 1")
 		self._plugin_ctx = plugin_ctx
 		self._repository = MemoryRepository(plugin_ctx.kv_store, self._scope_resolver)
 		self._extraction_service = MemoryExtractionService(self._min_content_length)
@@ -279,8 +276,6 @@ class MemoryPlugin(BasePlugin):
 		await self._scope(exec_ctx).on_execution_end(exec_ctx)
 
 	def get_tools(self) -> list[ToolDefinition]:
-		"""Expose memory and tiered recall tools.
-		提供 memory_add 和分层记忆工具。"""
 		return [
 			self._memory_add_definition(),
 			self._memory_add_fact_definition(),
@@ -300,7 +295,13 @@ class MemoryPlugin(BasePlugin):
 				"type": "object",
 				"properties": {
 					"content": {"type": "string", "description": "要记忆的内容"},
-					"importance": {"type": "number", "description": "重要程度 0.0-1.0", "default": 0.7},
+					"importance": {
+						"type": "number",
+						"description": "重要程度 0.0-1.0",
+						"minimum": 0,
+						"maximum": 1,
+						"default": 0.7,
+					},
 					"layer": {
 						"type": "string",
 						"description": "记忆层级",
@@ -326,7 +327,13 @@ class MemoryPlugin(BasePlugin):
 				"type": "object",
 				"properties": {
 					"content": {"type": "string", "description": "事实内容"},
-					"importance": {"type": "number", "description": "重要程度 0.0-1.0", "default": 0.7},
+					"importance": {
+						"type": "number",
+						"description": "重要程度 0.0-1.0",
+						"minimum": 0,
+						"maximum": 1,
+						"default": 0.7,
+					},
 					"fact_type": {"type": "string", "description": "事实类型", "default": "fact"},
 				},
 				"required": ["content"],
@@ -346,7 +353,13 @@ class MemoryPlugin(BasePlugin):
 				"type": "object",
 				"properties": {
 					"content": {"type": "string", "description": "经验教训内容"},
-					"importance": {"type": "number", "description": "重要程度 0.0-1.0", "default": 0.9},
+					"importance": {
+						"type": "number",
+						"description": "重要程度 0.0-1.0",
+						"minimum": 0,
+						"maximum": 1,
+						"default": 0.9,
+					},
 				},
 				"required": ["content"],
 			},
@@ -597,9 +610,10 @@ class ScopeMemory:
 			return ToolOutput.error("id 不能为空")
 		async with self._lock:
 			await self._load_memories(exec_ctx)
-			deleted = self._service.store.delete_item(mem_id)
+			deleted = any(item.id == mem_id for item in self._service.items)
 			if deleted:
 				await self.plugin._repository.delete_memories(self.key, [mem_id])
+				self._service.items = [item for item in self._service.items if item.id != mem_id]
 				self._stats["deleted"] += 1
 				await self._audit_memory(
 					exec_ctx, "deleted", mem_id, capability="memory_delete", risk_level="dangerous"
@@ -657,8 +671,7 @@ class ScopeMemory:
 	async def on_round_end(
 		self, exec_ctx: "ExecutionContext", user_message: str, assistant_message: str, tool_calls: list[dict]
 	) -> None:
-		"""Extract facts at the end of a conversation round.
-		调 utility_model 从对话中提取事实"""
+		"""Extract facts with the utility model after a round. 每轮结束后使用辅助模型提取事实。"""
 		if not self.plugin._auto_extract or (not user_message and not assistant_message):
 			return
 		conversation = ""
@@ -666,13 +679,11 @@ class ScopeMemory:
 			conversation += f"用户: {user_message}\n"
 		if assistant_message:
 			conversation += f"助手: {assistant_message}\n"
-		utility_model = self.plugin._plugin_ctx.utility_model if self.plugin._plugin_ctx else None
+		utility_model = self.plugin._plugin_ctx.utility_model
+		if utility_model is None:
+			raise ValueError("Automatic memory extraction requires a utility model")
 		async with self._lock:
-			if utility_model:
-				await self._extract_with_llm(conversation, utility_model, exec_ctx)
-			else:
-				if user_message and len(user_message) >= self.plugin._min_content_length:
-					await self._add_memory(user_message, 0.5, exec_ctx=exec_ctx)
+			await self._extract_with_llm(conversation, utility_model, exec_ctx)
 
 	async def on_execution_end(self, exec_ctx: "ExecutionContext") -> None:
 		"""Expire stale low-scoring memories at the end of a run. 执行结束时做记忆衰减 — 移除过期低分记忆"""
@@ -684,8 +695,10 @@ class ScopeMemory:
 
 	async def _execution_end_locked(self, exec_ctx: "ExecutionContext") -> None:
 
+		await self._load_memories(exec_ctx)
 		if not self._service.dump():
 			return
+		self.loaded = self.plugin._repository.store is None
 		expired_ids = self._service.remove_decayed(threshold=0.05)
 		if self.plugin._ttl_days > 0:
 			expired_ids = list(set(expired_ids) | set(self._ttl_expired_ids()))
@@ -694,10 +707,9 @@ class ScopeMemory:
 			self._stats["deleted"] += len(expired_ids)
 			self._sync_metadata(exec_ctx)
 			logger.info(f"[memory] Decay removed {len(expired_ids)} memories")
+		self.loaded = True
 
 	async def _extract_with_llm(self, conversation: str, llm: Any, exec_ctx: "ExecutionContext | None" = None) -> None:
-		"""Ask the model to extract facts.
-		调 LLM 提取事实"""
 
 		async def on_failure(e: Exception) -> None:
 			self._stats["extraction_failures"] += 1
@@ -711,7 +723,6 @@ class ScopeMemory:
 			callbacks=MemoryExtractionCallbacks(
 				add_memory=self._add_memory,
 				is_duplicate=self._is_duplicate,
-				valid_fact=self._valid_extracted_fact,
 				on_failure=on_failure,
 			),
 		)
@@ -752,6 +763,7 @@ class ScopeMemory:
 		)
 		mem = item.to_dict()
 
+		self.loaded = self.plugin._repository.store is None
 		removed_ids = self._enforce_capacity()
 		if removed_ids:
 			await self.plugin._repository.delete_memories(self.key, removed_ids)
@@ -759,6 +771,7 @@ class ScopeMemory:
 			await self.plugin._repository.save_memory(self.key, mem)
 			self._stats["added"] += 1
 			await self._audit_memory(exec_ctx, "added", mem["id"], capability="memory_write", risk_level="moderate")
+		self.loaded = True
 		self._sync_metadata(exec_ctx)
 
 	def _is_duplicate(self, content: str) -> bool:
@@ -788,10 +801,7 @@ class ScopeMemory:
 		for item in self._service.items:
 			if item.layer in (MemoryLayer.IDENTITY, MemoryLayer.LESSON):
 				continue
-			try:
-				created = datetime.fromisoformat(item.created_at)
-			except ValueError:
-				continue
+			created = datetime.fromisoformat(item.created_at)
 			if created < cutoff:
 				expired.append(item.id)
 		if expired:
@@ -809,12 +819,14 @@ class ScopeMemory:
 		return list(remove_ids)
 
 	async def _persist_memories(self, ids: list[str]) -> None:
+		self.loaded = self.plugin._repository.store is None
 		await self.plugin._repository.persist_memories(self.key, self._service.dump(), ids)
+		self.loaded = True
 
 	async def _audit_memory(
 		self, exec_ctx: "ExecutionContext | None", action: str, memory_id: str, capability: str, risk_level: str
 	) -> None:
-		if not exec_ctx or not exec_ctx.services.audit_sink:
+		if not exec_ctx or exec_ctx.services.audit_sink is None:
 			return
 		from axc_agent_engine.extensions.audit import AuditEvent
 
@@ -830,17 +842,6 @@ class ScopeMemory:
 				metadata={"memory_id": memory_id, "scope": self.key},
 			)
 		)
-
-	def _valid_extracted_fact(self, item: dict[str, Any]) -> bool:
-		content = str(item.get("content", "")).strip()
-		if not content:
-			return False
-		importance = item.get("importance", 0.5)
-		try:
-			float(importance)
-		except (TypeError, ValueError):
-			return False
-		return True
 
 	def _sync_metadata(self, exec_ctx: "ExecutionContext | None") -> None:
 		if not exec_ctx:

@@ -1,3 +1,5 @@
+from tests.knowledge import EmptyKnowledgeIndex
+
 """Host-facing static metadata contracts. 面向宿主的静态声明契约。"""
 
 from dataclasses import FrozenInstanceError, asdict, replace
@@ -30,7 +32,7 @@ def declaration_context(plugin_ctx):
 			"graph.store": InMemoryGraphStore(),
 			"program.executor": LocalPythonProgramExecutor(),
 			"skill.catalog": {"skills": [{"name": "demo", "description": "测试技能", "content": "测试内容"}]},
-			"knowledge.documents": [{"text": "测试知识", "id": "test"}],
+			"knowledge.index": EmptyKnowledgeIndex(),
 		}
 	)
 	return plugin_ctx

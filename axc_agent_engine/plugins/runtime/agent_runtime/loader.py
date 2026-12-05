@@ -1,7 +1,6 @@
 """Validate plugin dependencies and manage initialization. 校验依赖并管理插件生命周期。"""
 
 import asyncio
-import logging
 import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -17,7 +16,6 @@ from axc_agent_engine.extensions.registry import PluginRegistryPort
 from axc_agent_engine.kernel import Kernel, Plugin, Scope
 from axc_agent_engine.kernel.contracts import Cleanup
 
-logger = logging.getLogger(__name__)
 _PluginT = TypeVar("_PluginT", BasePlugin, type[BasePlugin])
 
 

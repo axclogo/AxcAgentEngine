@@ -14,7 +14,7 @@ AxcAgentEngine provides the execution machinery for these processes. Run tools, 
 
 ### Let plans respond to what actually happens
 
-ReAct handles work through successive model and tool calls. POR builds a plan, executes steps by dependency, observes results and revises the remaining work. Choose a strategy for the task, or supply your own execution loop.
+Choose among five execution loops: ReAct calls models and tools step by step; POR plans, observes and replans; EO evaluates and revises candidates; CodeAct executes programs; PTC coordinates tool calls through programs. Each is a plugin, and hosts can supply another loop.
 
 ### Keep users involved while work is running
 
@@ -39,12 +39,14 @@ Models, tools, knowledge, memory and execution strategies are composed as plugin
 
 | Area | Included |
 | --- | --- |
-| Execution | ReAct, POR, custom loops and progress events |
+| Execution | ReAct, POR, EO, CodeAct, PTC, custom loops and progress events |
 | Run control | Live input, cancellation, sessions, recovery and forks |
 | Extensions | Unified manifests, declared dependencies and scoped services |
 | Tools and context | MCP, knowledge, memory, compression and structured output |
 | Collaboration | Durable tasks, immutable artifacts and independent acceptance |
 | Integration | Python SDK, an OpenAI Chat Completions API subset, tracing and human interaction |
+
+Version 4.0.0 unifies host entry points, plugin boundaries and resource mounts. Existing 3.3.x applications should follow the [migration guide](MIGRATION.md) before changing dependencies.
 
 Start with the [30-line quickstart](GETTING_STARTED.md), then follow the [progressive examples](../examples/README.md) to add tools, approvals, memory and independent acceptance. Consult the [SDK guide](SDK.md), [HTTP API](API.md), or [plugin development guide](PLUGIN_DEVELOPMENT.md) for implementation details.
 

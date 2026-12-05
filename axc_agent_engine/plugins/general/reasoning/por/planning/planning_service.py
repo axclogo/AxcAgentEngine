@@ -1,10 +1,5 @@
-"""PlanningService — 从 LLM 响应内容中提取结构化计划。
+"""Extract goal/steps plans from content, not tool calls. 从响应正文提取目标和步骤计划，不解析工具调用。"""
 
-计划只从 content 里的结构化 JSON（goal + steps）识别。
-这里不做 tool_call 识别；POR 是运行时路由模式，不是工具。
-"""
-
-import logging
 from dataclasses import replace
 from typing import Any
 
@@ -12,20 +7,13 @@ from axc_agent_engine.extensions.errors import SchemaError
 from axc_agent_engine.plugins.general.reasoning.por.planning.planner import Plan, create_plan, validate_plan
 from axc_agent_engine.utils.json_utils import extract_json_object
 
-logger = logging.getLogger(__name__)
-
 
 class PlanningService:
-	"""Create and extract execution plans.
-	为 POR 路由创建并提取执行计划。"""
+	"""Create and extract execution plans. 为 POR 路由创建并提取执行计划。"""
 
 	@staticmethod
 	async def generate_plan(llm_caller: Any, ctx: Any, goal: str) -> Plan:
-		"""Ask the configured model for a plan.
-		调用当前配置的 LLM 生成 Plan 对象。
-
-		                服务通过 LLMCaller 消费标准化 LLMResponse；OpenAI 响应结构不能离开
-		                provider 实现层。"""
+		"""Request a plan through normalized model responses. 通过标准化模型响应生成计划，专有格式留在供应方内部。"""
 		prompt = (
 			"请为用户任务创建一个简洁的执行计划。只返回 JSON，结构如下：\n"
 			'{"goal":"...","steps":[{"step_id":1,"description":"...","depends_on":[],"tools_needed":[]}]}\n'
@@ -45,10 +33,7 @@ class PlanningService:
 
 	@staticmethod
 	def detect_plan(message: dict[str, Any]) -> Plan | None:
-		"""Detect a structured plan in a model response.
-		从 LLM 响应内容中识别结构化计划。
-
-		                只识别包含 goal + steps 的 JSON 块；找到返回 Plan，否则返回 None。"""
+		"""Extract a goal/steps JSON plan, or return None. 提取包含目标与步骤的 JSON 计划，未找到返回 None。"""
 		content = message.get("content", "") or ""
 		if not content or "goal" not in content or "steps" not in content:
 			return None

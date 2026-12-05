@@ -73,3 +73,5 @@ agent = await template.instantiate(models=models, mounts={"skill.catalog": catal
 ```
 
 `list_skills()` is synchronous and returns an iterable of definitions. The plugin reads it at initialization and reload; a list of definitions can also be mounted directly. Empty/invalid catalogs fail initialization. The host owns the catalog; unloading an Agent does not close it. Script execution still requires the explicitly injected `CommandExecutor` and configured permissions. Script policy, runner, presenter and resolved-script records are internal, not host extension points.
+
+Script nonzero exit codes and timeouts set ToolOutput.is_error while retaining output and artifact references. max_skill_content_chars counts characters; content exceeding this threshold is externalized when the host provides artifact storage.

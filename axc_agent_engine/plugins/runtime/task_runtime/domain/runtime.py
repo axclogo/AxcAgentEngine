@@ -13,6 +13,7 @@ from pydantic import ValidationError
 from axc_agent_engine.extensions.errors import ExecutionCancelledError, MissingServiceError
 from axc_agent_engine.plugin_support.concurrency import ExecutionLimiter
 from axc_agent_engine.plugin_support.execution_slots import suspend_execution_slots
+from axc_agent_engine.plugin_support.streams import cancel_and_wait
 from axc_agent_engine.plugins.runtime.task_runtime.contracts import DelegationPort
 from axc_agent_engine.plugins.runtime.task_runtime.domain.binding import TaskBinding, bind_task
 from axc_agent_engine.plugins.runtime.task_runtime.domain.context import ContextBuilder, check_artifact_budget
@@ -48,6 +49,7 @@ from axc_agent_engine.plugins.runtime.task_runtime.models import (
 	TaskPage,
 	TaskQuery,
 	TaskRecord,
+	TaskResult,
 	TaskStatus,
 	TaskSubmission,
 	VerificationRecord,
@@ -139,6 +141,7 @@ class TaskRuntime:
 				TaskErrorCode.INVALID_CONTRACT, "poll_interval_seconds must be between 0 and 60 seconds"
 			)
 		self._require_open()
+		runner = asyncio.current_task()
 		workers: set[asyncio.Task[TaskRecord | _TaskFailure]] = set()
 		try:
 			while not self._closed:
@@ -159,12 +162,15 @@ class TaskRuntime:
 				done, _ = await asyncio.wait(workers, timeout=poll_interval_seconds)
 				for worker in done:
 					workers.remove(worker)
+					if worker.cancelled() and self._closed and runner is not None and not runner.cancelling():
+						continue
 					outcome = await worker
 					if isinstance(outcome, _TaskFailure) and outcome.runtime_failure:
 						raise outcome.error
 		finally:
 			for worker in workers:
-				worker.cancel()
+				if not worker.cancelling():
+					worker.cancel()
 			results = await asyncio.gather(*workers, return_exceptions=True)
 			for result in results:
 				if isinstance(result, Exception):
@@ -312,22 +318,31 @@ class TaskRuntime:
 
 	async def _drive(self, task_id: str) -> TaskRecord | _TaskFailure:
 		with task_execution_scope(task_id), bind_task(None):
-			record = await self._prepare_dependencies(task_id)
-			if record.status in TERMINAL_STATUSES or record.status == TaskStatus.BLOCKED:
-				return await self._reconcile_root(record)
-			async with self._slots.slot():
-				record = await self.service.get(task_id)
-				if record.status != TaskStatus.READY:
-					return record
-				lease = await self._acquire_claim(record)
-				if lease is None:
-					return await self.get_task(task_id)
-				outcome = await self._owned_outcome(lease)
-				record = outcome.record if isinstance(outcome, _TaskFailure) else outcome
-				updated = await self._reconcile_root(record)
+			outcome: TaskRecord | _TaskFailure | None = None
+			try:
+				record = await self._prepare_dependencies(task_id)
+				if record.status in TERMINAL_STATUSES or record.status == TaskStatus.BLOCKED:
+					return await self._reconcile_root(record)
+				async with self._slots.slot():
+					record = await self.service.get(task_id)
+					if record.status != TaskStatus.READY:
+						return record
+					lease = await self._acquire_claim(record)
+					if lease is None:
+						return await self.get_task(task_id)
+					outcome = await self._owned_outcome(lease)
+					record = outcome.record if isinstance(outcome, _TaskFailure) else outcome
+					updated = await self._reconcile_root(record)
+					if isinstance(outcome, _TaskFailure):
+						return _TaskFailure(updated, outcome.error, outcome.runtime_failure)
+					return updated
+			except asyncio.CancelledError:
+				record = await self.get_task(task_id)
 				if isinstance(outcome, _TaskFailure):
-					return _TaskFailure(updated, outcome.error, outcome.runtime_failure)
-				return updated
+					return _TaskFailure(record, outcome.error, outcome.runtime_failure)
+				if record.status != TaskStatus.CANCELLED:
+					raise
+				return record
 
 	async def _reconcile_root(self, record: TaskRecord) -> TaskRecord:
 		if self._reconciler is None or self._closed or record.status != TaskStatus.BLOCKED:
@@ -363,10 +378,7 @@ class TaskRuntime:
 		except asyncio.CancelledError:
 			lease = await pending
 			if lease is not None:
-				current = await self.get_task(lease.task_id)
-				if current.status == TaskStatus.RUNNING:
-					await self.service.cancel(lease.task_id, current.state_version, "cancelled_before_execution")
-				await self.service.settle(lease, "cancelled_before_execution", SettlementStatus.KNOWN)
+				await self.service.cancel_owned(lease, "cancelled_before_execution", SettlementStatus.KNOWN)
 			raise
 
 	async def _claim(self, record: TaskRecord) -> TaskLease | None:
@@ -401,30 +413,50 @@ class TaskRuntime:
 		operation = asyncio.create_task(self._produce_and_verify(lease))
 		monitor = asyncio.create_task(self._monitor(lease))
 		try:
-			done, _ = await asyncio.wait({operation, monitor}, return_when=asyncio.FIRST_COMPLETED)
-			if operation in done:
+			try:
+				done, _ = await asyncio.wait({operation, monitor}, return_when=asyncio.FIRST_COMPLETED)
+				if operation not in done:
+					await monitor
 				return await operation
-			if monitor in done:
-				await monitor
-			return await operation
+			finally:
+				cleanup = asyncio.create_task(self._cleanup_owned(lease, (operation, monitor)))
+				try:
+					await asyncio.shield(cleanup)
+				except asyncio.CancelledError:
+					await cleanup
+					raise
 		except (asyncio.CancelledError, ExecutionCancelledError):
+			if not operation.cancelled() and operation.exception() is None:
+				outcome = operation.result()
+				if isinstance(outcome, _TaskFailure):
+					return outcome
+			return await self.service.cancel_owned(lease, "execution_cancelled", SettlementStatus.UNKNOWN)
+
+	async def _cleanup_owned(self, lease: TaskLease, operations: tuple[asyncio.Task, ...]) -> None:
+		"""Join execution and monitoring before reporting cancellation. 报告取消前收拢执行与监控，保留真实故障。"""
+		for operation in operations:
 			await self._stop(operation)
-			if not operation.cancelled():
-				error = operation.exception()
-				if error is not None and not isinstance(error, ExecutionCancelledError):
-					raise error
-			record = await self.service.get(lease.task_id)
-			if record.status in TERMINAL_STATUSES or record.status == TaskStatus.BLOCKED:
-				return record
-			if record.status == TaskStatus.READY:
-				return await self.service.cancel(lease.task_id, record.state_version, "execution_cancelled")
-			if record.status in {TaskStatus.RUNNING, TaskStatus.SUBMITTED, TaskStatus.VERIFYING}:
-				await self.service.cancel(lease.task_id, record.state_version, "execution_cancelled")
-			return await self.service.settle(lease, "cancelled_with_unconfirmed_effects", SettlementStatus.UNKNOWN)
-		finally:
-			await self._stop(operation)
-			await self._stop(monitor)
-			await self._record_failed_operation(lease, (operation, monitor))
+		failed = tuple(
+			operation
+			for operation in operations
+			if not operation.cancelled()
+			and operation.exception() is not None
+			and not isinstance(operation.exception(), ExecutionCancelledError)
+		)
+		await self._record_failed_operation(lease, failed)
+		if failed:
+			errors = []
+			for operation in operations:
+				if operation in failed:
+					if (error := operation.exception()) is not None:
+						errors.append(error)
+				elif not operation.cancelled() and operation.exception() is None:
+					outcome = operation.result()
+					if isinstance(outcome, _TaskFailure):
+						errors.append(outcome.error)
+			if len(errors) == 1:
+				raise errors[0]
+			raise BaseExceptionGroup("Task execution cleanup failed", errors)
 
 	async def _record_failed_operation(self, lease: TaskLease, operations: tuple[asyncio.Task, ...]) -> None:
 		"""Persist unexpected failures without swallowing their original exceptions. 记录意外失败但不吞掉原始异常。"""
@@ -459,13 +491,13 @@ class TaskRuntime:
 		)
 		with bind_task(binding):
 			await binding.guard()
-			result = (
-				await asyncio.gather(
-					self._executor.execute(TaskExecution(record, lease, prepared)), return_exceptions=True
-				)
-			)[0]
+			result = await self._agent_outcome(TaskExecution(record, lease, prepared))
 		if isinstance(result, Exception) and not isinstance(result, ExecutionCancelledError):
-			record = await self.service.settle(lease, str(result), SettlementStatus.UNKNOWN)
+			settlement = asyncio.create_task(self.service.settle(lease, str(result), SettlementStatus.UNKNOWN))
+			try:
+				record = await asyncio.shield(settlement)
+			except asyncio.CancelledError:
+				record = await settlement
 			return _TaskFailure(record, result)
 		if isinstance(result, BaseException):
 			raise result
@@ -486,14 +518,25 @@ class TaskRuntime:
 		)
 		return await self._verify(lease, record, related)
 
+	async def _agent_outcome(self, execution: TaskExecution) -> TaskResult | BaseException:
+		"""Retain execution cleanup failures when the owner is cancelled. 所有者取消时保留执行清理错误。"""
+		operation = asyncio.create_task(self._executor.execute(execution))
+		try:
+			return (await asyncio.gather(asyncio.shield(operation), return_exceptions=True))[0]
+		except asyncio.CancelledError:
+			await cancel_and_wait(operation)
+			raise
+
 	async def _verify(self, lease: TaskLease, record: TaskRecord, related: tuple[TaskRecord, ...]) -> TaskRecord:
 		checks = []
+		manifest = record.attempts[-1].manifest
+		assert manifest is not None
 		for check in record.contract.checks:
 			verifier = self.resources.verifiers.get_verifier(check.verifier_id)
 			check_input = VerificationInput(
 				record.model_copy(deep=True),
 				check.model_copy(deep=True),
-				record.attempts[-1].manifest.requirements,
+				manifest.requirements,
 				self.resources.artifacts,
 				tuple(item.model_copy(deep=True) for item in related),
 			)
@@ -589,13 +632,16 @@ class TaskRuntime:
 					raise ExecutionCancelledError(current.reason) from exc
 				if current.status not in TERMINAL_STATUSES | {TaskStatus.READY}:
 					raise
+				# The joined renewal may have replaced cancellation with a handled conflict. 收拢续租可能将取消转为已处理冲突。
+				if (monitor := asyncio.current_task()) is not None and monitor.cancelling():
+					raise asyncio.CancelledError from exc
 				await asyncio.Future()  # Let the completed operation return its result. 由完成的操作返回结果。
 
-	async def cancel_task(self, task_id: str, *, expected_version: int, reason: str) -> TaskRecord:
+	async def cancel_task(self, task_id: str, *, expected_version: int | None, reason: str) -> TaskRecord:
 		self._require_open()
 		record = await self.service.cancel(task_id, expected_version, reason)
 		worker = self._running.get(task_id)
-		if worker is not None:
+		if record.cancellation_requested and worker is not None and not worker.cancelling():
 			worker.cancel()
 		return record
 
@@ -621,7 +667,8 @@ class TaskRuntime:
 		self._closed = True
 		workers = tuple(self._running.values())
 		for worker in workers:
-			worker.cancel()
+			if not worker.cancelling():
+				worker.cancel()
 		results: list[object] = list(await asyncio.gather(*workers, return_exceptions=True))
 		if self._reconciler is not None:
 			results.extend(await asyncio.gather(self._reconciler.close(), return_exceptions=True))

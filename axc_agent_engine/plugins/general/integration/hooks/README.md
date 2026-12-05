@@ -46,3 +46,7 @@ Entry: [plugin.py](plugin.py). The configuration schema and public declarations 
 ## Host entry point
 
 Register `HooksPlugin` from `axc_agent_engine.host`. This plugin requires no additional plugin-specific host interface or separate `host.py` import. Configure its declared options and inject the existing main-host resources as described above; do not import its implementation or prompts. Resource ownership and public Agent/Task operations remain with the main host.
+
+Conditions apply to every configured event. Error and planning conditions receive the notification payload (`event` plus error text or plan/step fields). An empty `filter_tools.allowed` list removes all tools; omitting a filter rule leaves tools unchanged.
+
+Notification callbacks may be synchronous or asynchronous. Asynchronous callbacks are awaited, and callback failures propagate to the invoking hook.

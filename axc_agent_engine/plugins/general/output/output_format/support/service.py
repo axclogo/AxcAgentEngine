@@ -60,6 +60,8 @@ class RepairResult:
 
 class OutputValidator:
 	def __init__(self, format_type: str, config: dict[str, Any], max_output_chars: int) -> None:
+		if format_type not in {"", "json_schema", "markdown", "text"}:
+			raise ValueError(f"Unknown output format: {format_type}")
 		self.format_type = format_type
 		self.config = config
 		self.max_output_chars = max_output_chars
@@ -94,53 +96,17 @@ class OutputValidator:
 		return self._result(True, content=content)
 
 	def _validate_markdown(self, content: str) -> ValidationResult:
-		template = self.config.get("template", "")
-		if not template:
-			return self._result(bool(content.strip()), [] if content.strip() else ["empty output"], content)
-		errors = []
-		required_sections = self.config.get("required_sections") or [
-			re.sub(r"\{(\w+)\}", "", heading).strip()
-			for heading in re.findall(r"^#{1,6}\s+(.+)", template, re.MULTILINE)
-		]
-		positions = []
-		for section in required_sections:
-			clean = str(section).strip()
-			if clean and clean not in content:
-				errors.append(f"missing section: {clean}")
-			elif clean:
-				positions.append((clean, content.find(clean)))
-		if self.config.get("section_order") and positions:
-			ordered = [position for _, position in positions]
-			if ordered != sorted(ordered):
-				errors.append("sections are not in required order")
-		for pattern in self.config.get("required_patterns", []):
-			if not re.search(str(pattern), content, re.MULTILINE):
-				errors.append(f"missing required pattern: {pattern}")
-		for pattern in self.config.get("forbidden_patterns", []):
-			if re.search(str(pattern), content, re.MULTILINE):
-				errors.append(f"contains forbidden pattern: {pattern}")
+		errors = [] if content.strip() else ["empty output"]
+		for heading in re.findall(r"^#{1,6}\s+(.+)", self.config.get("template", ""), re.MULTILINE):
+			section = re.sub(r"\{(\w+)\}", "", heading).strip()
+			if section and section not in content:
+				errors.append(f"missing section: {section}")
 		return self._result(not errors, errors, content)
 
 	def _validate_text(self, content: str) -> ValidationResult:
-		errors = []
-		max_length = int(self.config.get("max_length", 0) or 0)
-		if max_length and len(content) > max_length:
-			errors.append(f"output too long: {len(content)}/{max_length}")
-		max_lines = int(self.config.get("max_lines", 0) or 0)
-		if max_lines and len(content.splitlines()) > max_lines:
-			errors.append(f"too many lines: {len(content.splitlines())}/{max_lines}")
-		for keyword in self.config.get("must_contain", []):
-			if keyword not in content:
-				errors.append(f"missing required text: {keyword}")
-		for keyword in self.config.get("must_not_contain", []):
-			if keyword in content:
-				errors.append(f"contains forbidden text: {keyword}")
-		for pattern in self.config.get("required_patterns", []):
-			if not re.search(str(pattern), content, re.MULTILINE):
-				errors.append(f"missing required pattern: {pattern}")
-		for pattern in self.config.get("forbidden_patterns", []):
-			if re.search(str(pattern), content, re.MULTILINE):
-				errors.append(f"contains forbidden pattern: {pattern}")
+		errors = [
+			f"missing required text: {text}" for text in self.config.get("must_contain", []) if text not in content
+		]
 		return self._result(not errors, errors, content)
 
 	def _output_size_error(self, content: str) -> str:
@@ -178,11 +144,7 @@ class RepairPromptBuilder:
 				f"内容：\n{content}\n\n模板：\n{self.config.get('template', '')}"
 			)
 		if self.format_type == "text":
-			requirements = []
-			if self.config.get("max_length"):
-				requirements.append(f"长度必须不超过 {self.config['max_length']} 个字符。")
-			requirements.extend(f"必须包含：{kw}" for kw in self.config.get("must_contain", []))
-			requirements.extend(f"不得包含：{kw}" for kw in self.config.get("must_not_contain", []))
+			requirements = [f"必须包含：{kw}" for kw in self.config.get("must_contain", [])]
 			return f"请重写以下内容，使其满足要求，并保留核心含义。\n\n内容：\n{content}\n\n要求：\n" + "\n".join(
 				requirements
 			)

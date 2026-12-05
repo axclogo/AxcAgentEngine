@@ -1,5 +1,4 @@
-"""Base class for all builtin and external plugins.
-插件基类 — 所有内置和外部插件都继承它。"""
+"""Base class for all builtin and external plugins. 插件基类 — 所有内置和外部插件都继承它。"""
 
 from __future__ import annotations
 
@@ -48,16 +47,7 @@ class _ManifestAttribute(Generic[_ManifestValue]):
 
 
 class BasePlugin:
-	"""Defines the plugin lifecycle and hook contract. Hooks are async-first
-	        so plugins can perform I/O without blocking the engine.
-	插件基类。
-
-	        生命周期：
-	          initialize → on_execution_start → [inject_context → transform_messages
-	            → pre_llm_call → post_llm_call → pre_tool_call → post_tool_call
-	            → on_round_end → should_stop] × N rounds → on_execution_end → close
-
-	        所有 hook 统一使用 async，便于支持异步操作。"""
+	"""Plugin lifecycle and async hook contract. 插件生命周期及异步 hook 契约。"""
 
 	manifest: ClassVar[PluginManifest]
 	name = _ManifestAttribute[str]("id")
@@ -92,12 +82,7 @@ class BasePlugin:
 			raise TypeError(f"Plugin metadata must use manifest; duplicate fields: {sorted(legacy)}")
 
 	def initialize(self, config: dict, plugin_ctx: PluginContext) -> None:
-		"""Engine 级初始化，传入配置和上下文。
-		子类应调用 super().initialize(config, plugin_ctx) 保存 plugin_ctx。
-
-		English: Engine-level initialization. Subclasses should call super() to
-		keep plugin_ctx available.
-		"""
+		"""Store config and context; subclasses must call super(). 保存配置与上下文；子类必须调用父类初始化。"""
 		self._plugin_ctx = plugin_ctx
 
 	async def call_host_operation(self, name: str, ctx: ExecutionContext) -> object:
@@ -118,8 +103,7 @@ class BasePlugin:
 		return None
 
 	async def close(self) -> None:
-		"""Release plugin resources asynchronously.
-		释放插件资源（异步）。"""
+		"""Release plugin resources asynchronously. 释放插件资源（异步）。"""
 
 	# Asynchronous lifecycle hooks. 异步生命周期钩子。
 
@@ -136,8 +120,7 @@ class BasePlugin:
 		pass
 
 	async def on_execution_complete(self, exec_ctx: ExecutionContext, result: str, trace: dict) -> str:
-		"""Post-process the final result after execution completes.
-		执行完成后的处理，可修改最终结果。"""
+		"""Post-process the final result after execution completes. 执行完成后的处理，可修改最终结果。"""
 		return result
 
 	async def on_round_end(
@@ -168,23 +151,19 @@ class BasePlugin:
 	async def post_tool_call(
 		self, exec_ctx: ExecutionContext, tool_name: str, arguments: dict, result: ToolOutput, duration_ms: int
 	) -> ToolOutput:
-		"""Post-tool hook that receives and returns a ToolOutput.
-		工具调用后 hook，接收并返回 ToolOutput。"""
+		"""Post-tool hook that receives and returns a ToolOutput. 工具调用后 hook，接收并返回 ToolOutput。"""
 		return result
 
 	async def on_tool_call_failed(
 		self, exec_ctx: ExecutionContext, tool_name: str, arguments: dict, error: dict, duration_ms: int
 	) -> None:
-		"""Failure-observation hook for tracing/audit plugins; it does not
-		                change the tool result.
-		工具调用失败 hook；不修改工具结果，用于 tracing/audit 类插件补齐失败观测。"""
+		"""Observe tool failures without changing results. 观察工具调用失败，不修改结果。"""
 
 	# Synchronous hooks. 中文：── 同步 hooks（轻量，不做 I/O） ──
 	# Lightweight synchronous hooks; do not perform I/O here. 同步钩子应轻量，避免在此执行 I/O。
 
 	def inject_context(self, exec_ctx: ExecutionContext, topic: str = "") -> str:
-		"""Return extra context to inject into the system prompt.
-		返回要注入 system prompt 的额外上下文。"""
+		"""Return extra context to inject into the system prompt. 返回要注入 system prompt 的额外上下文。"""
 		return ""
 
 	async def transform_messages(
@@ -194,8 +173,7 @@ class BasePlugin:
 		return messages
 
 	def get_tools(self) -> list[ToolDefinition]:
-		"""Return tool definitions; plugins may use self._plugin_ctx set by initialize().
-		返回工具定义；可使用 initialize() 阶段设置的 self._plugin_ctx。"""
+		"""Return tools using the initialized plugin context. 使用已初始化的插件上下文返回工具定义。"""
 		return []
 
 	def pre_llm_call(
@@ -205,8 +183,7 @@ class BasePlugin:
 		return messages, tools
 
 	def should_stop(self, exec_ctx: ExecutionContext) -> tuple[bool, str]:
-		"""Return whether execution should stop and the reason.
-		检查是否应停止执行，返回 (should_stop, reason)。"""
+		"""Return whether execution should stop and the reason. 检查是否应停止执行，返回 (should_stop, reason)。"""
 		return False, ""
 
 

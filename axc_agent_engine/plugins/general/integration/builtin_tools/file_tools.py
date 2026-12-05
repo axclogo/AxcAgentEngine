@@ -1,5 +1,4 @@
-"""Filesystem builtin tools.
-中文：文件系统内置工具。"""
+"""Workspace-bound filesystem tools. 受工作区约束的文件系统工具。"""
 
 import asyncio
 import glob

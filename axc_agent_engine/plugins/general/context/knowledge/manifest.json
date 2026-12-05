@@ -2,16 +2,14 @@
   "schema_version": 1,
   "id": "knowledge",
   "name": "知识库",
-  "description": "Retrieve host-mounted knowledge using filtering, hybrid search and optional reranking.",
+  "description": "Search through an explicit WenSuo-BGE or external embedding backend.",
   "version": "2.0.0",
   "entrypoints": {
     "behavior": {
       "id": "knowledge",
       "dependencies": [],
       "provides": [],
-      "requires": [
-        "runtime.auxiliary_model"
-      ]
+      "requires": []
     }
   }
 }

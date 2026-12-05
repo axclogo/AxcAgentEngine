@@ -1,5 +1,4 @@
-"""Mode profiles for multi-agent sessions.
-多 Agent 会话的模式画像。"""
+"""Mode profiles for multi-agent sessions. 多 Agent 会话的模式画像。"""
 
 from __future__ import annotations
 
@@ -21,8 +20,7 @@ from axc_agent_engine.sidecar.multi_agent.types import SessionMode
 
 @dataclass(frozen=True)
 class ModeProfile:
-	"""Scheduler, stop-condition, and prompt configuration for one multi-agent mode.
-	一个多 Agent 模式的调度、停止条件和提示配置。"""
+	"""Scheduler, stop-condition, and prompt configuration for one multi-agent mode. 一个多 Agent 模式的调度、停止条件和提示配置。"""
 
 	mode: SessionMode
 	scheduler_factory: Callable[[ModeRuntime], Any]
@@ -35,8 +33,7 @@ class ModeProfile:
 
 @dataclass(frozen=True)
 class ModeRuntime:
-	"""Runtime inputs needed to build mode components.
-	构建模式运行组件所需的运行时输入。"""
+	"""Runtime inputs needed to build mode components. 构建模式运行组件所需的运行时输入。"""
 
 	agents: list[Any]
 	supervisor: Any | None = None

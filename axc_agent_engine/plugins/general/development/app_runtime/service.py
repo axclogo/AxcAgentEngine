@@ -8,7 +8,7 @@ from uuid import uuid4
 from axc_agent_engine.extensions.commands import CommandSpec
 from axc_agent_engine.extensions.errors import StateConflictError
 
-from .contracts import CommandRequest, LaunchSpec, ProcessRecord
+from .contracts import CommandRequest, LaunchSpec, ProcessHandle, ProcessRecord
 
 
 async def join_cancelled(tasks):
@@ -27,7 +27,9 @@ class AppRuntime:
 		if max_processes < 1:
 			raise ValueError("max_processes must be positive")
 		self._driver, self._commands, self._limit = driver, commands, max_processes
-		self._handles, self._monitors, self._calls = {}, {}, set()
+		self._handles: dict[str, ProcessHandle] = {}
+		self._monitors: dict[str, asyncio.Task] = {}
+		self._calls: dict[asyncio.Task, str | None] = {}
 		self._closed = False
 		for path in self.root.glob("*.json"):
 			record = ProcessRecord.model_validate_json(path.read_text())
@@ -68,16 +70,20 @@ class AppRuntime:
 	async def start(self, spec: LaunchSpec):
 		if self._closed:
 			raise RuntimeError("Application runtime closed")
-		if len(self._calls) + len(self._handles) >= self._limit:
+		if (
+			len(self._handles) + sum(identifier not in self._handles for identifier in self._calls.values())
+			>= self._limit
+		):
 			raise StateConflictError("Application concurrency limit reached")
 		spec = LaunchSpec.model_validate(spec.model_dump())
 		if not Path(spec.cwd).is_dir():
 			raise FileNotFoundError(spec.cwd)
 		current = asyncio.current_task()
-		self._calls.add(current)
+		assert current is not None
 		identifier = uuid4().hex
 		log = self.root / f"{identifier}.log"
 		self._write(ProcessRecord(id=identifier, spec=spec, status="starting", log_path=str(log)))
+		self._calls[current] = identifier
 		ready = False
 		try:
 			self._handles[identifier] = await self._driver.launch(spec, log)
@@ -88,12 +94,18 @@ class AppRuntime:
 			ready = True
 			return self.read(identifier)
 		finally:
-			self._calls.discard(current)
-			if not ready:
-				handle = self._handles.pop(identifier, None)
-				if handle is not None:
-					await handle.terminate()
-				self._update(identifier, status="failed", detail="Startup interrupted or failed; inspect logs")
+			try:
+				if not ready:
+					self._update(identifier, status="failed", detail="Startup interrupted or failed; inspect logs")
+					await self._terminate(identifier)
+			finally:
+				self._calls.pop(current, None)
+
+	async def _terminate(self, identifier):
+		handle = self._handles.get(identifier)
+		if handle is not None:
+			await handle.terminate()
+			self._handles.pop(identifier)
 
 	async def _ready(self, identifier):
 		record = self.read(identifier)
@@ -141,8 +153,14 @@ class AppRuntime:
 		record = self.read(process_id)
 		if record.status == "unknown":
 			raise StateConflictError("Cannot stop an unowned process after restart; host must reconcile")
+		starts = tuple(call for call, identifier in self._calls.items() if identifier == process_id)
+		for call in starts:
+			call.cancel()
+		await join_cancelled(starts)
 		monitor = self._monitors.get(process_id)
-		if monitor is not None:
+		if monitor is None:
+			await self._terminate(process_id)
+		else:
 			if monitor.done() and process_id in self._handles:
 				await self._handles[process_id].terminate()
 				self._handles.pop(process_id)
@@ -183,7 +201,8 @@ class AppRuntime:
 		if self._calls:
 			raise StateConflictError("Another build or startup is active")
 		current = asyncio.current_task()
-		self._calls.add(current)
+		assert current is not None
+		self._calls[current] = None
 		try:
 			result = await self._commands.run(
 				CommandSpec(
@@ -202,18 +221,21 @@ class AppRuntime:
 					raise FileNotFoundError(f"Missing command output within project: {name}")
 			return result
 		finally:
-			self._calls.discard(current)
+			self._calls.pop(current, None)
 
 	async def close(self):
 		self._closed = True
 		calls = tuple(self._calls)
 		for call in calls:
 			call.cancel()
+		results = await asyncio.gather(*calls, return_exceptions=True)
+		errors = [
+			item for item in results if isinstance(item, BaseException) and not isinstance(item, asyncio.CancelledError)
+		]
 		results = await asyncio.gather(
-			join_cancelled(calls),
-			*(self.stop(identifier) for identifier in tuple(self._monitors)),
+			*(self.stop(identifier) for identifier in self._monitors.keys() | self._handles.keys()),
 			return_exceptions=True,
 		)
-		errors = [item for item in results if isinstance(item, BaseException)]
+		errors.extend(item for item in results if isinstance(item, BaseException))
 		if errors:
 			raise BaseExceptionGroup("Application shutdown failed", errors)

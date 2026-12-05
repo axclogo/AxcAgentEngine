@@ -7,3 +7,5 @@
 完整装配与可执行示例： [Game Studio](../../../game/game_studio/README.zh-CN.md). 回归及公开宿主验收： `tests/game_studio/`.
 
 `list_projects` 供代码与 UI 调用方发现记录；游标分页按 ID 排序。
+
+blob 写入失败会清理暂存文件，不创建源码版本；原始存储错误继续抛出，宿主恢复存储后可重新提交。

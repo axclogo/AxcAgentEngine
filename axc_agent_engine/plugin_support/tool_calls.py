@@ -6,14 +6,7 @@ from axc_agent_engine.plugin_support.json_utils import parse_json
 
 
 def parse_tool_calls(tool_calls: list) -> list[dict[str, Any]]:
-	"""Normalize provider tool calls.
-	把 LLM 响应里的原始 tool_calls 解析成统一格式。
-
-	        参数：
-	                tool_calls：LLM 响应中的原始 tool_calls 列表。
-
-	        返回：
-	                解析后的工具调用 dict 列表，包含 id、name、arguments。"""
+	"""Normalize provider calls into id/name/arguments dictionaries. 将供应方调用归一为含标识、名称与参数的字典。"""
 	parsed = []
 	for tc in tool_calls:
 		fn = tc.get("function", {})

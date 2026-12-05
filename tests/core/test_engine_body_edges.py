@@ -337,7 +337,6 @@ def test_planning_validation_and_routing_edges():
 		with pytest.raises(SchemaError):
 			validate_plan(plan)
 
-	assert TransactionRouter("react_only").route({"content": '{"goal":"g","steps":[]}'}).action == "final_answer"
 	assert TransactionRouter("auto").route({"tool_calls": [{"id": "tc"}], "content": "no plan"}).action == "tool_calls"
 
 

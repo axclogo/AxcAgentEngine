@@ -6,13 +6,21 @@ import sys
 
 import pytest
 
-from axc_agent_engine.plugins.media.media_processing.host import FFmpegProcessor, RenderClip, RenderSpec
+from axc_agent_engine.plugins.media.media_processing.host import (
+	FFmpegProcessor,
+	MediaInfo,
+	MediaTransformPort,
+	ProcessingPort,
+	RenderClip,
+	RenderSpec,
+)
 
 
 async def test_render_trim_mix_subtitle_thumbnail_and_audio(media_root):
 	processor = FFmpegProcessor(media_root)
+	assert isinstance(processor, ProcessingPort) and isinstance(processor, MediaTransformPort)
 	try:
-		original = await processor.probe("source.mp4")
+		original: MediaInfo = await processor.probe("source.mp4")
 		assert original.has_video and original.has_audio and original.width == 64
 		await processor.extract_audio("source.mp4", "music.wav")
 		await processor.thumbnail("source.mp4", "frame.png", 0.1)
@@ -47,6 +55,7 @@ async def test_render_trim_mix_subtitle_thumbnail_and_audio(media_root):
 
 async def test_missing_invalid_and_outside_workspace_inputs_fail(media_root):
 	processor = FFmpegProcessor(media_root)
+	assert isinstance(processor, ProcessingPort) and isinstance(processor, MediaTransformPort)
 	try:
 		with pytest.raises(ValueError, match="outside"):
 			await processor.probe(str(media_root.parent / "foreign.mp4"))

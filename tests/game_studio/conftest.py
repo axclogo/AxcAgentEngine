@@ -75,8 +75,9 @@ def godot_project(tmp_path):
 		"func _draw():\n\tdraw_rect(Rect2(10, 10, 100, 100), Color.BLUE)\n"
 	)
 	(root / "export_presets.cfg").write_text(
-		'[preset.0]\nname="Pack"\nplatform="Web"\n'
-		'export_filter="all_resources"\ninclude_filter=""\nexclude_filter=""\n[preset.0.options]\n'
+		'[preset.0]\nname="Pack"\nplatform="Web"\nrunnable=true\n'
+		'export_filter="all_resources"\ninclude_filter=""\nexclude_filter=""\n'
+		'[preset.0.options]\ncustom_template/debug=""\n'
 	)
 	return root
 

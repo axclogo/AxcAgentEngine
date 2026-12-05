@@ -12,7 +12,7 @@ Explicit host exports from `host.py`: `REVIEW`, `Finding`, `FindingLocation`, `M
 
 Executable composition and local verification: [workstation acceptance](../../../../tests/video_workstation/test_host.py). Run `.venv/bin/python -m pytest tests/video_workstation -q` serially. These tests use deterministic providers and tiny single-thread media fixtures; they do not validate a live generation provider.
 
-Agent tools also require explicit `runtime.allowed_capabilities`: grant only the `media_review_read` / `media_review_write` capabilities actually needed (review exposes only `_read`). Registration/enabling never grants capabilities. Runtime factories do not own injected resources. Use separate workspaces and databases for separate applications.
+Agent tools also require explicit `runtime.allowed_capabilities`: grant `media_review_read` when review tools are needed. Registration/enabling never grants capabilities. Runtime factories do not own injected resources. Use separate workspaces and databases for separate applications.
 
 ## Independent media use
 
@@ -26,4 +26,4 @@ No project, generation, production or EO service is required. Mount `processing_
 
 See [standalone media verification](../../../../tests/video_workstation/test_reusable_media.py).
 
-`FindingLocation.region` locates a problem within a frame. Contact-sheet and audio/frame extraction tools from media_processing can produce evidence before retrying; the semantic reviewer must actually inspect supplied evidence. The existing text auxiliary-model interface does not itself encode image/audio inputs. Any common multimodal adapter change is subject to the [separate integration evaluation](../../video/video_production/INTEGRATION_REVIEW.txt).
+`FindingLocation.region` locates a problem within a frame. Contact-sheet and audio/frame extraction tools from media_processing can produce evidence before retrying; the semantic reviewer must actually inspect supplied evidence. The existing text auxiliary-model interface does not itself encode image/audio inputs. The host must provide a reviewer capable of reading those media inputs.

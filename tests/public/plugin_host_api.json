@@ -1865,12 +1865,11 @@
       "Chunk",
       "DocumentParser",
       "EmbeddingClient",
-      "HashEmbeddingClient",
-      "InMemoryKnowledgeIndexStore",
+      "ExternalEmbeddingKnowledgeIndex",
       "IngestionResult",
       "KnowledgeDocument",
       "KnowledgeFilter",
-      "KnowledgeIndexStore",
+      "KnowledgeIndex",
       "KnowledgeSearchRequest",
       "KnowledgeSearchResponse",
       "LocalFileIngestionPipeline",
@@ -2062,37 +2061,7 @@
           "attributes": {}
         }
       },
-      "HashEmbeddingClient": {
-        "methods": {
-          "embed": {
-            "parameters": [
-              {
-                "name": "self",
-                "kind": "POSITIONAL_OR_KEYWORD"
-              },
-              {
-                "name": "texts",
-                "kind": "POSITIONAL_OR_KEYWORD",
-                "type": "list[str]"
-              }
-            ],
-            "return": "list[list[float]]"
-          },
-          "attributes": {}
-        },
-        "constructor": {
-          "parameters": [
-            {
-              "name": "dimensions",
-              "kind": "POSITIONAL_OR_KEYWORD",
-              "type": "int",
-              "default": "256"
-            }
-          ],
-          "return": "None"
-        }
-      },
-      "InMemoryKnowledgeIndexStore": {
+      "ExternalEmbeddingKnowledgeIndex": {
         "methods": {
           "add_documents": {
             "parameters": [
@@ -2262,8 +2231,7 @@
               {
                 "name": "embeddings",
                 "kind": "POSITIONAL_OR_KEYWORD",
-                "type": "None | list[list[float]]",
-                "default": "None"
+                "type": "list[list[float]]"
               }
             ],
             "return": "None"
@@ -2321,8 +2289,7 @@
             {
               "name": "embedding_client",
               "kind": "POSITIONAL_OR_KEYWORD",
-              "type": "EmbeddingClient | None",
-              "default": "None"
+              "type": "EmbeddingClient"
             },
             {
               "name": "reranker",
@@ -2570,117 +2537,8 @@
           "return": "None"
         }
       },
-      "KnowledgeIndexStore": {
+      "KnowledgeIndex": {
         "methods": {
-          "add_documents": {
-            "parameters": [
-              {
-                "name": "self",
-                "kind": "POSITIONAL_OR_KEYWORD"
-              },
-              {
-                "name": "documents",
-                "kind": "POSITIONAL_OR_KEYWORD",
-                "type": "list[KnowledgeDocument]"
-              },
-              {
-                "name": "embeddings",
-                "kind": "POSITIONAL_OR_KEYWORD",
-                "type": "None | list[list[float]]",
-                "default": "None"
-              }
-            ],
-            "return": "None"
-          },
-          "bm25_search": {
-            "parameters": [
-              {
-                "name": "self",
-                "kind": "POSITIONAL_OR_KEYWORD"
-              },
-              {
-                "name": "query",
-                "kind": "POSITIONAL_OR_KEYWORD",
-                "type": "str"
-              },
-              {
-                "name": "top_k",
-                "kind": "POSITIONAL_OR_KEYWORD",
-                "type": "int",
-                "default": "30"
-              },
-              {
-                "name": "filters",
-                "kind": "POSITIONAL_OR_KEYWORD",
-                "type": "KnowledgeFilter | None | dict[str, Any]",
-                "default": "None"
-              }
-            ],
-            "return": "list[RetrievalResult]"
-          },
-          "delete_by_filter": {
-            "parameters": [
-              {
-                "name": "self",
-                "kind": "POSITIONAL_OR_KEYWORD"
-              },
-              {
-                "name": "filters",
-                "kind": "POSITIONAL_OR_KEYWORD",
-                "type": "KnowledgeFilter | dict[str, Any]"
-              }
-            ],
-            "return": "int"
-          },
-          "delete_documents": {
-            "parameters": [
-              {
-                "name": "self",
-                "kind": "POSITIONAL_OR_KEYWORD"
-              },
-              {
-                "name": "ids",
-                "kind": "POSITIONAL_OR_KEYWORD",
-                "type": "list[str]"
-              }
-            ],
-            "return": "int"
-          },
-          "list_documents": {
-            "parameters": [
-              {
-                "name": "self",
-                "kind": "POSITIONAL_OR_KEYWORD"
-              }
-            ],
-            "return": "list[KnowledgeDocument]"
-          },
-          "search": {
-            "parameters": [
-              {
-                "name": "self",
-                "kind": "POSITIONAL_OR_KEYWORD"
-              },
-              {
-                "name": "request",
-                "kind": "POSITIONAL_OR_KEYWORD",
-                "type": "KnowledgeSearchRequest | str"
-              },
-              {
-                "name": "top_k",
-                "kind": "POSITIONAL_OR_KEYWORD",
-                "type": "int",
-                "default": "5"
-              },
-              {
-                "name": "candidate_k",
-                "kind": "POSITIONAL_OR_KEYWORD",
-                "type": "int",
-                "default": "30"
-              }
-            ],
-            "return": "list[RetrievalResult]"
-          },
           "search_with_trace": {
             "parameters": [
               {
@@ -2690,70 +2548,14 @@
               {
                 "name": "request",
                 "kind": "POSITIONAL_OR_KEYWORD",
-                "type": "KnowledgeSearchRequest | str"
-              },
-              {
-                "name": "top_k",
-                "kind": "POSITIONAL_OR_KEYWORD",
-                "type": "int",
-                "default": "5"
-              },
-              {
-                "name": "candidate_k",
-                "kind": "POSITIONAL_OR_KEYWORD",
-                "type": "int",
-                "default": "30"
+                "type": "KnowledgeSearchRequest"
               }
             ],
             "return": "KnowledgeSearchResponse"
           },
-          "upsert_documents": {
-            "parameters": [
-              {
-                "name": "self",
-                "kind": "POSITIONAL_OR_KEYWORD"
-              },
-              {
-                "name": "documents",
-                "kind": "POSITIONAL_OR_KEYWORD",
-                "type": "list[KnowledgeDocument]"
-              },
-              {
-                "name": "embeddings",
-                "kind": "POSITIONAL_OR_KEYWORD",
-                "type": "None | list[list[float]]",
-                "default": "None"
-              }
-            ],
-            "return": "None"
-          },
-          "vector_search": {
-            "parameters": [
-              {
-                "name": "self",
-                "kind": "POSITIONAL_OR_KEYWORD"
-              },
-              {
-                "name": "query",
-                "kind": "POSITIONAL_OR_KEYWORD",
-                "type": "str"
-              },
-              {
-                "name": "top_k",
-                "kind": "POSITIONAL_OR_KEYWORD",
-                "type": "int",
-                "default": "30"
-              },
-              {
-                "name": "filters",
-                "kind": "POSITIONAL_OR_KEYWORD",
-                "type": "KnowledgeFilter | None | dict[str, Any]",
-                "default": "None"
-              }
-            ],
-            "return": "list[RetrievalResult]"
-          },
-          "attributes": {}
+          "attributes": {
+            "mode": "str"
+          }
         }
       },
       "KnowledgeSearchRequest": {
@@ -12191,6 +11993,6509 @@
         "constructor": {
           "parameters": []
         }
+      }
+    }
+  },
+  "axc_agent_engine.plugins.game.game_services.host": {
+    "exports": [
+      "GAME_DATA",
+      "GameDataPort",
+      "Player",
+      "Room",
+      "SQLiteGameData",
+      "game_data_plugin"
+    ],
+    "members": {
+      "GAME_DATA": {
+        "type": "ServiceKey(name='game.data.v1', expected_type=<class 'axc_agent_engine.plugins.game.game_services.contracts.GameDataPort'>)"
+      },
+      "GameDataPort": {
+        "methods": {
+          "create_room": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "player",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "Player"
+              },
+              {
+                "name": "capacity",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "int",
+                "default": "4"
+              }
+            ],
+            "return": "Room"
+          },
+          "events": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "player",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "Player"
+              },
+              {
+                "name": "room_id",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              },
+              {
+                "name": "after",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "int",
+                "default": "0"
+              }
+            ],
+            "return": "tuple[dict, Ellipsis]"
+          },
+          "join": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "player",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "Player"
+              },
+              {
+                "name": "room_id",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              }
+            ],
+            "return": "Room"
+          },
+          "leaderboard": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "game",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              },
+              {
+                "name": "board",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              },
+              {
+                "name": "limit",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "int",
+                "default": "20"
+              }
+            ],
+            "return": "tuple[dict, Ellipsis]"
+          },
+          "leave": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "player",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "Player"
+              },
+              {
+                "name": "room_id",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              }
+            ],
+            "return": "Room"
+          },
+          "load": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "player",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "Player"
+              },
+              {
+                "name": "slot",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              }
+            ],
+            "return": "dict"
+          },
+          "rooms": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "game",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              }
+            ],
+            "return": "tuple[Room, Ellipsis]"
+          },
+          "save": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "player",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "Player"
+              },
+              {
+                "name": "slot",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              },
+              {
+                "name": "expected_revision",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "int"
+              },
+              {
+                "name": "value",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "dict"
+              }
+            ],
+            "return": "int"
+          },
+          "score": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "player",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "Player"
+              },
+              {
+                "name": "board",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              },
+              {
+                "name": "value",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "float"
+              }
+            ],
+            "return": "None"
+          },
+          "send": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "player",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "Player"
+              },
+              {
+                "name": "room_id",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              },
+              {
+                "name": "payload",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "dict"
+              }
+            ],
+            "return": "int"
+          },
+          "update_room": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "player",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "Player"
+              },
+              {
+                "name": "room_id",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              },
+              {
+                "name": "expected_revision",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "int"
+              },
+              {
+                "name": "state",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "dict"
+              }
+            ],
+            "return": "Room"
+          },
+          "attributes": {}
+        }
+      },
+      "Player": {
+        "data": {
+          "game": {
+            "type": "Annotated[str, MinLen(min_length=1)]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "subject": {
+            "type": "Annotated[str, MinLen(min_length=1)]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          }
+        }
+      },
+      "Room": {
+        "data": {
+          "id": {
+            "type": "str",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "game": {
+            "type": "str",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "owner": {
+            "type": "str",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "capacity": {
+            "type": "int",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "revision": {
+            "type": "int",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "members": {
+            "type": "tuple[str, Ellipsis]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "state": {
+            "type": "dict[str, JsonValue]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "closed": {
+            "type": "bool",
+            "required": false,
+            "default": "False",
+            "factory": null
+          }
+        }
+      },
+      "SQLiteGameData": {
+        "methods": {
+          "close": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              }
+            ]
+          },
+          "create_room": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "player",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "capacity",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "default": "4"
+              }
+            ]
+          },
+          "events": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "player",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "room_id",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "after",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "default": "0"
+              }
+            ]
+          },
+          "join": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "player",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "room_id",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              }
+            ]
+          },
+          "leaderboard": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "game",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "board",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "limit",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "default": "20"
+              }
+            ]
+          },
+          "leave": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "player",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "room_id",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              }
+            ]
+          },
+          "load": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "player",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "slot",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              }
+            ]
+          },
+          "rooms": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "game",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              }
+            ]
+          },
+          "save": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "player",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "slot",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "expected_revision",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "value",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              }
+            ]
+          },
+          "score": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "player",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "board",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "value",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              }
+            ]
+          },
+          "send": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "player",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "room_id",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "payload",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              }
+            ]
+          },
+          "update_room": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "player",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "room_id",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "expected_revision",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "state",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              }
+            ]
+          },
+          "attributes": {}
+        },
+        "constructor": {
+          "parameters": [
+            {
+              "name": "path",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "type": "Path"
+            }
+          ]
+        }
+      },
+      "game_data_plugin": {
+        "parameters": [
+          {
+            "name": "store",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          }
+        ]
+      }
+    }
+  },
+  "axc_agent_engine.plugins.game.game_studio.host": {
+    "exports": [
+      "GameStudioPlugin"
+    ],
+    "members": {
+      "GameStudioPlugin": {
+        "behavior": "game_studio",
+        "constructor": {
+          "parameters": []
+        }
+      }
+    }
+  },
+  "axc_agent_engine.plugins.game.godot.host": {
+    "exports": [
+      "GODOT",
+      "GODOT_RULE_SCHEMA",
+      "GodotEvidence",
+      "GodotExport",
+      "GodotPort",
+      "GodotRun",
+      "GodotStep",
+      "GodotTest",
+      "godot_plugin",
+      "godot_verifier"
+    ],
+    "members": {
+      "GODOT": {
+        "type": "ServiceKey(name='game.godot.v1', expected_type=<class 'axc_agent_engine.plugins.game.godot.contracts.GodotPort'>)"
+      },
+      "GODOT_RULE_SCHEMA": {
+        "type": "{'type': 'object', 'properties': {'project_id': {'type': 'string', 'minLength': 1}, 'revision': {'type': 'integer', 'minimum': 1}, 'test': {'additionalProperties': False, 'properties': {'directory': {'title': 'Directory', 'type': 'string'}, 'scene': {'default': '', 'title': 'Scene', 'type': 'string'}, 'steps': {'items': {'$ref': '#/$defs/GodotStep'}, 'maxItems': 100, 'minItems': 1, 'title': 'Steps', 'type': 'array'}, 'headless': {'default': True, 'title': 'Headless', 'type': 'boolean'}, 'timeout': {'default': 30, 'exclusiveMinimum': 0, 'maximum': 120, 'title': 'Timeout', 'type': 'number'}, 'label': {'default': 'playtest', 'title': 'Label', 'type': 'string'}}, 'required': ['directory', 'steps'], 'title': 'GodotTest', 'type': 'object'}}, 'required': ['project_id', 'revision', 'test'], 'additionalProperties': False, '$defs': {'GodotStep': {'additionalProperties': False, 'properties': {'kind': {'enum': ['wait', 'action', 'click', 'key', 'assert', 'snapshot', 'seed', 'call'], 'title': 'Kind', 'type': 'string'}, 'frames': {'default': 1, 'maximum': 300, 'minimum': 1, 'title': 'Frames', 'type': 'integer'}, 'target': {'default': '.', 'title': 'Target', 'type': 'string'}, 'property': {'default': '', 'title': 'Property', 'type': 'string'}, 'value': {'$ref': '#/$defs/JsonValue', 'default': None}, 'name': {'default': '', 'title': 'Name', 'type': 'string'}, 'x': {'default': 0, 'title': 'X', 'type': 'number'}, 'y': {'default': 0, 'title': 'Y', 'type': 'number'}}, 'required': ['kind'], 'title': 'GodotStep', 'type': 'object'}, 'JsonValue': {}}}"
+      },
+      "GodotEvidence": {
+        "data": {
+          "id": {
+            "type": "str",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "engine_version": {
+            "type": "str",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "request": {
+            "type": "GodotTest",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "passed": {
+            "type": "bool",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "checks": {
+            "type": "tuple[dict[str, JsonValue], Ellipsis]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "snapshots": {
+            "type": "tuple[str, Ellipsis]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "snapshot_hashes": {
+            "type": "dict[str, str]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "file_hashes": {
+            "type": "dict[str, str]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "report_path": {
+            "type": "str",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "stdout": {
+            "type": "str",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "stderr": {
+            "type": "str",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "stdout_path": {
+            "type": "None | str",
+            "required": false,
+            "default": "None",
+            "factory": null
+          },
+          "stderr_path": {
+            "type": "None | str",
+            "required": false,
+            "default": "None",
+            "factory": null
+          }
+        }
+      },
+      "GodotExport": {
+        "data": {
+          "directory": {
+            "type": "str",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "preset": {
+            "type": "Annotated[str, MinLen(min_length=1)]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "output": {
+            "type": "str",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "mode": {
+            "type": "Literal['debug', 'release', 'pack']",
+            "required": false,
+            "default": "'debug'",
+            "factory": null
+          },
+          "timeout": {
+            "type": "Annotated[float, Gt(gt=0), Le(le=600)]",
+            "required": false,
+            "default": "120",
+            "factory": null
+          }
+        }
+      },
+      "GodotPort": {
+        "methods": {
+          "evidence": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "test_id",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              }
+            ],
+            "return": "GodotEvidence"
+          },
+          "export": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "request",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "GodotExport"
+              }
+            ],
+            "return": "dict"
+          },
+          "import_project": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "directory",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              }
+            ],
+            "return": "dict"
+          },
+          "inspect": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "directory",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              }
+            ],
+            "return": "dict"
+          },
+          "run": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "request",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "GodotRun"
+              }
+            ],
+            "return": "ProcessRecord"
+          },
+          "test": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "request",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "GodotTest"
+              }
+            ],
+            "return": "GodotEvidence"
+          },
+          "attributes": {}
+        }
+      },
+      "GodotRun": {
+        "data": {
+          "directory": {
+            "type": "str",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "scene": {
+            "type": "str",
+            "required": false,
+            "default": "''",
+            "factory": null
+          },
+          "headless": {
+            "type": "bool",
+            "required": false,
+            "default": "True",
+            "factory": null
+          },
+          "lifetime": {
+            "type": "Annotated[float, Gt(gt=0), Le(le=3600)]",
+            "required": false,
+            "default": "60",
+            "factory": null
+          }
+        }
+      },
+      "GodotStep": {
+        "data": {
+          "kind": {
+            "type": "Literal['wait', 'action', 'click', 'key', 'assert', 'snapshot', 'seed', 'call']",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "frames": {
+            "type": "Annotated[int, Ge(ge=1), Le(le=300)]",
+            "required": false,
+            "default": "1",
+            "factory": null
+          },
+          "target": {
+            "type": "str",
+            "required": false,
+            "default": "'.'",
+            "factory": null
+          },
+          "property": {
+            "type": "str",
+            "required": false,
+            "default": "''",
+            "factory": null
+          },
+          "value": {
+            "type": "JsonValue",
+            "required": false,
+            "default": "None",
+            "factory": null
+          },
+          "name": {
+            "type": "str",
+            "required": false,
+            "default": "''",
+            "factory": null
+          },
+          "x": {
+            "type": "float",
+            "required": false,
+            "default": "0",
+            "factory": null
+          },
+          "y": {
+            "type": "float",
+            "required": false,
+            "default": "0",
+            "factory": null
+          }
+        }
+      },
+      "GodotTest": {
+        "data": {
+          "directory": {
+            "type": "str",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "scene": {
+            "type": "str",
+            "required": false,
+            "default": "''",
+            "factory": null
+          },
+          "steps": {
+            "type": "Annotated[tuple[GodotStep, Ellipsis], MinLen(min_length=1), MaxLen(max_length=100)]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "headless": {
+            "type": "bool",
+            "required": false,
+            "default": "True",
+            "factory": null
+          },
+          "timeout": {
+            "type": "Annotated[float, Gt(gt=0), Le(le=120)]",
+            "required": false,
+            "default": "30",
+            "factory": null
+          },
+          "label": {
+            "type": "str",
+            "required": false,
+            "default": "'playtest'",
+            "factory": null
+          }
+        }
+      },
+      "godot_plugin": {
+        "parameters": [
+          {
+            "name": "executable",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "evidence_root",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          }
+        ]
+      },
+      "godot_verifier": {
+        "parameters": [
+          {
+            "name": "godot",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "projects",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          }
+        ]
+      }
+    }
+  },
+  "axc_agent_engine.plugins.general.development.app_project.host": {
+    "exports": [
+      "PROJECTS",
+      "CommitRequest",
+      "ProjectPort",
+      "SQLiteSourceStore",
+      "SourceArchive",
+      "SourceFile",
+      "SourceRevision",
+      "project_plugin"
+    ],
+    "members": {
+      "PROJECTS": {
+        "type": "ServiceKey(name='app.projects.v1', expected_type=<class 'axc_agent_engine.plugins.general.development.app_project.contracts.ProjectPort'>)"
+      },
+      "CommitRequest": {
+        "data": {
+          "project_id": {
+            "type": "Annotated[str, _PydanticGeneralMetadata(pattern='^[a-zA-Z0-9_-]{1,80}$')]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "directory": {
+            "type": "str",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "files": {
+            "type": "Annotated[tuple[str, Ellipsis], MinLen(min_length=1)]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "expected_revision": {
+            "type": "Annotated[int, Ge(ge=0)]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "design": {
+            "type": "str",
+            "required": false,
+            "default": "''",
+            "factory": null
+          },
+          "asset_ids": {
+            "type": "tuple[str, Ellipsis]",
+            "required": false,
+            "default": "()",
+            "factory": null
+          },
+          "engine": {
+            "type": "Annotated[str, MinLen(min_length=1)]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          }
+        }
+      },
+      "ProjectPort": {
+        "methods": {
+          "archive": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "project_id",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              },
+              {
+                "name": "revision",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "int"
+              },
+              {
+                "name": "output",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              }
+            ],
+            "return": "SourceArchive"
+          },
+          "checkout": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "project_id",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              },
+              {
+                "name": "revision",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "int"
+              },
+              {
+                "name": "directory",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              }
+            ],
+            "return": "SourceRevision"
+          },
+          "commit": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "request",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "CommitRequest"
+              }
+            ],
+            "return": "SourceRevision"
+          },
+          "diff": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "project_id",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              },
+              {
+                "name": "before",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "int"
+              },
+              {
+                "name": "after",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "int"
+              }
+            ],
+            "return": "dict[str, tuple[str, Ellipsis]]"
+          },
+          "history": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "project_id",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              }
+            ],
+            "return": "tuple[int, Ellipsis]"
+          },
+          "list_projects": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "after",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str",
+                "default": "''"
+              },
+              {
+                "name": "limit",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "int",
+                "default": "100"
+              }
+            ],
+            "return": "tuple[SourceRevision, Ellipsis]"
+          },
+          "read": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "project_id",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              },
+              {
+                "name": "revision",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "None | int",
+                "default": "None"
+              }
+            ],
+            "return": "SourceRevision"
+          },
+          "unpack": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "archive",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              },
+              {
+                "name": "directory",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              }
+            ],
+            "return": "SourceRevision"
+          },
+          "attributes": {}
+        }
+      },
+      "SQLiteSourceStore": {
+        "methods": {
+          "archive": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "project_id",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              },
+              {
+                "name": "revision",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "int"
+              },
+              {
+                "name": "output",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              }
+            ],
+            "return": "SourceArchive"
+          },
+          "checkout": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "project_id",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              },
+              {
+                "name": "revision",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "int"
+              },
+              {
+                "name": "directory",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              }
+            ],
+            "return": "SourceRevision"
+          },
+          "close": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              }
+            ]
+          },
+          "commit": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "request",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "CommitRequest"
+              }
+            ],
+            "return": "SourceRevision"
+          },
+          "diff": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "project_id",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              },
+              {
+                "name": "before",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "int"
+              },
+              {
+                "name": "after",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "int"
+              }
+            ],
+            "return": "dict[str, tuple[str, Ellipsis]]"
+          },
+          "history": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "project_id",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              }
+            ],
+            "return": "tuple[int, Ellipsis]"
+          },
+          "list_projects": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "after",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "default": "''"
+              },
+              {
+                "name": "limit",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "default": "100"
+              }
+            ]
+          },
+          "read": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "project_id",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              },
+              {
+                "name": "revision",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "None | int",
+                "default": "None"
+              }
+            ],
+            "return": "SourceRevision"
+          },
+          "unpack": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "archive",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              },
+              {
+                "name": "directory",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              }
+            ],
+            "return": "SourceRevision"
+          },
+          "attributes": {}
+        },
+        "constructor": {
+          "parameters": [
+            {
+              "name": "root",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "type": "Path"
+            },
+            {
+              "name": "max_bytes",
+              "kind": "KEYWORD_ONLY",
+              "type": "int",
+              "default": "100000000"
+            }
+          ]
+        }
+      },
+      "SourceArchive": {
+        "data": {
+          "path": {
+            "type": "str",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "sha256": {
+            "type": "str",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "revision": {
+            "type": "SourceRevision",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          }
+        }
+      },
+      "SourceFile": {
+        "data": {
+          "path": {
+            "type": "Annotated[str, MinLen(min_length=1)]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "sha256": {
+            "type": "Annotated[str, _PydanticGeneralMetadata(pattern='^[0-9a-f]{64}$')]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "size": {
+            "type": "Annotated[int, Ge(ge=0)]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "executable": {
+            "type": "bool",
+            "required": false,
+            "default": "False",
+            "factory": null
+          }
+        }
+      },
+      "SourceRevision": {
+        "data": {
+          "project_id": {
+            "type": "str",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "number": {
+            "type": "int",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "engine": {
+            "type": "str",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "design": {
+            "type": "str",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "asset_ids": {
+            "type": "tuple[str, Ellipsis]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "files": {
+            "type": "tuple[SourceFile, Ellipsis]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "digest": {
+            "type": "str",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          }
+        }
+      },
+      "project_plugin": {
+        "parameters": [
+          {
+            "name": "store",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          }
+        ]
+      }
+    }
+  },
+  "axc_agent_engine.plugins.general.development.app_release.host": {
+    "exports": [
+      "RELEASES",
+      "DirectoryPublisher",
+      "Publication",
+      "Publisher",
+      "Release",
+      "ReleasePort",
+      "ReleaseRequest",
+      "release_plugin"
+    ],
+    "members": {
+      "RELEASES": {
+        "type": "ServiceKey(name='app.releases.v1', expected_type=<class 'axc_agent_engine.plugins.general.development.app_release.contracts.ReleasePort'>)"
+      },
+      "DirectoryPublisher": {
+        "methods": {
+          "cancel": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "request_id",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              }
+            ]
+          },
+          "query": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "request_id",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              }
+            ]
+          },
+          "submit": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "request_id",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "release",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              }
+            ]
+          },
+          "attributes": {}
+        },
+        "constructor": {
+          "parameters": [
+            {
+              "name": "root",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "type": "Path"
+            }
+          ]
+        }
+      },
+      "Publication": {
+        "data": {
+          "job_id": {
+            "type": "Annotated[str, MinLen(min_length=1)]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "status": {
+            "type": "Literal['pending', 'ready', 'failed', 'cancelled']",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "location": {
+            "type": "str",
+            "required": false,
+            "default": "''",
+            "factory": null
+          },
+          "detail": {
+            "type": "str",
+            "required": false,
+            "default": "''",
+            "factory": null
+          }
+        }
+      },
+      "Publisher": {
+        "methods": {
+          "cancel": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "request_id",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              }
+            ],
+            "return": "Publication"
+          },
+          "query": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "request_id",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              }
+            ],
+            "return": "Publication"
+          },
+          "submit": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "request_id",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              },
+              {
+                "name": "release",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "Release"
+              }
+            ],
+            "return": "Publication"
+          },
+          "attributes": {}
+        }
+      },
+      "Release": {
+        "data": {
+          "id": {
+            "type": "str",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "request": {
+            "type": "ReleaseRequest",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "files": {
+            "type": "dict[str, str]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "directory": {
+            "type": "str",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "status": {
+            "type": "Literal['prepared', 'submitting', 'unknown', 'pending', 'ready', 'failed', 'cancelled']",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "publication": {
+            "type": "None | Publication",
+            "required": false,
+            "default": "None",
+            "factory": null
+          }
+        }
+      },
+      "ReleasePort": {
+        "methods": {
+          "cancel": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "release_id",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              }
+            ],
+            "return": "Release"
+          },
+          "list_releases": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "after",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str",
+                "default": "''"
+              },
+              {
+                "name": "limit",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "int",
+                "default": "100"
+              }
+            ],
+            "return": "tuple[Release, Ellipsis]"
+          },
+          "prepare": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "request",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "ReleaseRequest"
+              }
+            ],
+            "return": "Release"
+          },
+          "publish": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "release_id",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              }
+            ],
+            "return": "Release"
+          },
+          "read": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "release_id",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              }
+            ],
+            "return": "Release"
+          },
+          "reconcile": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "release_id",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              }
+            ],
+            "return": "Release"
+          },
+          "attributes": {}
+        }
+      },
+      "ReleaseRequest": {
+        "data": {
+          "directory": {
+            "type": "str",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "files": {
+            "type": "Annotated[tuple[str, Ellipsis], MinLen(min_length=1)]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "source_digest": {
+            "type": "Annotated[str, MinLen(min_length=1)]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "entrypoint": {
+            "type": "str",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          }
+        }
+      },
+      "release_plugin": {
+        "parameters": [
+          {
+            "name": "root",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "publisher",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "allow_publish",
+            "kind": "KEYWORD_ONLY",
+            "default": "False"
+          }
+        ]
+      }
+    }
+  },
+  "axc_agent_engine.plugins.general.development.app_runtime.host": {
+    "exports": [
+      "RUNTIME",
+      "CommandRequest",
+      "LaunchSpec",
+      "LocalProcessDriver",
+      "ProcessDriver",
+      "ProcessHandle",
+      "ProcessRecord",
+      "RuntimePort",
+      "runtime_plugin",
+      "static_launch"
+    ],
+    "members": {
+      "RUNTIME": {
+        "type": "ServiceKey(name='app.runtime.v1', expected_type=<class 'axc_agent_engine.plugins.general.development.app_runtime.contracts.RuntimePort'>)"
+      },
+      "CommandRequest": {
+        "data": {
+          "argv": {
+            "type": "Annotated[tuple[str, Ellipsis], MinLen(min_length=1)]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "cwd": {
+            "type": "str",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "env": {
+            "type": "dict[str, str]",
+            "required": false,
+            "default": "{}",
+            "factory": null
+          },
+          "timeout": {
+            "type": "Annotated[float, Gt(gt=0), Le(le=600)]",
+            "required": false,
+            "default": "60",
+            "factory": null
+          },
+          "outputs": {
+            "type": "tuple[str, Ellipsis]",
+            "required": false,
+            "default": "()",
+            "factory": null
+          }
+        }
+      },
+      "LaunchSpec": {
+        "data": {
+          "argv": {
+            "type": "Annotated[tuple[str, Ellipsis], MinLen(min_length=1)]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "cwd": {
+            "type": "str",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "env": {
+            "type": "dict[str, str]",
+            "required": false,
+            "default": "{}",
+            "factory": null
+          },
+          "ready_text": {
+            "type": "str",
+            "required": false,
+            "default": "''",
+            "factory": null
+          },
+          "ready_port": {
+            "type": "Annotated[None | int, Ge(ge=1), Le(le=65535)]",
+            "required": false,
+            "default": "None",
+            "factory": null
+          },
+          "startup_timeout": {
+            "type": "Annotated[float, Gt(gt=0), Le(le=300)]",
+            "required": false,
+            "default": "15",
+            "factory": null
+          },
+          "lifetime": {
+            "type": "Annotated[float, Gt(gt=0), Le(le=3600)]",
+            "required": false,
+            "default": "300",
+            "factory": null
+          },
+          "max_log_bytes": {
+            "type": "Annotated[int, Gt(gt=0)]",
+            "required": false,
+            "default": "8000000",
+            "factory": null
+          },
+          "label": {
+            "type": "str",
+            "required": false,
+            "default": "'application'",
+            "factory": null
+          }
+        }
+      },
+      "LocalProcessDriver": {
+        "methods": {
+          "launch": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "spec",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "LaunchSpec"
+              },
+              {
+                "name": "log",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              }
+            ]
+          },
+          "attributes": {}
+        },
+        "constructor": {
+          "parameters": []
+        }
+      },
+      "ProcessDriver": {
+        "methods": {
+          "launch": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "spec",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "LaunchSpec"
+              },
+              {
+                "name": "log",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "Path"
+              }
+            ],
+            "return": "ProcessHandle"
+          },
+          "attributes": {}
+        }
+      },
+      "ProcessHandle": {
+        "methods": {
+          "identity": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              }
+            ],
+            "return": "str"
+          },
+          "returncode": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              }
+            ],
+            "return": "None | int"
+          },
+          "terminate": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              }
+            ],
+            "return": "None"
+          },
+          "wait": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              }
+            ],
+            "return": "int"
+          },
+          "attributes": {}
+        }
+      },
+      "ProcessRecord": {
+        "data": {
+          "id": {
+            "type": "str",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "spec": {
+            "type": "LaunchSpec",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "status": {
+            "type": "Literal['starting', 'running', 'exited', 'failed', 'stopped', 'expired', 'unknown']",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "log_path": {
+            "type": "str",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "resource_id": {
+            "type": "str",
+            "required": false,
+            "default": "''",
+            "factory": null
+          },
+          "exit_code": {
+            "type": "None | int",
+            "required": false,
+            "default": "None",
+            "factory": null
+          },
+          "detail": {
+            "type": "str",
+            "required": false,
+            "default": "''",
+            "factory": null
+          }
+        }
+      },
+      "RuntimePort": {
+        "methods": {
+          "command": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "request",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "CommandRequest"
+              }
+            ],
+            "return": "CommandResult"
+          },
+          "list_processes": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "after",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str",
+                "default": "''"
+              },
+              {
+                "name": "limit",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "int",
+                "default": "100"
+              }
+            ],
+            "return": "tuple[ProcessRecord, Ellipsis]"
+          },
+          "logs": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "process_id",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              },
+              {
+                "name": "offset",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "int",
+                "default": "0"
+              },
+              {
+                "name": "limit",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "int",
+                "default": "65536"
+              }
+            ],
+            "return": "dict"
+          },
+          "read": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "process_id",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              }
+            ],
+            "return": "ProcessRecord"
+          },
+          "resolve_stopped": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "process_id",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              },
+              {
+                "name": "evidence",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              }
+            ],
+            "return": "ProcessRecord"
+          },
+          "restart": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "process_id",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              }
+            ],
+            "return": "ProcessRecord"
+          },
+          "start": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "spec",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "LaunchSpec"
+              }
+            ],
+            "return": "ProcessRecord"
+          },
+          "stop": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "process_id",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              }
+            ],
+            "return": "ProcessRecord"
+          },
+          "attributes": {}
+        }
+      },
+      "runtime_plugin": {
+        "parameters": [
+          {
+            "name": "root",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "driver",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "commands",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "max_processes",
+            "kind": "KEYWORD_ONLY",
+            "default": "1"
+          }
+        ]
+      },
+      "static_launch": {
+        "parameters": [
+          {
+            "name": "directory",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "str"
+          },
+          {
+            "name": "port",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "int"
+          },
+          {
+            "name": "lifetime",
+            "kind": "KEYWORD_ONLY",
+            "type": "float",
+            "default": "300"
+          }
+        ],
+        "return": "LaunchSpec"
+      }
+    }
+  },
+  "axc_agent_engine.plugins.general.testing.interaction_test.host": {
+    "exports": [
+      "INTERACTION",
+      "INTERACTION_RULE_SCHEMA",
+      "Assertion",
+      "Capture",
+      "Interaction",
+      "InteractionDriver",
+      "InteractionPort",
+      "InteractionSession",
+      "Observation",
+      "PlaywrightDriver",
+      "SessionSpec",
+      "TestEvidence",
+      "TestPlan",
+      "TestStep",
+      "interaction_plugin",
+      "interaction_verifier"
+    ],
+    "members": {
+      "INTERACTION": {
+        "type": "ServiceKey(name='testing.interaction.v1', expected_type=<class 'axc_agent_engine.plugins.general.testing.interaction_test.contracts.InteractionPort'>)"
+      },
+      "INTERACTION_RULE_SCHEMA": {
+        "type": "{'$defs': {'Assertion': {'additionalProperties': False, 'properties': {'kind': {'enum': ['text_contains', 'title_equals', 'state_equals', 'no_errors'], 'title': 'Kind', 'type': 'string'}, 'path': {'default': [], 'items': {'type': 'string'}, 'title': 'Path', 'type': 'array'}, 'expected': {'$ref': '#/$defs/JsonValue', 'default': None}}, 'required': ['kind'], 'title': 'Assertion', 'type': 'object'}, 'Interaction': {'additionalProperties': False, 'properties': {'kind': {'enum': ['click', 'tap', 'fill', 'key', 'wait', 'resize', 'bridge', 'move', 'scroll'], 'title': 'Kind', 'type': 'string'}, 'selector': {'default': '', 'title': 'Selector', 'type': 'string'}, 'text': {'default': '', 'title': 'Text', 'type': 'string'}, 'role': {'default': '', 'title': 'Role', 'type': 'string'}, 'name': {'default': '', 'title': 'Name', 'type': 'string'}, 'test_id': {'default': '', 'title': 'Test Id', 'type': 'string'}, 'x': {'default': 0, 'title': 'X', 'type': 'number'}, 'y': {'default': 0, 'title': 'Y', 'type': 'number'}, 'duration_ms': {'default': 0, 'maximum': 5000, 'minimum': 0, 'title': 'Duration Ms', 'type': 'integer'}, 'width': {'default': 640, 'maximum': 1920, 'minimum': 128, 'title': 'Width', 'type': 'integer'}, 'height': {'default': 360, 'maximum': 1080, 'minimum': 128, 'title': 'Height', 'type': 'integer'}, 'method': {'default': 'snapshot', 'enum': ['snapshot', 'reset', 'step', 'setSeed'], 'title': 'Method', 'type': 'string'}, 'value': {'$ref': '#/$defs/JsonValue', 'default': None}}, 'required': ['kind'], 'title': 'Interaction', 'type': 'object'}, 'JsonValue': {}, 'SessionSpec': {'additionalProperties': False, 'properties': {'url': {'title': 'Url', 'type': 'string'}, 'width': {'default': 640, 'maximum': 1920, 'minimum': 128, 'title': 'Width', 'type': 'integer'}, 'height': {'default': 360, 'maximum': 1080, 'minimum': 128, 'title': 'Height', 'type': 'integer'}, 'record_video': {'default': False, 'title': 'Record Video', 'type': 'boolean'}, 'lifetime': {'default': 60, 'exclusiveMinimum': 0, 'maximum': 300, 'title': 'Lifetime', 'type': 'number'}}, 'required': ['url'], 'title': 'SessionSpec', 'type': 'object'}, 'TestStep': {'additionalProperties': False, 'properties': {'action': {'anyOf': [{'$ref': '#/$defs/Interaction'}, {'type': 'null'}], 'default': None}, 'checks': {'default': [], 'items': {'$ref': '#/$defs/Assertion'}, 'title': 'Checks', 'type': 'array'}, 'capture': {'default': True, 'title': 'Capture', 'type': 'boolean'}}, 'title': 'TestStep', 'type': 'object'}}, 'additionalProperties': False, 'properties': {'session': {'$ref': '#/$defs/SessionSpec'}, 'source_digest': {'minLength': 1, 'title': 'Source Digest', 'type': 'string'}, 'steps': {'items': {'$ref': '#/$defs/TestStep'}, 'maxItems': 100, 'minItems': 1, 'title': 'Steps', 'type': 'array'}, 'label': {'default': 'interaction-test', 'title': 'Label', 'type': 'string'}}, 'required': ['session', 'source_digest', 'steps'], 'title': 'TestPlan', 'type': 'object'}"
+      },
+      "Assertion": {
+        "data": {
+          "kind": {
+            "type": "Literal['text_contains', 'title_equals', 'state_equals', 'no_errors']",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "path": {
+            "type": "tuple[str, Ellipsis]",
+            "required": false,
+            "default": "()",
+            "factory": null
+          },
+          "expected": {
+            "type": "JsonValue",
+            "required": false,
+            "default": "None",
+            "factory": null
+          }
+        }
+      },
+      "Capture": {
+        "data": {
+          "path": {
+            "type": "str",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "sha256": {
+            "type": "str",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "session_id": {
+            "type": "str",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          }
+        }
+      },
+      "Interaction": {
+        "data": {
+          "kind": {
+            "type": "Literal['click', 'tap', 'fill', 'key', 'wait', 'resize', 'bridge', 'move', 'scroll']",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "selector": {
+            "type": "str",
+            "required": false,
+            "default": "''",
+            "factory": null
+          },
+          "text": {
+            "type": "str",
+            "required": false,
+            "default": "''",
+            "factory": null
+          },
+          "role": {
+            "type": "str",
+            "required": false,
+            "default": "''",
+            "factory": null
+          },
+          "name": {
+            "type": "str",
+            "required": false,
+            "default": "''",
+            "factory": null
+          },
+          "test_id": {
+            "type": "str",
+            "required": false,
+            "default": "''",
+            "factory": null
+          },
+          "x": {
+            "type": "float",
+            "required": false,
+            "default": "0",
+            "factory": null
+          },
+          "y": {
+            "type": "float",
+            "required": false,
+            "default": "0",
+            "factory": null
+          },
+          "duration_ms": {
+            "type": "Annotated[int, Ge(ge=0), Le(le=5000)]",
+            "required": false,
+            "default": "0",
+            "factory": null
+          },
+          "width": {
+            "type": "Annotated[int, Ge(ge=128), Le(le=1920)]",
+            "required": false,
+            "default": "640",
+            "factory": null
+          },
+          "height": {
+            "type": "Annotated[int, Ge(ge=128), Le(le=1080)]",
+            "required": false,
+            "default": "360",
+            "factory": null
+          },
+          "method": {
+            "type": "Literal['snapshot', 'reset', 'step', 'setSeed']",
+            "required": false,
+            "default": "'snapshot'",
+            "factory": null
+          },
+          "value": {
+            "type": "JsonValue",
+            "required": false,
+            "default": "None",
+            "factory": null
+          }
+        }
+      },
+      "InteractionDriver": {
+        "methods": {
+          "open": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "spec",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "SessionSpec"
+              },
+              {
+                "name": "folder",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "Path"
+              }
+            ],
+            "return": "InteractionSession"
+          },
+          "attributes": {}
+        }
+      },
+      "InteractionPort": {
+        "methods": {
+          "act": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "session_id",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              },
+              {
+                "name": "action",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "Interaction"
+              }
+            ],
+            "return": "Observation"
+          },
+          "act_together": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "actions",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "dict[str, Interaction]"
+              }
+            ],
+            "return": "dict[str, Observation]"
+          },
+          "active": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              }
+            ],
+            "return": "tuple[str, Ellipsis]"
+          },
+          "capture": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "session_id",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              }
+            ],
+            "return": "Capture"
+          },
+          "end": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "session_id",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              }
+            ],
+            "return": "dict"
+          },
+          "evidence": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "test_id",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              }
+            ],
+            "return": "TestEvidence"
+          },
+          "inspect": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "session_id",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              },
+              {
+                "name": "state",
+                "kind": "KEYWORD_ONLY",
+                "type": "bool",
+                "default": "False"
+              }
+            ],
+            "return": "Observation"
+          },
+          "open": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "spec",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "SessionSpec"
+              }
+            ],
+            "return": "str"
+          },
+          "test": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "plan",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "TestPlan"
+              }
+            ],
+            "return": "TestEvidence"
+          },
+          "attributes": {}
+        }
+      },
+      "InteractionSession": {
+        "methods": {
+          "act": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "action",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "Interaction"
+              }
+            ],
+            "return": "Observation"
+          },
+          "capture": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              }
+            ],
+            "return": "Capture"
+          },
+          "close": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              }
+            ],
+            "return": "dict"
+          },
+          "inspect": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "state",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "bool",
+                "default": "False"
+              }
+            ],
+            "return": "Observation"
+          },
+          "attributes": {
+            "lock": "Lock"
+          }
+        }
+      },
+      "Observation": {
+        "data": {
+          "session_id": {
+            "type": "str",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "url": {
+            "type": "str",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "title": {
+            "type": "str",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "text": {
+            "type": "str",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "state": {
+            "type": "JsonValue",
+            "required": false,
+            "default": "None",
+            "factory": null
+          },
+          "errors": {
+            "type": "tuple[str, Ellipsis]",
+            "required": false,
+            "default": "()",
+            "factory": null
+          },
+          "console": {
+            "type": "tuple[str, Ellipsis]",
+            "required": false,
+            "default": "()",
+            "factory": null
+          }
+        }
+      },
+      "PlaywrightDriver": {
+        "methods": {
+          "open": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "spec",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "folder",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "Path"
+              }
+            ]
+          },
+          "attributes": {}
+        },
+        "constructor": {
+          "parameters": [
+            {
+              "name": "browser",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "allowed_origins",
+              "kind": "KEYWORD_ONLY",
+              "type": "tuple[str, Ellipsis]"
+            }
+          ]
+        }
+      },
+      "SessionSpec": {
+        "data": {
+          "url": {
+            "type": "str",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "width": {
+            "type": "Annotated[int, Ge(ge=128), Le(le=1920)]",
+            "required": false,
+            "default": "640",
+            "factory": null
+          },
+          "height": {
+            "type": "Annotated[int, Ge(ge=128), Le(le=1080)]",
+            "required": false,
+            "default": "360",
+            "factory": null
+          },
+          "record_video": {
+            "type": "bool",
+            "required": false,
+            "default": "False",
+            "factory": null
+          },
+          "lifetime": {
+            "type": "Annotated[float, Gt(gt=0), Le(le=300)]",
+            "required": false,
+            "default": "60",
+            "factory": null
+          }
+        }
+      },
+      "TestEvidence": {
+        "data": {
+          "id": {
+            "type": "str",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "plan": {
+            "type": "TestPlan",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "passed": {
+            "type": "bool",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "checks": {
+            "type": "tuple[dict[str, JsonValue], Ellipsis]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "observations": {
+            "type": "tuple[Observation, Ellipsis]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "captures": {
+            "type": "tuple[Capture, Ellipsis]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "video": {
+            "type": "None | str",
+            "required": false,
+            "default": "None",
+            "factory": null
+          }
+        }
+      },
+      "TestPlan": {
+        "data": {
+          "session": {
+            "type": "SessionSpec",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "source_digest": {
+            "type": "Annotated[str, MinLen(min_length=1)]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "steps": {
+            "type": "Annotated[tuple[TestStep, Ellipsis], MinLen(min_length=1), MaxLen(max_length=100)]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "label": {
+            "type": "str",
+            "required": false,
+            "default": "'interaction-test'",
+            "factory": null
+          }
+        }
+      },
+      "TestStep": {
+        "data": {
+          "action": {
+            "type": "Interaction | None",
+            "required": false,
+            "default": "None",
+            "factory": null
+          },
+          "checks": {
+            "type": "tuple[Assertion, Ellipsis]",
+            "required": false,
+            "default": "()",
+            "factory": null
+          },
+          "capture": {
+            "type": "bool",
+            "required": false,
+            "default": "True",
+            "factory": null
+          }
+        }
+      },
+      "interaction_plugin": {
+        "parameters": [
+          {
+            "name": "driver",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "root",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "max_sessions",
+            "kind": "KEYWORD_ONLY",
+            "default": "2"
+          }
+        ]
+      },
+      "interaction_verifier": {
+        "parameters": [
+          {
+            "name": "interaction",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "current_source_digest",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          }
+        ]
+      }
+    }
+  },
+  "axc_agent_engine.plugins.media.media_assets.host": {
+    "exports": [
+      "ASSETS",
+      "AssetImport",
+      "AssetLibraryPort",
+      "AssetRecord",
+      "MediaAssetsPlugin",
+      "SQLiteAssetStore",
+      "assets_plugin"
+    ],
+    "members": {
+      "ASSETS": {
+        "type": "ServiceKey(name='media.assets.v1', expected_type=<class 'axc_agent_engine.plugins.media.media_assets.contracts.AssetLibraryPort'>)"
+      },
+      "AssetImport": {
+        "data": {
+          "path": {
+            "type": "str",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "name": {
+            "type": "Annotated[str, MinLen(min_length=1)]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "kind": {
+            "type": "Literal['image', 'video', 'audio', 'subtitle', 'text', 'font', 'depth', 'mesh']",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "tags": {
+            "type": "tuple[str, Ellipsis]",
+            "required": false,
+            "default": "()",
+            "factory": null
+          },
+          "provenance": {
+            "type": "Annotated[str, MinLen(min_length=1)]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "license": {
+            "type": "str",
+            "required": false,
+            "default": "''",
+            "factory": null
+          }
+        }
+      },
+      "AssetLibraryPort": {
+        "methods": {
+          "import_file": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "request",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "AssetImport"
+              }
+            ],
+            "return": "AssetRecord"
+          },
+          "pin": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "owner",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              },
+              {
+                "name": "asset_ids",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "tuple[str, Ellipsis]"
+              }
+            ],
+            "return": "None"
+          },
+          "read": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "asset_id",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              }
+            ],
+            "return": "AssetRecord"
+          },
+          "search": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "query",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str",
+                "default": "''"
+              },
+              {
+                "name": "kind",
+                "kind": "KEYWORD_ONLY",
+                "type": "None | str",
+                "default": "None"
+              },
+              {
+                "name": "tag",
+                "kind": "KEYWORD_ONLY",
+                "type": "None | str",
+                "default": "None"
+              }
+            ],
+            "return": "tuple[AssetRecord, Ellipsis]"
+          },
+          "update": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "asset_id",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              },
+              {
+                "name": "expected_revision",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "int"
+              },
+              {
+                "name": "changes",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "dict"
+              }
+            ],
+            "return": "AssetRecord"
+          },
+          "usage": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              }
+            ],
+            "return": "dict[str, int]"
+          },
+          "attributes": {}
+        }
+      },
+      "AssetRecord": {
+        "data": {
+          "id": {
+            "type": "str",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "revision": {
+            "type": "Annotated[int, Ge(ge=1)]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "name": {
+            "type": "str",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "kind": {
+            "type": "str",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "path": {
+            "type": "str",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "sha256": {
+            "type": "str",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "size": {
+            "type": "Annotated[int, Ge(ge=0)]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "tags": {
+            "type": "tuple[str, Ellipsis]",
+            "required": false,
+            "default": "()",
+            "factory": null
+          },
+          "provenance": {
+            "type": "str",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "license": {
+            "type": "str",
+            "required": false,
+            "default": "''",
+            "factory": null
+          },
+          "archived": {
+            "type": "bool",
+            "required": false,
+            "default": "False",
+            "factory": null
+          },
+          "media": {
+            "type": "MediaInfo | None",
+            "required": false,
+            "default": "None",
+            "factory": null
+          }
+        }
+      },
+      "MediaAssetsPlugin": {
+        "behavior": "media_assets",
+        "constructor": {
+          "parameters": []
+        }
+      },
+      "SQLiteAssetStore": {
+        "methods": {
+          "all": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              }
+            ]
+          },
+          "close": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              }
+            ]
+          },
+          "pin": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "owner",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "asset_ids",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              }
+            ]
+          },
+          "purge": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "asset_id",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              }
+            ]
+          },
+          "read": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "asset_id",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              }
+            ]
+          },
+          "release": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "owner",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              }
+            ]
+          },
+          "write": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "record",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "expected_revision",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              }
+            ]
+          },
+          "attributes": {}
+        },
+        "constructor": {
+          "parameters": [
+            {
+              "name": "path",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "type": "Path"
+            },
+            {
+              "name": "root",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "type": "Path"
+            },
+            {
+              "name": "quota_bytes",
+              "kind": "KEYWORD_ONLY",
+              "type": "int"
+            }
+          ]
+        }
+      },
+      "assets_plugin": {
+        "parameters": [
+          {
+            "name": "store",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          }
+        ]
+      }
+    }
+  },
+  "axc_agent_engine.plugins.media.media_generation.host": {
+    "exports": [
+      "GENERATION",
+      "GENERATION_BATCHES",
+      "CatalogProvider",
+      "GenerationBatch",
+      "GenerationBatchPort",
+      "GenerationJob",
+      "GenerationObservation",
+      "GenerationPort",
+      "GenerationProposal",
+      "GenerationProvider",
+      "GenerationRequest",
+      "GenerationResult",
+      "GenerationService",
+      "MediaGenerationPlugin",
+      "ModelCapability",
+      "Quote",
+      "SQLiteJobStore",
+      "generation_batches_plugin",
+      "generation_plugin"
+    ],
+    "members": {
+      "GENERATION": {
+        "type": "ServiceKey(name='media.generation.v1', expected_type=<class 'axc_agent_engine.plugins.media.media_generation.contracts.GenerationPort'>)"
+      },
+      "GENERATION_BATCHES": {
+        "type": "ServiceKey(name='media.generation.batches.v1', expected_type=<class 'axc_agent_engine.plugins.media.media_generation.contracts.GenerationBatchPort'>)"
+      },
+      "CatalogProvider": {
+        "methods": {
+          "cancel": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "idempotency_key",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              }
+            ]
+          },
+          "catalog": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              }
+            ]
+          },
+          "lookup": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "idempotency_key",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              }
+            ]
+          },
+          "quote": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "request",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              }
+            ]
+          },
+          "submit": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "request",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "idempotency_key",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "quote",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              }
+            ]
+          },
+          "validate": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "request",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              }
+            ]
+          },
+          "attributes": {}
+        },
+        "constructor": {
+          "parameters": [
+            {
+              "name": "provider",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "models",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "type": "tuple[ModelCapability, Ellipsis]"
+            }
+          ]
+        }
+      },
+      "GenerationBatch": {
+        "data": {
+          "id": {
+            "type": "str",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "job_ids": {
+            "type": "tuple[str, Ellipsis]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          }
+        }
+      },
+      "GenerationBatchPort": {
+        "methods": {
+          "advance_batch": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "batch_id",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              }
+            ],
+            "return": "tuple[GenerationJob, Ellipsis]"
+          },
+          "cancel_batch": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "batch_id",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              }
+            ],
+            "return": "tuple[GenerationJob, Ellipsis]"
+          },
+          "propose": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "request",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "GenerationRequest"
+              }
+            ],
+            "return": "GenerationProposal"
+          },
+          "read_batch": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "batch_id",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              }
+            ],
+            "return": "tuple[GenerationJob, Ellipsis]"
+          },
+          "attributes": {}
+        }
+      },
+      "GenerationJob": {
+        "data": {
+          "id": {
+            "type": "Annotated[str, MinLen(min_length=1)]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "revision": {
+            "type": "Annotated[int, Ge(ge=1)]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "request": {
+            "type": "GenerationRequest",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "quote": {
+            "type": "Quote",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "status": {
+            "type": "Literal['authorized', 'submitting', 'running', 'cancel_pending', 'succeeded', 'failed', 'cancelled']",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "result": {
+            "type": "GenerationResult | None",
+            "required": false,
+            "default": "None",
+            "factory": null
+          }
+        }
+      },
+      "GenerationObservation": {
+        "data": {
+          "job": {
+            "type": "GenerationJob",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "receipt": {
+            "type": "GenerationResult | None",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          }
+        }
+      },
+      "GenerationPort": {
+        "methods": {
+          "cancel": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "job_id",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              }
+            ],
+            "return": "GenerationJob"
+          },
+          "inspect": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "job_id",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              }
+            ],
+            "return": "GenerationObservation"
+          },
+          "read": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "job_id",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              }
+            ],
+            "return": "GenerationJob"
+          },
+          "refresh": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "job_id",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              }
+            ],
+            "return": "GenerationJob"
+          },
+          "submit": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "job_id",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              }
+            ],
+            "return": "GenerationJob"
+          },
+          "attributes": {}
+        }
+      },
+      "GenerationProposal": {
+        "data": {
+          "request": {
+            "type": "GenerationRequest",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "quote": {
+            "type": "Quote",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          }
+        }
+      },
+      "GenerationProvider": {
+        "methods": {
+          "cancel": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "idempotency_key",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              }
+            ],
+            "return": "GenerationResult"
+          },
+          "lookup": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "idempotency_key",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              }
+            ],
+            "return": "GenerationResult | None"
+          },
+          "quote": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "request",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "GenerationRequest"
+              }
+            ],
+            "return": "Quote"
+          },
+          "submit": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "request",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "GenerationRequest"
+              },
+              {
+                "name": "idempotency_key",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              },
+              {
+                "name": "quote",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "Quote"
+              }
+            ],
+            "return": "GenerationResult"
+          },
+          "attributes": {}
+        }
+      },
+      "GenerationRequest": {
+        "data": {
+          "provider": {
+            "type": "Annotated[str, MinLen(min_length=1)]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "model": {
+            "type": "Annotated[str, MinLen(min_length=1)]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "kind": {
+            "type": "Literal['text', 'image', 'video', 'audio', 'transcript', 'depth', 'mesh']",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "prompt": {
+            "type": "Annotated[str, MinLen(min_length=1)]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "references": {
+            "type": "tuple[str, Ellipsis]",
+            "required": false,
+            "default": "()",
+            "factory": null
+          },
+          "parameters": {
+            "type": "dict[str, JsonValue]",
+            "required": false,
+            "default": "PydanticUndefined",
+            "factory": "dict"
+          },
+          "operation": {
+            "type": "Literal['generate', 'inpaint', 'outpaint', 'upscale', 'erase_subtitles', 'erase_watermark', 'anonymize', 'transcribe', 'translate', 'speech', 'depth', 'multiview', 'prompt_optimize']",
+            "required": false,
+            "default": "'generate'",
+            "factory": null
+          },
+          "reference_roles": {
+            "type": "dict[str, tuple[int, Ellipsis]]",
+            "required": false,
+            "default": "PydanticUndefined",
+            "factory": "dict"
+          }
+        }
+      },
+      "GenerationResult": {
+        "data": {
+          "remote_id": {
+            "type": "Annotated[str, MinLen(min_length=1)]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "status": {
+            "type": "Literal['running', 'succeeded', 'failed', 'cancelled']",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "outputs": {
+            "type": "tuple[str, Ellipsis]",
+            "required": false,
+            "default": "()",
+            "factory": null
+          },
+          "charged_cost": {
+            "type": "Annotated[int, Strict(strict=True), Ge(ge=0)]",
+            "required": false,
+            "default": "0",
+            "factory": null
+          },
+          "error": {
+            "type": "str",
+            "required": false,
+            "default": "''",
+            "factory": null
+          }
+        }
+      },
+      "GenerationService": {
+        "methods": {
+          "advance_batch": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "batch_id",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              }
+            ],
+            "return": "tuple[GenerationJob, Ellipsis]"
+          },
+          "authorize": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "request",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "GenerationRequest"
+              }
+            ],
+            "return": "GenerationJob"
+          },
+          "authorize_batch": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "proposals",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "tuple[GenerationProposal, Ellipsis]"
+              }
+            ],
+            "return": "GenerationBatch"
+          },
+          "cancel": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "job_id",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              }
+            ],
+            "return": "GenerationJob"
+          },
+          "cancel_batch": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "batch_id",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              }
+            ],
+            "return": "tuple[GenerationJob, Ellipsis]"
+          },
+          "inspect": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "job_id",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              }
+            ],
+            "return": "GenerationObservation"
+          },
+          "propose": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "request",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "GenerationRequest"
+              }
+            ],
+            "return": "GenerationProposal"
+          },
+          "read": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "job_id",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              }
+            ],
+            "return": "GenerationJob"
+          },
+          "read_batch": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "batch_id",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              }
+            ],
+            "return": "tuple[GenerationJob, Ellipsis]"
+          },
+          "refresh": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "job_id",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              }
+            ],
+            "return": "GenerationJob"
+          },
+          "submit": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "job_id",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              }
+            ],
+            "return": "GenerationJob"
+          },
+          "attributes": {}
+        },
+        "constructor": {
+          "parameters": [
+            {
+              "name": "store",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "type": "SQLiteJobStore"
+            },
+            {
+              "name": "providers",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "type": "dict[str, GenerationProvider]"
+            },
+            {
+              "name": "budget",
+              "kind": "KEYWORD_ONLY",
+              "type": "int"
+            },
+            {
+              "name": "currency",
+              "kind": "KEYWORD_ONLY",
+              "type": "str"
+            }
+          ]
+        }
+      },
+      "MediaGenerationPlugin": {
+        "behavior": "media_generation",
+        "constructor": {
+          "parameters": []
+        }
+      },
+      "ModelCapability": {
+        "data": {
+          "id": {
+            "type": "Annotated[str, MinLen(min_length=1)]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "kinds": {
+            "type": "Annotated[tuple[str, Ellipsis], MinLen(min_length=1)]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "operations": {
+            "type": "tuple[str, Ellipsis]",
+            "required": false,
+            "default": "('generate',)",
+            "factory": null
+          },
+          "parameter_schema": {
+            "type": "dict[str, JsonValue]",
+            "required": false,
+            "default": "{'type': 'object'}",
+            "factory": null
+          },
+          "required_roles": {
+            "type": "tuple[str, Ellipsis]",
+            "required": false,
+            "default": "()",
+            "factory": null
+          },
+          "maximum_references": {
+            "type": "Annotated[int, Ge(ge=0)]",
+            "required": false,
+            "default": "16",
+            "factory": null
+          }
+        }
+      },
+      "Quote": {
+        "data": {
+          "currency": {
+            "type": "Annotated[str, MinLen(min_length=1)]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "maximum_cost": {
+            "type": "Annotated[int, Strict(strict=True), Ge(ge=0)]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "expires_at": {
+            "type": "Annotated[float, Gt(gt=0), AllowInfNan(allow_inf_nan=False)]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          }
+        }
+      },
+      "SQLiteJobStore": {
+        "methods": {
+          "bind_currency": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "currency",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              }
+            ],
+            "return": "None"
+          },
+          "close": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              }
+            ],
+            "return": "None"
+          },
+          "read": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "job_id",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              }
+            ],
+            "return": "GenerationJob"
+          },
+          "read_batch": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "batch_id",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              }
+            ],
+            "return": "GenerationBatch"
+          },
+          "reserve": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "job",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "GenerationJob"
+              },
+              {
+                "name": "budget",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "int"
+              }
+            ],
+            "return": "GenerationJob"
+          },
+          "reserve_batch": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "jobs",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "tuple[GenerationJob, Ellipsis]"
+              },
+              {
+                "name": "budget",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "int"
+              },
+              {
+                "name": "batch",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "GenerationBatch | None",
+                "default": "None"
+              }
+            ]
+          },
+          "update": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "job",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "GenerationJob"
+              },
+              {
+                "name": "expected_revision",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "int"
+              }
+            ],
+            "return": "GenerationJob"
+          },
+          "attributes": {}
+        },
+        "constructor": {
+          "parameters": [
+            {
+              "name": "path",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "type": "Path"
+            }
+          ]
+        }
+      },
+      "generation_batches_plugin": {
+        "parameters": [
+          {
+            "name": "service",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "GenerationBatchPort"
+          }
+        ],
+        "return": "Plugin"
+      },
+      "generation_plugin": {
+        "parameters": [
+          {
+            "name": "service",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "GenerationPort"
+          }
+        ],
+        "return": "Plugin"
+      }
+    }
+  },
+  "axc_agent_engine.plugins.media.media_processing.host": {
+    "exports": [
+      "PROCESSING",
+      "TRANSFORMS",
+      "Caption",
+      "CaptionFileRequest",
+      "CaptionStyle",
+      "ContactSheetRequest",
+      "CropRegion",
+      "ExportBundleRequest",
+      "FFmpegProcessor",
+      "ImageMark",
+      "ImageRegion",
+      "ImageRequest",
+      "MediaInfo",
+      "MediaProcessingPlugin",
+      "MediaTrack",
+      "MediaTransformPort",
+      "Placement",
+      "ProcessingPort",
+      "RenderClip",
+      "RenderSpec",
+      "Timeline",
+      "TimelineClip",
+      "TimelineEdit",
+      "apply_timeline_edit",
+      "export_fcpxml",
+      "format_captions",
+      "parse_captions",
+      "processing_plugin",
+      "resegment_captions",
+      "transforms_plugin"
+    ],
+    "members": {
+      "PROCESSING": {
+        "type": "ServiceKey(name='media.processing.v1', expected_type=<class 'axc_agent_engine.plugins.media.media_processing.contracts.ProcessingPort'>)"
+      },
+      "TRANSFORMS": {
+        "type": "ServiceKey(name='media.transforms.v1', expected_type=<class 'axc_agent_engine.plugins.media.media_processing.contracts.MediaTransformPort'>)"
+      },
+      "Caption": {
+        "data": {
+          "start": {
+            "type": "Annotated[float, Ge(ge=0)]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "end": {
+            "type": "Annotated[float, Gt(gt=0)]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "text": {
+            "type": "Annotated[str, MinLen(min_length=1)]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "style": {
+            "type": "CaptionStyle | None",
+            "required": false,
+            "default": "None",
+            "factory": null
+          }
+        }
+      },
+      "CaptionFileRequest": {
+        "data": {
+          "path": {
+            "type": "str",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "output": {
+            "type": "str",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "input_format": {
+            "type": "Literal['srt', 'vtt', 'json']",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "output_format": {
+            "type": "Literal['srt', 'vtt', 'json']",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "max_chars": {
+            "type": "Annotated[None | int, Ge(ge=1)]",
+            "required": false,
+            "default": "None",
+            "factory": null
+          },
+          "offset": {
+            "type": "float",
+            "required": false,
+            "default": "0",
+            "factory": null
+          },
+          "scale": {
+            "type": "Annotated[float, Gt(gt=0)]",
+            "required": false,
+            "default": "1",
+            "factory": null
+          }
+        }
+      },
+      "CaptionStyle": {
+        "data": {
+          "font_path": {
+            "type": "None | str",
+            "required": false,
+            "default": "None",
+            "factory": null
+          },
+          "font_size": {
+            "type": "Annotated[int, Ge(ge=8), Le(le=256)]",
+            "required": false,
+            "default": "32",
+            "factory": null
+          },
+          "color": {
+            "type": "Annotated[str, _PydanticGeneralMetadata(pattern='^#[0-9a-fA-F]{6}$')]",
+            "required": false,
+            "default": "'#ffffff'",
+            "factory": null
+          },
+          "background": {
+            "type": "Annotated[str, _PydanticGeneralMetadata(pattern='^#[0-9a-fA-F]{6}$')]",
+            "required": false,
+            "default": "'#000000'",
+            "factory": null
+          },
+          "background_opacity": {
+            "type": "Annotated[float, Ge(ge=0), Le(le=1)]",
+            "required": false,
+            "default": "0.6",
+            "factory": null
+          },
+          "position": {
+            "type": "Literal['top', 'center', 'bottom']",
+            "required": false,
+            "default": "'bottom'",
+            "factory": null
+          },
+          "margin": {
+            "type": "Annotated[int, Ge(ge=0)]",
+            "required": false,
+            "default": "16",
+            "factory": null
+          },
+          "max_chars": {
+            "type": "Annotated[int, Ge(ge=1), Le(le=200)]",
+            "required": false,
+            "default": "35",
+            "factory": null
+          },
+          "highlight_color": {
+            "type": "Annotated[str, _PydanticGeneralMetadata(pattern='^#[0-9a-fA-F]{6}$')]",
+            "required": false,
+            "default": "'#ffd54a'",
+            "factory": null
+          },
+          "highlight": {
+            "type": "str",
+            "required": false,
+            "default": "''",
+            "factory": null
+          },
+          "animation": {
+            "type": "Literal['none', 'fade']",
+            "required": false,
+            "default": "'none'",
+            "factory": null
+          }
+        }
+      },
+      "ContactSheetRequest": {
+        "data": {
+          "path": {
+            "type": "str",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "output": {
+            "type": "str",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "times": {
+            "type": "Annotated[tuple[float, Ellipsis], MinLen(min_length=1), MaxLen(max_length=100)]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "columns": {
+            "type": "Annotated[int, Ge(ge=1), Le(le=10)]",
+            "required": false,
+            "default": "4",
+            "factory": null
+          },
+          "cell_width": {
+            "type": "Annotated[int, Ge(ge=32), Le(le=1024)]",
+            "required": false,
+            "default": "320",
+            "factory": null
+          }
+        }
+      },
+      "CropRegion": {
+        "data": {
+          "x": {
+            "type": "Annotated[int, Strict(strict=True), Ge(ge=0)]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "y": {
+            "type": "Annotated[int, Strict(strict=True), Ge(ge=0)]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "width": {
+            "type": "Annotated[int, Strict(strict=True), Ge(ge=2), MultipleOf(multiple_of=2)]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "height": {
+            "type": "Annotated[int, Strict(strict=True), Ge(ge=2), MultipleOf(multiple_of=2)]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          }
+        }
+      },
+      "ExportBundleRequest": {
+        "data": {
+          "spec": {
+            "type": "RenderSpec",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "output": {
+            "type": "str",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "title": {
+            "type": "Annotated[str, MinLen(min_length=1)]",
+            "required": false,
+            "default": "'Video project'",
+            "factory": null
+          }
+        }
+      },
+      "FFmpegProcessor": {
+        "methods": {
+          "caption_file": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "ProcessorContext"
+              },
+              {
+                "name": "request",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "CaptionFileRequest"
+              }
+            ]
+          },
+          "close": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              }
+            ],
+            "return": "None"
+          },
+          "contact_sheet": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "ProcessorContext"
+              },
+              {
+                "name": "request",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "ContactSheetRequest"
+              }
+            ]
+          },
+          "export_bundle": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "ProcessorContext"
+              },
+              {
+                "name": "request",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "ExportBundleRequest"
+              }
+            ]
+          },
+          "extract_audio": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "path",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              },
+              {
+                "name": "output",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              }
+            ],
+            "return": "MediaInfo"
+          },
+          "preview": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "ProcessorContext"
+              },
+              {
+                "name": "path",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              },
+              {
+                "name": "output",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              }
+            ]
+          },
+          "probe": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "path",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              }
+            ],
+            "return": "MediaInfo"
+          },
+          "process_image": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "ProcessorContext"
+              },
+              {
+                "name": "request",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "ImageRequest"
+              }
+            ]
+          },
+          "render": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "spec",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "RenderSpec"
+              }
+            ],
+            "return": "MediaInfo"
+          },
+          "thumbnail": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "path",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              },
+              {
+                "name": "output",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              },
+              {
+                "name": "at",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "float",
+                "default": "0"
+              }
+            ],
+            "return": "MediaInfo"
+          },
+          "attributes": {}
+        },
+        "constructor": {
+          "parameters": [
+            {
+              "name": "root",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "type": "Path"
+            },
+            {
+              "name": "ffmpeg",
+              "kind": "KEYWORD_ONLY",
+              "type": "str",
+              "default": "'ffmpeg'"
+            },
+            {
+              "name": "ffprobe",
+              "kind": "KEYWORD_ONLY",
+              "type": "str",
+              "default": "'ffprobe'"
+            },
+            {
+              "name": "timeout",
+              "kind": "KEYWORD_ONLY",
+              "type": "float",
+              "default": "300"
+            }
+          ]
+        }
+      },
+      "ImageMark": {
+        "data": {
+          "region": {
+            "type": "ImageRegion",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "kind": {
+            "type": "Literal['rectangle', 'ellipse', 'blur', 'mask']",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "color": {
+            "type": "Annotated[str, _PydanticGeneralMetadata(pattern='^#[0-9a-fA-F]{6}$')]",
+            "required": false,
+            "default": "'#ff0000'",
+            "factory": null
+          },
+          "width": {
+            "type": "Annotated[int, Ge(ge=1), Le(le=64)]",
+            "required": false,
+            "default": "3",
+            "factory": null
+          }
+        }
+      },
+      "ImageRegion": {
+        "data": {
+          "x": {
+            "type": "Annotated[int, Ge(ge=0)]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "y": {
+            "type": "Annotated[int, Ge(ge=0)]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "width": {
+            "type": "Annotated[int, Gt(gt=0)]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "height": {
+            "type": "Annotated[int, Gt(gt=0)]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          }
+        }
+      },
+      "ImageRequest": {
+        "data": {
+          "path": {
+            "type": "str",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "output": {
+            "type": "str",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "crop": {
+            "type": "ImageRegion | None",
+            "required": false,
+            "default": "None",
+            "factory": null
+          },
+          "width": {
+            "type": "Annotated[None | int, Ge(ge=1), Le(le=8192)]",
+            "required": false,
+            "default": "None",
+            "factory": null
+          },
+          "height": {
+            "type": "Annotated[None | int, Ge(ge=1), Le(le=8192)]",
+            "required": false,
+            "default": "None",
+            "factory": null
+          },
+          "rotation": {
+            "type": "Literal[0, 90, 180, 270]",
+            "required": false,
+            "default": "0",
+            "factory": null
+          },
+          "flip_horizontal": {
+            "type": "bool",
+            "required": false,
+            "default": "False",
+            "factory": null
+          },
+          "flip_vertical": {
+            "type": "bool",
+            "required": false,
+            "default": "False",
+            "factory": null
+          },
+          "rows": {
+            "type": "Annotated[int, Ge(ge=1), Le(le=16)]",
+            "required": false,
+            "default": "1",
+            "factory": null
+          },
+          "columns": {
+            "type": "Annotated[int, Ge(ge=1), Le(le=16)]",
+            "required": false,
+            "default": "1",
+            "factory": null
+          },
+          "marks": {
+            "type": "tuple[ImageMark, Ellipsis]",
+            "required": false,
+            "default": "()",
+            "factory": null
+          }
+        }
+      },
+      "MediaInfo": {
+        "data": {
+          "path": {
+            "type": "str",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "sha256": {
+            "type": "Annotated[str, _PydanticGeneralMetadata(pattern='^[a-f0-9]{64}$')]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "duration": {
+            "type": "Annotated[float, Ge(ge=0)]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "width": {
+            "type": "Annotated[int, Ge(ge=0)]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "height": {
+            "type": "Annotated[int, Ge(ge=0)]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "has_video": {
+            "type": "bool",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "has_audio": {
+            "type": "bool",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          }
+        }
+      },
+      "MediaProcessingPlugin": {
+        "behavior": "media_processing",
+        "constructor": {
+          "parameters": []
+        }
+      },
+      "MediaTrack": {
+        "data": {
+          "id": {
+            "type": "Annotated[str, MinLen(min_length=1)]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "kind": {
+            "type": "Literal['video', 'image', 'audio', 'subtitle', 'text']",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "order": {
+            "type": "int",
+            "required": false,
+            "default": "0",
+            "factory": null
+          },
+          "visible": {
+            "type": "bool",
+            "required": false,
+            "default": "True",
+            "factory": null
+          },
+          "muted": {
+            "type": "bool",
+            "required": false,
+            "default": "False",
+            "factory": null
+          },
+          "locked": {
+            "type": "bool",
+            "required": false,
+            "default": "False",
+            "factory": null
+          }
+        }
+      },
+      "MediaTransformPort": {
+        "methods": {
+          "caption_file": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "request",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "CaptionFileRequest"
+              }
+            ],
+            "return": "MediaInfo"
+          },
+          "contact_sheet": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "request",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "ContactSheetRequest"
+              }
+            ],
+            "return": "MediaInfo"
+          },
+          "export_bundle": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "request",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "ExportBundleRequest"
+              }
+            ],
+            "return": "MediaInfo"
+          },
+          "preview": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "path",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              },
+              {
+                "name": "output",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              }
+            ],
+            "return": "MediaInfo"
+          },
+          "process_image": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "request",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "ImageRequest"
+              }
+            ],
+            "return": "tuple[MediaInfo, Ellipsis]"
+          },
+          "attributes": {}
+        }
+      },
+      "Placement": {
+        "data": {
+          "x": {
+            "type": "int",
+            "required": false,
+            "default": "0",
+            "factory": null
+          },
+          "y": {
+            "type": "int",
+            "required": false,
+            "default": "0",
+            "factory": null
+          },
+          "width": {
+            "type": "Annotated[None | int, Ge(ge=16), Le(le=4096), MultipleOf(multiple_of=2)]",
+            "required": false,
+            "default": "None",
+            "factory": null
+          },
+          "height": {
+            "type": "Annotated[None | int, Ge(ge=16), Le(le=4096), MultipleOf(multiple_of=2)]",
+            "required": false,
+            "default": "None",
+            "factory": null
+          },
+          "opacity": {
+            "type": "Annotated[float, Ge(ge=0), Le(le=1)]",
+            "required": false,
+            "default": "1",
+            "factory": null
+          }
+        }
+      },
+      "ProcessingPort": {
+        "methods": {
+          "extract_audio": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "path",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              },
+              {
+                "name": "output",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              }
+            ],
+            "return": "MediaInfo"
+          },
+          "probe": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "path",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              }
+            ],
+            "return": "MediaInfo"
+          },
+          "render": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "spec",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "RenderSpec"
+              }
+            ],
+            "return": "MediaInfo"
+          },
+          "thumbnail": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "path",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              },
+              {
+                "name": "output",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              },
+              {
+                "name": "at",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "float",
+                "default": "0"
+              }
+            ],
+            "return": "MediaInfo"
+          },
+          "attributes": {}
+        }
+      },
+      "RenderClip": {
+        "data": {
+          "path": {
+            "type": "Annotated[str, MinLen(min_length=1)]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "start": {
+            "type": "Annotated[float, Ge(ge=0)]",
+            "required": false,
+            "default": "0",
+            "factory": null
+          },
+          "duration": {
+            "type": "Annotated[float, Gt(gt=0)]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "image": {
+            "type": "bool",
+            "required": false,
+            "default": "False",
+            "factory": null
+          },
+          "crop": {
+            "type": "CropRegion | None",
+            "required": false,
+            "default": "None",
+            "factory": null
+          },
+          "audio_volume": {
+            "type": "Annotated[float, Ge(ge=0), Le(le=2)]",
+            "required": false,
+            "default": "1",
+            "factory": null
+          },
+          "speed": {
+            "type": "Annotated[float, Ge(ge=0.25), Le(le=4)]",
+            "required": false,
+            "default": "1",
+            "factory": null
+          },
+          "audio_fade_in": {
+            "type": "Annotated[float, Ge(ge=0)]",
+            "required": false,
+            "default": "0",
+            "factory": null
+          },
+          "audio_fade_out": {
+            "type": "Annotated[float, Ge(ge=0)]",
+            "required": false,
+            "default": "0",
+            "factory": null
+          }
+        }
+      },
+      "RenderSpec": {
+        "data": {
+          "clips": {
+            "type": "tuple[RenderClip, Ellipsis]",
+            "required": false,
+            "default": "()",
+            "factory": null
+          },
+          "output": {
+            "type": "Annotated[str, MinLen(min_length=1)]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "width": {
+            "type": "Annotated[int, Ge(ge=16), Le(le=4096), MultipleOf(multiple_of=2)]",
+            "required": false,
+            "default": "1280",
+            "factory": null
+          },
+          "height": {
+            "type": "Annotated[int, Ge(ge=16), Le(le=4096), MultipleOf(multiple_of=2)]",
+            "required": false,
+            "default": "720",
+            "factory": null
+          },
+          "fps": {
+            "type": "Annotated[int, Ge(ge=1), Le(le=60)]",
+            "required": false,
+            "default": "24",
+            "factory": null
+          },
+          "music": {
+            "type": "None | str",
+            "required": false,
+            "default": "None",
+            "factory": null
+          },
+          "music_volume": {
+            "type": "Annotated[float, Ge(ge=0), Le(le=2)]",
+            "required": false,
+            "default": "0.2",
+            "factory": null
+          },
+          "subtitles": {
+            "type": "None | str",
+            "required": false,
+            "default": "None",
+            "factory": null
+          },
+          "timeline": {
+            "type": "None | Timeline",
+            "required": false,
+            "default": "None",
+            "factory": null
+          },
+          "captions": {
+            "type": "tuple[Caption, Ellipsis]",
+            "required": false,
+            "default": "()",
+            "factory": null
+          },
+          "subtitle_mode": {
+            "type": "Literal['soft', 'burn']",
+            "required": false,
+            "default": "'soft'",
+            "factory": null
+          },
+          "caption_style": {
+            "type": "CaptionStyle",
+            "required": false,
+            "default": "PydanticUndefined",
+            "factory": "CaptionStyle"
+          }
+        }
+      },
+      "Timeline": {
+        "data": {
+          "tracks": {
+            "type": "Annotated[tuple[MediaTrack, Ellipsis], MinLen(min_length=1)]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "clips": {
+            "type": "Annotated[tuple[TimelineClip, Ellipsis], MinLen(min_length=1)]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "duration": {
+            "type": "Annotated[float, Gt(gt=0)]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          }
+        }
+      },
+      "TimelineClip": {
+        "data": {
+          "id": {
+            "type": "Annotated[str, MinLen(min_length=1)]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "track_id": {
+            "type": "Annotated[str, MinLen(min_length=1)]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "kind": {
+            "type": "Literal['video', 'image', 'audio', 'subtitle', 'text']",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "source": {
+            "type": "Annotated[None | str, MinLen(min_length=1)]",
+            "required": false,
+            "default": "None",
+            "factory": null
+          },
+          "start": {
+            "type": "Annotated[float, Ge(ge=0)]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "duration": {
+            "type": "Annotated[float, Gt(gt=0)]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "source_start": {
+            "type": "Annotated[float, Ge(ge=0)]",
+            "required": false,
+            "default": "0",
+            "factory": null
+          },
+          "speed": {
+            "type": "Annotated[float, Ge(ge=0.25), Le(le=4)]",
+            "required": false,
+            "default": "1",
+            "factory": null
+          },
+          "volume": {
+            "type": "Annotated[float, Ge(ge=0), Le(le=2)]",
+            "required": false,
+            "default": "1",
+            "factory": null
+          },
+          "fade_in": {
+            "type": "Annotated[float, Ge(ge=0)]",
+            "required": false,
+            "default": "0",
+            "factory": null
+          },
+          "fade_out": {
+            "type": "Annotated[float, Ge(ge=0)]",
+            "required": false,
+            "default": "0",
+            "factory": null
+          },
+          "audio_fade_in": {
+            "type": "Annotated[None | float, Ge(ge=0)]",
+            "required": false,
+            "default": "None",
+            "factory": null
+          },
+          "audio_fade_out": {
+            "type": "Annotated[None | float, Ge(ge=0)]",
+            "required": false,
+            "default": "None",
+            "factory": null
+          },
+          "placement": {
+            "type": "Placement",
+            "required": false,
+            "default": "PydanticUndefined",
+            "factory": "Placement"
+          },
+          "crop": {
+            "type": "CropRegion | None",
+            "required": false,
+            "default": "None",
+            "factory": null
+          },
+          "text": {
+            "type": "str",
+            "required": false,
+            "default": "''",
+            "factory": null
+          },
+          "style": {
+            "type": "CaptionStyle | None",
+            "required": false,
+            "default": "None",
+            "factory": null
+          }
+        }
+      },
+      "TimelineEdit": {
+        "data": {
+          "action": {
+            "type": "Literal['add', 'update', 'remove', 'split', 'track']",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "target": {
+            "type": "str",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "clip": {
+            "type": "None | TimelineClip",
+            "required": false,
+            "default": "None",
+            "factory": null
+          },
+          "changes": {
+            "type": "dict[str, JsonValue]",
+            "required": false,
+            "default": "PydanticUndefined",
+            "factory": "dict"
+          },
+          "at": {
+            "type": "Annotated[None | float, Ge(ge=0)]",
+            "required": false,
+            "default": "None",
+            "factory": null
+          },
+          "new_id": {
+            "type": "None | str",
+            "required": false,
+            "default": "None",
+            "factory": null
+          },
+          "ripple": {
+            "type": "bool",
+            "required": false,
+            "default": "False",
+            "factory": null
+          }
+        }
+      },
+      "apply_timeline_edit": {
+        "parameters": [
+          {
+            "name": "timeline",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "Timeline"
+          },
+          {
+            "name": "edit",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "TimelineEdit"
+          }
+        ],
+        "return": "Timeline"
+      },
+      "export_fcpxml": {
+        "parameters": [
+          {
+            "name": "service",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "spec",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "title",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "default": "'Video project'"
+          }
+        ],
+        "return": "str"
+      },
+      "format_captions": {
+        "parameters": [
+          {
+            "name": "captions",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "tuple[Caption, Ellipsis]"
+          },
+          {
+            "name": "format",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "str",
+            "default": "'srt'"
+          }
+        ],
+        "return": "str"
+      },
+      "parse_captions": {
+        "parameters": [
+          {
+            "name": "content",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "str"
+          },
+          {
+            "name": "format",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "str",
+            "default": "'srt'"
+          }
+        ],
+        "return": "tuple[Caption, Ellipsis]"
+      },
+      "processing_plugin": {
+        "parameters": [
+          {
+            "name": "service",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "ProcessingPort"
+          }
+        ],
+        "return": "Plugin"
+      },
+      "resegment_captions": {
+        "parameters": [
+          {
+            "name": "captions",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "tuple[Caption, Ellipsis]"
+          },
+          {
+            "name": "max_chars",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "int"
+          }
+        ],
+        "return": "tuple[Caption, Ellipsis]"
+      },
+      "transforms_plugin": {
+        "parameters": [
+          {
+            "name": "service",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "MediaTransformPort"
+          }
+        ],
+        "return": "Plugin"
+      }
+    }
+  },
+  "axc_agent_engine.plugins.media.media_review.host": {
+    "exports": [
+      "REVIEW",
+      "Finding",
+      "FindingLocation",
+      "MediaReviewPlugin",
+      "ReviewPort",
+      "ReviewReport",
+      "ReviewRules",
+      "SemanticReviewer",
+      "review_plugin"
+    ],
+    "members": {
+      "REVIEW": {
+        "type": "ServiceKey(name='media.review.v1', expected_type=<class 'axc_agent_engine.plugins.media.media_review.contracts.ReviewPort'>)"
+      },
+      "Finding": {
+        "data": {
+          "code": {
+            "type": "Annotated[str, MinLen(min_length=1)]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "message": {
+            "type": "Annotated[str, MinLen(min_length=1)]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "severity": {
+            "type": "Literal['error', 'warning']",
+            "required": false,
+            "default": "'error'",
+            "factory": null
+          },
+          "location": {
+            "type": "FindingLocation | None",
+            "required": false,
+            "default": "None",
+            "factory": null
+          },
+          "expected": {
+            "type": "JsonValue",
+            "required": false,
+            "default": "None",
+            "factory": null
+          },
+          "actual": {
+            "type": "JsonValue",
+            "required": false,
+            "default": "None",
+            "factory": null
+          },
+          "evidence": {
+            "type": "tuple[Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MinLen(min_length=1)])], Ellipsis]",
+            "required": false,
+            "default": "()",
+            "factory": null
+          }
+        }
+      },
+      "FindingLocation": {
+        "data": {
+          "asset_id": {
+            "type": "Annotated[None | str, MinLen(min_length=1)]",
+            "required": false,
+            "default": "None",
+            "factory": null
+          },
+          "component": {
+            "type": "Literal['media', 'video', 'audio', 'subtitle', 'frame']",
+            "required": false,
+            "default": "'media'",
+            "factory": null
+          },
+          "start": {
+            "type": "Annotated[None | float, Ge(ge=0)]",
+            "required": false,
+            "default": "None",
+            "factory": null
+          },
+          "end": {
+            "type": "Annotated[None | float, Ge(ge=0)]",
+            "required": false,
+            "default": "None",
+            "factory": null
+          },
+          "track_index": {
+            "type": "Annotated[None | int, Strict(strict=True), Ge(ge=0)]",
+            "required": false,
+            "default": "None",
+            "factory": null
+          },
+          "frame_index": {
+            "type": "Annotated[None | int, Strict(strict=True), Ge(ge=0)]",
+            "required": false,
+            "default": "None",
+            "factory": null
+          },
+          "region": {
+            "type": "CropRegion | None",
+            "required": false,
+            "default": "None",
+            "factory": null
+          }
+        }
+      },
+      "MediaReviewPlugin": {
+        "behavior": "media_review",
+        "constructor": {
+          "parameters": []
+        }
+      },
+      "ReviewPort": {
+        "methods": {
+          "review": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "path",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              },
+              {
+                "name": "rules",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "ReviewRules"
+              },
+              {
+                "name": "brief",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str",
+                "default": "''"
+              }
+            ],
+            "return": "ReviewReport"
+          },
+          "validate": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "rules",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "ReviewRules"
+              },
+              {
+                "name": "brief",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str",
+                "default": "''"
+              }
+            ],
+            "return": "None"
+          },
+          "attributes": {}
+        }
+      },
+      "ReviewReport": {
+        "data": {
+          "media": {
+            "type": "MediaInfo",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "rules": {
+            "type": "ReviewRules",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "brief": {
+            "type": "str",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "checks": {
+            "type": "tuple[str, Ellipsis]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "findings": {
+            "type": "tuple[Finding, Ellipsis]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          }
+        }
+      },
+      "ReviewRules": {
+        "data": {
+          "duration": {
+            "type": "Annotated[None | float, Gt(gt=0)]",
+            "required": false,
+            "default": "None",
+            "factory": null
+          },
+          "tolerance": {
+            "type": "Annotated[float, Ge(ge=0)]",
+            "required": false,
+            "default": "0.15",
+            "factory": null
+          },
+          "width": {
+            "type": "Annotated[None | int, Gt(gt=0)]",
+            "required": false,
+            "default": "None",
+            "factory": null
+          },
+          "height": {
+            "type": "Annotated[None | int, Gt(gt=0)]",
+            "required": false,
+            "default": "None",
+            "factory": null
+          },
+          "require_video": {
+            "type": "bool",
+            "required": false,
+            "default": "True",
+            "factory": null
+          },
+          "require_audio": {
+            "type": "bool",
+            "required": false,
+            "default": "True",
+            "factory": null
+          },
+          "semantic": {
+            "type": "bool",
+            "required": false,
+            "default": "False",
+            "factory": null
+          }
+        }
+      },
+      "SemanticReviewer": {
+        "methods": {
+          "review": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "media",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "MediaInfo"
+              },
+              {
+                "name": "brief",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              }
+            ],
+            "return": "tuple[Finding, Ellipsis]"
+          },
+          "attributes": {}
+        }
+      },
+      "review_plugin": {
+        "parameters": [
+          {
+            "name": "reviewer",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "None | SemanticReviewer",
+            "default": "None"
+          }
+        ],
+        "return": "Plugin"
+      }
+    }
+  },
+  "axc_agent_engine.plugins.media.media_transforms.host": {
+    "exports": [
+      "MediaTransformsPlugin"
+    ],
+    "members": {
+      "MediaTransformsPlugin": {
+        "behavior": "media_transforms",
+        "constructor": {
+          "parameters": []
+        }
+      }
+    }
+  },
+  "axc_agent_engine.plugins.media.media_workflow.host": {
+    "exports": [
+      "WORKFLOWS",
+      "MediaRecipe",
+      "MediaWorkflowPlugin",
+      "MediaWorkflowPort",
+      "RecipeRevision",
+      "RecipeRun",
+      "RecipeStep",
+      "SQLiteRecipeStore",
+      "StepReceipt",
+      "workflows_plugin"
+    ],
+    "members": {
+      "WORKFLOWS": {
+        "type": "ServiceKey(name='media.workflows.v1', expected_type=<class 'axc_agent_engine.plugins.media.media_workflow.contracts.MediaWorkflowPort'>)"
+      },
+      "MediaRecipe": {
+        "data": {
+          "id": {
+            "type": "Annotated[str, MinLen(min_length=1)]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "title": {
+            "type": "Annotated[str, MinLen(min_length=1)]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "inputs": {
+            "type": "tuple[str, Ellipsis]",
+            "required": false,
+            "default": "()",
+            "factory": null
+          },
+          "steps": {
+            "type": "Annotated[tuple[RecipeStep, Ellipsis], MinLen(min_length=1)]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          }
+        }
+      },
+      "MediaWorkflowPlugin": {
+        "behavior": "media_workflow",
+        "constructor": {
+          "parameters": []
+        }
+      },
+      "MediaWorkflowPort": {
+        "methods": {
+          "advance": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "run_id",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              }
+            ],
+            "return": "RecipeRun"
+          },
+          "bind_job": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "run_id",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              },
+              {
+                "name": "job_id",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              }
+            ],
+            "return": "RecipeRun"
+          },
+          "cancel": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "run_id",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              }
+            ],
+            "return": "RecipeRun"
+          },
+          "pending_request": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "run_id",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              }
+            ],
+            "return": "dict[str, JsonValue]"
+          },
+          "read": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "run_id",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              }
+            ],
+            "return": "RecipeRun"
+          },
+          "read_recipe": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "recipe_id",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              },
+              {
+                "name": "revision",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "None | int",
+                "default": "None"
+              }
+            ],
+            "return": "RecipeRevision"
+          },
+          "reconcile": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "run_id",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              },
+              {
+                "name": "outputs",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "tuple[str, Ellipsis]"
+              }
+            ],
+            "return": "RecipeRun"
+          },
+          "retry": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "run_id",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              }
+            ],
+            "return": "RecipeRun"
+          },
+          "save_recipe": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "recipe",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "MediaRecipe"
+              },
+              {
+                "name": "expected_revision",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "int"
+              }
+            ],
+            "return": "RecipeRevision"
+          },
+          "start": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "recipe",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "RecipeRevision"
+              },
+              {
+                "name": "inputs",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "dict[str, JsonValue]"
+              }
+            ],
+            "return": "RecipeRun"
+          },
+          "attributes": {}
+        }
+      },
+      "RecipeRevision": {
+        "data": {
+          "number": {
+            "type": "Annotated[int, Ge(ge=1)]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "recipe": {
+            "type": "MediaRecipe",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          }
+        }
+      },
+      "RecipeRun": {
+        "data": {
+          "id": {
+            "type": "str",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "revision": {
+            "type": "Annotated[int, Ge(ge=1)]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "recipe": {
+            "type": "RecipeRevision",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "inputs": {
+            "type": "dict[str, JsonValue]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "jobs": {
+            "type": "dict[str, str]",
+            "required": false,
+            "default": "PydanticUndefined",
+            "factory": "dict"
+          },
+          "completed": {
+            "type": "dict[str, StepReceipt]",
+            "required": false,
+            "default": "PydanticUndefined",
+            "factory": "dict"
+          },
+          "current_step": {
+            "type": "None | str",
+            "required": false,
+            "default": "None",
+            "factory": null
+          },
+          "input_hashes": {
+            "type": "dict[str, str]",
+            "required": false,
+            "default": "PydanticUndefined",
+            "factory": "dict"
+          },
+          "status": {
+            "type": "Literal['ready', 'running', 'awaiting_authorization', 'succeeded', 'failed', 'cancelling', 'cancelled']",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "error": {
+            "type": "str",
+            "required": false,
+            "default": "''",
+            "factory": null
+          }
+        }
+      },
+      "RecipeStep": {
+        "data": {
+          "id": {
+            "type": "Annotated[str, MinLen(min_length=1)]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "operation": {
+            "type": "Literal['generate', 'render', 'thumbnail', 'extract_audio', 'image', 'preview', 'contact_sheet', 'captions']",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "arguments": {
+            "type": "dict[str, JsonValue]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "depends_on": {
+            "type": "tuple[str, Ellipsis]",
+            "required": false,
+            "default": "()",
+            "factory": null
+          }
+        }
+      },
+      "SQLiteRecipeStore": {
+        "methods": {
+          "close": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              }
+            ]
+          },
+          "read": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "run_id",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              }
+            ]
+          },
+          "read_recipe": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "recipe_id",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "revision",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "default": "None"
+              }
+            ]
+          },
+          "save_recipe": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "recipe",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "expected_revision",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              }
+            ]
+          },
+          "write": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "record",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "expected_revision",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              }
+            ]
+          },
+          "attributes": {}
+        },
+        "constructor": {
+          "parameters": [
+            {
+              "name": "path",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "type": "Path"
+            }
+          ]
+        }
+      },
+      "StepReceipt": {
+        "data": {
+          "outputs": {
+            "type": "tuple[str, Ellipsis]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "hashes": {
+            "type": "dict[str, str]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          }
+        }
+      },
+      "workflows_plugin": {
+        "parameters": [
+          {
+            "name": "store",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          }
+        ]
+      }
+    }
+  },
+  "axc_agent_engine.plugins.video.video_creative.host": {
+    "exports": [
+      "VideoCreativePlugin"
+    ],
+    "members": {
+      "VideoCreativePlugin": {
+        "behavior": "video_creative",
+        "constructor": {
+          "parameters": []
+        }
+      }
+    }
+  },
+  "axc_agent_engine.plugins.video.video_production.host": {
+    "exports": [
+      "PRODUCTION",
+      "PRODUCTION_RULE_SCHEMA",
+      "ProductionPort",
+      "ProductionRecord",
+      "ProductionSpec",
+      "SQLiteProductionStore",
+      "VideoProductionPlugin",
+      "production_plugin",
+      "production_verifier"
+    ],
+    "members": {
+      "PRODUCTION": {
+        "type": "ServiceKey(name='video.production.v1', expected_type=<class 'axc_agent_engine.plugins.video.video_production.contracts.ProductionPort'>)"
+      },
+      "PRODUCTION_RULE_SCHEMA": {
+        "type": "{'type': 'object', 'properties': {'production_id': {'type': 'string', 'minLength': 1}, 'require_semantic': {'type': 'boolean'}}, 'required': ['production_id', 'require_semantic'], 'additionalProperties': False}"
+      },
+      "ProductionPort": {
+        "methods": {
+          "advance": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "production_id",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              }
+            ],
+            "return": "ProductionRecord"
+          },
+          "cancel": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "production_id",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              }
+            ],
+            "return": "ProductionRecord"
+          },
+          "prepare": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "spec",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "ProductionSpec"
+              }
+            ],
+            "return": "ProductionRecord"
+          },
+          "read": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "production_id",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              }
+            ],
+            "return": "ProductionRecord"
+          },
+          "reconcile_render": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "production_id",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              },
+              {
+                "name": "receipt",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "MediaInfo"
+              }
+            ],
+            "return": "ProductionRecord"
+          },
+          "retry_render": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "production_id",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              }
+            ],
+            "return": "ProductionRecord"
+          },
+          "attributes": {}
+        }
+      },
+      "ProductionRecord": {
+        "data": {
+          "id": {
+            "type": "str",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "revision": {
+            "type": "Annotated[int, Ge(ge=1)]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "spec": {
+            "type": "ProductionSpec",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "project": {
+            "type": "Revision",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "status": {
+            "type": "Literal['prepared', 'generating', 'rendering', 'reviewing', 'ready', 'rejected', 'failed', 'cancelling', 'cancelled']",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "error": {
+            "type": "str",
+            "required": false,
+            "default": "''",
+            "factory": null
+          },
+          "render": {
+            "type": "None | RenderSpec",
+            "required": false,
+            "default": "None",
+            "factory": null
+          },
+          "input_hashes": {
+            "type": "dict[str, str]",
+            "required": false,
+            "default": "PydanticUndefined",
+            "factory": "dict"
+          },
+          "rules": {
+            "type": "None | ReviewRules",
+            "required": false,
+            "default": "None",
+            "factory": null
+          },
+          "media": {
+            "type": "MediaInfo | None",
+            "required": false,
+            "default": "None",
+            "factory": null
+          },
+          "review": {
+            "type": "None | ReviewReport",
+            "required": false,
+            "default": "None",
+            "factory": null
+          }
+        }
+      },
+      "ProductionSpec": {
+        "data": {
+          "project_id": {
+            "type": "Annotated[str, MinLen(min_length=1)]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "project_revision": {
+            "type": "Annotated[int, Ge(ge=1)]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "jobs": {
+            "type": "dict[str, str]",
+            "required": false,
+            "default": "PydanticUndefined",
+            "factory": "dict"
+          },
+          "output": {
+            "type": "Annotated[str, MinLen(min_length=1)]",
+            "required": true,
+            "default": "PydanticUndefined",
+            "factory": null
+          },
+          "width": {
+            "type": "Annotated[int, Ge(ge=16), Le(le=4096), MultipleOf(multiple_of=2)]",
+            "required": false,
+            "default": "1280",
+            "factory": null
+          },
+          "height": {
+            "type": "Annotated[int, Ge(ge=16), Le(le=4096), MultipleOf(multiple_of=2)]",
+            "required": false,
+            "default": "720",
+            "factory": null
+          },
+          "fps": {
+            "type": "Annotated[int, Ge(ge=1), Le(le=60)]",
+            "required": false,
+            "default": "24",
+            "factory": null
+          },
+          "music_asset": {
+            "type": "None | str",
+            "required": false,
+            "default": "None",
+            "factory": null
+          },
+          "music_volume": {
+            "type": "Annotated[float, Ge(ge=0), Le(le=2)]",
+            "required": false,
+            "default": "0.2",
+            "factory": null
+          },
+          "subtitle_asset": {
+            "type": "None | str",
+            "required": false,
+            "default": "None",
+            "factory": null
+          },
+          "subtitle_mode": {
+            "type": "Literal['soft', 'burn']",
+            "required": false,
+            "default": "'soft'",
+            "factory": null
+          },
+          "caption_style": {
+            "type": "CaptionStyle",
+            "required": false,
+            "default": "PydanticUndefined",
+            "factory": "CaptionStyle"
+          },
+          "semantic_review": {
+            "type": "bool",
+            "required": false,
+            "default": "False",
+            "factory": null
+          }
+        }
+      },
+      "SQLiteProductionStore": {
+        "methods": {
+          "close": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              }
+            ],
+            "return": "None"
+          },
+          "create": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "record",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "ProductionRecord"
+              }
+            ],
+            "return": "ProductionRecord"
+          },
+          "read": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "identifier",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "str"
+              }
+            ],
+            "return": "ProductionRecord"
+          },
+          "update": {
+            "parameters": [
+              {
+                "name": "self",
+                "kind": "POSITIONAL_OR_KEYWORD"
+              },
+              {
+                "name": "record",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "ProductionRecord"
+              },
+              {
+                "name": "expected_revision",
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "type": "int"
+              }
+            ],
+            "return": "ProductionRecord"
+          },
+          "attributes": {}
+        },
+        "constructor": {
+          "parameters": [
+            {
+              "name": "path",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "type": "Path"
+            }
+          ]
+        }
+      },
+      "VideoProductionPlugin": {
+        "behavior": "video_production",
+        "constructor": {
+          "parameters": []
+        }
+      },
+      "production_plugin": {
+        "parameters": [
+          {
+            "name": "store",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "SQLiteProductionStore"
+          }
+        ],
+        "return": "Plugin"
+      },
+      "production_verifier": {
+        "parameters": [
+          {
+            "name": "production",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "ProductionPort"
+          },
+          {
+            "name": "processing",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "ProcessingPort"
+          }
+        ],
+        "return": "Callable[[VerificationInput], Awaitable[VerificationRecord]]"
       }
     }
   }

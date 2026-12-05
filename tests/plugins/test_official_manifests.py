@@ -28,7 +28,7 @@ def test_mixed_package_keeps_behavior_and_service_dependencies_separate(name):
 	assert entries["runtime"].provides
 
 
-@pytest.mark.parametrize("name", ["memory", "compress", "reflexion", "output_format", "knowledge", "por"])
+@pytest.mark.parametrize("name", ["memory", "compress", "reflexion", "output_format", "por"])
 def test_auxiliary_model_consumers_declare_real_service_dependency(name):
 	entry = next(entry for entry in BY_ID[name].entries if entry.entrypoint == "behavior")
 	assert "runtime.auxiliary_model" in entry.requires

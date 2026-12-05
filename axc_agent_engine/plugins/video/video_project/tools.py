@@ -1,5 +1,8 @@
 """Typed Agent tools with explicit mutation semantics. 带明确变更语义的类型化 Agent 工具。"""
 
+from collections.abc import Callable
+from typing import Any
+
 from pydantic import BaseModel, ConfigDict
 
 from axc_agent_engine.extensions.declarations import CapabilityDeclaration, ToolDeclaration
@@ -79,28 +82,28 @@ def tools(service):
 	async def read(arguments, context):
 		request = ReadRequest.model_validate(arguments)
 		result = service.read(request.project_id, request.revision)
-		payload = result.model_dump(mode="json") if isinstance(result, BaseModel) else list(result)
+		payload = result.model_dump(mode="json")
 		return ToolOutput(content=payload, content_type="json")
 
 	async def save(arguments, context):
 		request = SaveRequest.model_validate(arguments)
 		result = service.save(request.project, request.expected_revision)
-		payload = result.model_dump(mode="json") if isinstance(result, BaseModel) else list(result)
+		payload = result.model_dump(mode="json")
 		return ToolOutput(content=payload, content_type="json")
 
 	async def history(arguments, context):
 		request = HistoryRequest.model_validate(arguments)
 		result = service.history(request.project_id)
-		payload = result.model_dump(mode="json") if isinstance(result, BaseModel) else list(result)
+		payload = list(result)
 		return ToolOutput(content=payload, content_type="json")
 
 	async def restore(arguments, context):
 		request = RestoreRequest.model_validate(arguments)
 		result = service.restore(request.project_id, request.revision, request.expected_revision)
-		payload = result.model_dump(mode="json") if isinstance(result, BaseModel) else list(result)
+		payload = result.model_dump(mode="json")
 		return ToolOutput(content=payload, content_type="json")
 
-	bindings = (
+	bindings: tuple[tuple[Callable[..., Any], type[BaseModel], bool], ...] = (
 		(read, ReadRequest, True),
 		(save, SaveRequest, False),
 		(history, HistoryRequest, True),

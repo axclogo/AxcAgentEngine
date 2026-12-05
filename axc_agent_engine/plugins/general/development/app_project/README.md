@@ -7,3 +7,5 @@ Package identity, entrypoint and interface declarations live in [manifest.json](
 Full composition and executable examples: [Game Studio](../../../game/game_studio/README.md). Regression and public host acceptance: `tests/game_studio/`.
 
 `list_projects` exposes discoverable records for code and UI callers; cursor pages are ordered by ID.
+
+Failed blob writes clean up their staging files and do not create a source revision. The original storage error propagates; the host can retry after restoring storage.

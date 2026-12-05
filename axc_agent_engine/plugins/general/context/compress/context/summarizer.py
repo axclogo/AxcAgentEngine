@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from axc_agent_engine.extensions.model_calls import auxiliary_text
-from axc_agent_engine.plugins.general.context.compress.context.models import ContextSummary
 from axc_agent_engine.plugins.general.context.compress.prompts import SUMMARY_PROMPT
 
 
@@ -11,7 +10,6 @@ class SessionSummarizer:
 	"""Fail-fast summary generator using utility_model. 通过辅助模型生成摘要，失败明确报错。"""
 
 	def __init__(self, max_tokens: int = 800) -> None:
-		self.state = ContextSummary()
 		self.max_tokens = max_tokens
 
 	async def generate(self, utility_model, conversation: list[str]) -> str:

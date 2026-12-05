@@ -1,6 +1,8 @@
 """RiskGuard 插件 — 工具风险动态分级"""
 
+import asyncio
 import logging
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -18,8 +20,7 @@ logger = logging.getLogger(__name__)
 
 
 class RiskGuardPlugin(BasePlugin):
-	"""Classify risk and enforce approval for tools.
-	工具风险动态分级 — blocked 直接拒绝，dangerous 通过 exec_ctx.metadata 标记"""
+	"""Escalate per-call risk and reject blocked calls. 提升单次调用风险并拒绝 blocked 调用。"""
 
 	manifest = load_manifest(Path(__file__).with_name("manifest.json"), entrypoint="behavior")
 	priority = 7
@@ -28,13 +29,18 @@ class RiskGuardPlugin(BasePlugin):
 	capability_declarations = ()
 
 	def initialize(self, config: dict, plugin_ctx: "PluginContext" = None) -> None:
-		self._custom_rules = config.get("rules", [])
-		self._rule_engine = RiskRuleEngine(self._custom_rules)
+		self._rule_engine = RiskRuleEngine(config.get("rules", []))
 
 	async def pre_tool_call(
 		self, exec_ctx: "ExecutionContext", tool_name: str, arguments: dict
 	) -> tuple[bool, dict] | PreToolCallDecision:
-		risk = self._rule_engine.classify(tool_name, arguments).level
+		metadata = exec_ctx.runtime.plugin_states["_tool_runtime_contexts"][id(asyncio.current_task())]
+		invocation = metadata["runtime"]
+		tool = invocation.tool_def
+		risk = self._rule_engine.classify(tool_name, arguments, tool.risk_level if tool else "safe").level
+		if tool is not None:
+			invocation.tool_def = replace(tool, risk_level=risk.value)
+		metadata["risk_level"] = risk.value
 		if risk == RiskLevel.BLOCKED:
 			logger.warning(f"[risk_guard] Blocked tool: {tool_name}")
 			return PreToolCallDecision(
@@ -44,8 +50,6 @@ class RiskGuardPlugin(BasePlugin):
 				f"工具 {tool_name} 命中 blocked 风险规则，参数不允许执行",
 				"tool.rejected_by_risk_guard",
 			)
-		if risk != RiskLevel.SAFE:
-			exec_ctx.runtime.risk_level = risk.value
 		return True, arguments
 
 

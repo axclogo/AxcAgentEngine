@@ -1,3 +1,5 @@
+from tests.knowledge import EmptyKnowledgeIndex
+
 """Exercise the official catalog through a host. 通过宿主入口验证官方插件目录。"""
 
 import sys
@@ -70,7 +72,7 @@ async def test_official_plugins_run_together(builtin_host, strategy):
 			"graph.store": InMemoryGraphStore(),
 			"program.executor": LocalPythonProgramExecutor(),
 			"skill.catalog": [{"name": "example", "content": "Run a task"}],
-			"knowledge.documents": [{"id": "guide", "text": "Project guide"}],
+			"knowledge.index": EmptyKnowledgeIndex(),
 		},
 		overrides={"runtime.strategy": strategy},
 	)

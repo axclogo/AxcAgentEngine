@@ -63,9 +63,10 @@ class SQLiteSourceStore:
 			hash_value = digest(data)
 			blob = self.blobs / hash_value
 			if not blob.exists():
-				with tempfile.NamedTemporaryFile(dir=self.blobs, delete=False) as staging:
-					staging.write(data)
-				os.replace(staging.name, blob)
+				with tempfile.TemporaryDirectory(dir=self.blobs) as temporary:
+					staging = Path(temporary) / "blob"
+					staging.write_bytes(data)
+					os.replace(staging, blob)
 			entries.append(
 				SourceFile(path=name, sha256=hash_value, size=len(data), executable=bool(path.stat().st_mode & 64))
 			)
@@ -78,7 +79,7 @@ class SQLiteSourceStore:
 			"files": tuple(entries),
 		}
 		encoded = json.dumps({**body, "files": [item.model_dump() for item in entries]}, sort_keys=True).encode()
-		record = SourceRevision(**body, digest=digest(encoded))
+		record = SourceRevision.model_validate({**body, "digest": digest(encoded)})
 		with self._db:
 			self._db.execute("BEGIN IMMEDIATE")
 			row = self._db.execute("SELECT MAX(rev) FROM sources WHERE id=?", (request.project_id,)).fetchone()

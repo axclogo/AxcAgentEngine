@@ -10,6 +10,7 @@ from axc_agent_engine.plugins.general.context.knowledge.host import (
 	KnowledgeSearchRequest,
 	WenSuoKnowledgeIndex,
 )
+from tests.knowledge import wensuo_models
 
 wensuo = pytest.importorskip("axc_wensuo")
 from axc_wensuo.config import Config, DenseConfig
@@ -25,9 +26,9 @@ def knowledge(tmp_path):
 		root=root,
 		name="test",
 		index_dir=tmp_path / "index",
-		models_dir=tmp_path / "models",
+		models_dir=wensuo_models(),
 		threads=1,
-		dense=DenseConfig(enabled=False),
+		dense=DenseConfig(enabled=True),
 	)
 	return root, config
 
@@ -48,7 +49,7 @@ async def test_real_sdk_mapping_filters_empty_status_and_reopen(knowledge):
 		filtered = await index.search_with_trace(
 			KnowledgeSearchRequest("user_id", filters=KnowledgeFilter(source="other.md"))
 		)
-		assert filtered.results == []
+		assert all(hit.source == "other.md" for hit in filtered.results)
 		assert filtered.metadata["missing_identifiers"] == ["user_id"]
 		assert filtered.metadata["sync_status"]["incomplete"] is False
 		assert filtered.metadata["score_kind"] == "rank_only"
@@ -184,7 +185,7 @@ async def test_lock_and_missing_model_errors_are_explicit(knowledge):
 		lock.release()
 	from dataclasses import replace
 
-	config = replace(config, dense=DenseConfig(enabled=True))
+	config = replace(config, models_dir=config.index_dir / "missing-models")
 	async with WenSuoKnowledgeIndex(lambda: wensuo.KnowledgeBase(root, config=config)) as index:
 		with pytest.raises(wensuo.SyncError) as caught:
 			await index.search("user_id")
@@ -311,3 +312,14 @@ async def test_close_failure_retains_owner_thread_for_retry(knowledge):
 		await index.aclose()
 	await index.aclose()
 	assert len(closes) == 2 and closes[0] == closes[1]
+
+
+async def test_wensuo_mode_rejects_disabled_bge(knowledge):
+	from dataclasses import replace
+
+	root, config = knowledge
+	config = replace(config, dense=DenseConfig(enabled=False))
+	async with WenSuoKnowledgeIndex(lambda: wensuo.KnowledgeBase(root, config=config)) as index:
+		for _ in range(2):
+			with pytest.raises(ValueError, match="dense.enabled=true"):
+				await index.search("user_id")

@@ -1,5 +1,4 @@
-"""Host-side cost analysis and optimization suggestions.
-宿主侧成本分析和优化建议。"""
+"""Host-side cost analysis and optimization suggestions. 宿主侧成本分析和优化建议。"""
 
 from __future__ import annotations
 
@@ -10,8 +9,7 @@ from typing import Any
 
 @dataclass(frozen=True)
 class CostSample:
-	"""One observed execution cost sample.
-	一条观测到的执行成本样本。"""
+	"""One observed execution cost sample. 一条观测到的执行成本样本。"""
 
 	sample_id: str
 	agent_name: str = ""
@@ -27,8 +25,7 @@ class CostSample:
 
 @dataclass(frozen=True)
 class ModelPrice:
-	"""Per-token model price.
-	按 token 计费的模型价格。"""
+	"""Per-token model price. 按 token 计费的模型价格。"""
 
 	input_per_1k: float = 0.0
 	output_per_1k: float = 0.0
@@ -36,8 +33,7 @@ class ModelPrice:
 
 @dataclass(frozen=True)
 class CostFinding:
-	"""One actionable optimization finding.
-	一条可执行的优化发现。"""
+	"""One actionable optimization finding. 一条可执行的优化发现。"""
 
 	title: str
 	impact: float
@@ -47,8 +43,7 @@ class CostFinding:
 
 @dataclass(frozen=True)
 class CostOptimizationReport:
-	"""Aggregated cost analysis.
-	聚合后的成本分析结果。"""
+	"""Aggregated cost analysis. 聚合后的成本分析结果。"""
 
 	total_cost: float
 	total_tokens: int
@@ -67,8 +62,7 @@ class CostBreakdown:
 
 
 class CostReportBuilder:
-	"""Aggregates cost samples into report fields and findings.
-	把成本样本聚合成报告字段和优化发现。"""
+	"""Aggregates cost samples into report fields and findings. 把成本样本聚合成报告字段和优化发现。"""
 
 	def __init__(self, estimator: CostEstimator) -> None:
 		self._estimator = estimator
@@ -188,8 +182,7 @@ class CostReportBuilder:
 
 
 class CostEstimator:
-	"""Estimates one sample's model spend.
-	估算单条样本的模型花费。"""
+	"""Estimates one sample's model spend. 估算单条样本的模型花费。"""
 
 	def __init__(self, prices: dict[str, ModelPrice] | None = None, default_price: ModelPrice | None = None) -> None:
 		self._prices = prices or {}

@@ -1,5 +1,4 @@
-"""Run context normalization helpers.
-中文：运行上下文归一化辅助函数。"""
+"""Run context normalization helpers. 运行上下文归一化辅助函数。"""
 
 from __future__ import annotations
 
@@ -31,10 +30,7 @@ def checkpoint_owner(metadata: dict) -> dict:
 
 
 def checkpoint_owner_conflict(owner: dict, metadata: dict, *, exact: bool = False) -> str:
-	"""Explain an owner mismatch before fork or resume. 在分叉或恢复前说明归属冲突。
-
-	Returns an empty string when the caller may use the checkpoint.
-	调用方可以使用切点时返回空字符串。"""
+	"""Return the ownership conflict, or empty text when allowed. 返回归属冲突说明；允许使用时返回空文本。"""
 	if not isinstance(owner, dict):
 		raise TypeError("Checkpoint owner must be a dict")
 	supplied = {key: value for key, value in checkpoint_owner(metadata).items() if value not in ("", None)}

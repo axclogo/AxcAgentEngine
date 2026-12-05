@@ -1,6 +1,9 @@
 """Editor-neutral schemas and Agent command tools. 编辑器无关的协议结构与 Agent 命令工具。"""
 
-from pydantic import Field
+from collections.abc import Callable
+from typing import Any
+
+from pydantic import BaseModel, Field
 
 from axc_agent_engine.extensions.declarations import ToolDeclaration
 from axc_agent_engine.extensions.schema import ToolDefinition
@@ -53,7 +56,12 @@ def tools(service):
 		result = service.edit(EditCommand.model_validate(arguments))
 		return ToolOutput(content=result.model_dump(mode="json"), content_type="json")
 
-	bindings = ((protocol, Document), (state, StateRequest), (history, HistoryRequest), (apply, EditCommand))
+	bindings: tuple[tuple[Callable[..., Any], type[BaseModel]], ...] = (
+		(protocol, Document),
+		(state, StateRequest),
+		(history, HistoryRequest),
+		(apply, EditCommand),
+	)
 	return [
 		ToolDefinition(
 			name=declaration.name,

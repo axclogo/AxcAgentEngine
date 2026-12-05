@@ -80,7 +80,8 @@ class ResultTools:
 				display_name="处置失败分支",
 				description="Record an immutable replacement of a failed or cancelled child by an independently "
 				"accepted child of this attempt covering all its requirement revisions. Give a reason. "
-				"Do not use for blocked or unknown writes: those require evidence-based reconcile_task or host reconciliation. Returns the disposition.",
+				"Do not use for blocked or unknown writes: those require evidence-based reconcile_task "
+				"or host reconciliation. Returns the disposition.",
 				parameters=ReplacementProposal.model_json_schema(),
 				execute=self.replace,
 				tracks_effects=False,

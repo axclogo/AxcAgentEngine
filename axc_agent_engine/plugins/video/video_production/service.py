@@ -248,6 +248,7 @@ class ProductionService:
 		return await self._review(record)
 
 	async def _review(self, record: ProductionRecord) -> ProductionRecord:
+		assert record.media is not None and record.rules is not None
 		report = await self._services.review.review(
 			record.media.path, record.rules, _review_brief(record.project.project)
 		)
@@ -264,6 +265,7 @@ class ProductionService:
 		record = self.read(production_id)
 		if record.status != "rendering":
 			raise StateConflictError("Only an uncertain render can be reconciled")
+		assert record.render is not None
 		actual = await self._services.processing.probe(record.render.output)
 		if actual != receipt:
 			raise ValueError("Host receipt does not match the actual render output")
@@ -276,6 +278,7 @@ class ProductionService:
 		record = self.read(production_id)
 		if record.status != "rendering":
 			raise StateConflictError("Only an interrupted render can be retried")
+		assert record.render is not None
 		if await self._input_hashes(record.render) != record.input_hashes:
 			raise StateConflictError("Pinned render input content changed; create a new production")
 		media = await self._services.processing.render(record.render)
@@ -315,7 +318,9 @@ class ProductionService:
 		try:
 			await active[1]
 		except asyncio.CancelledError:
-			if asyncio.current_task().cancelling():
+			current = asyncio.current_task()
+			assert current is not None
+			if current.cancelling():
 				raise
 
 	async def close(self) -> None:

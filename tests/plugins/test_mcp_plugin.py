@@ -41,6 +41,8 @@ for line in sys.stdin:
         text = req.get("params", {}).get("arguments", {}).get("text", "")
         if text == "reject":
             result = {"isError": True, "content": [{"type": "text", "text": "lookup rejected"}]}
+        elif text == "mixed":
+            result = {"content": [{"type": "text", "text": "caption"}, {"type": "image", "data": "eA==", "mimeType": "image/png"}], "structuredContent": {"count": 1}}
         elif name == "large":
             result = {"content": [{"type": "text", "text": "x" * 200}]}
         else:
@@ -210,7 +212,7 @@ async def test_mcp_large_result_externalized():
 	assert (await store.read_artifact(result.artifacts[0].id, limit=3)).content == "xxx"
 
 
-async def test_mcp_large_result_externalize_failure_returns_tool_error():
+async def test_mcp_large_result_externalize_failure_propagates():
 	class FailingStore:
 		async def write_text(self, content, metadata=None, *, kind="text", lifetime=None):
 			raise RuntimeError("store down")
@@ -228,12 +230,10 @@ async def test_mcp_large_result_externalize_failure_returns_tool_error():
 	try:
 		await plugin.on_execution_start(None)
 		tool = next(tool for tool in plugin.get_tools() if tool.name == "mcp.local.large")
-		result = await tool.execute({}, {"artifact_store": FailingStore()})
+		with pytest.raises(RuntimeError, match="store down"):
+			await tool.execute({}, {"artifact_store": FailingStore()})
 	finally:
 		await plugin.close()
-
-	assert result.is_error is True
-	assert result.content == "store down"
 
 
 async def test_mcp_duplicate_server_does_not_keep_partial_tools():
@@ -287,3 +287,68 @@ async def test_cancelled_discovery_joins_current_sdk_session_and_can_retry(monke
 			assert len(plugin.get_tools()) == 3
 	finally:
 		await plugin.close()
+
+
+async def test_mcp_connection_preserves_mixed_structured_content():
+	conn = MCPConnection(MCPConnectionConfig(command=sys.executable, args=["-c", SERVER_CODE]))
+	try:
+		await conn.connect()
+		result = await conn.call_tool("echo", {"text": "mixed"})
+		assert result["content"][1]["type"] == "image"
+		assert result["content"][0]["text"] == "caption"
+		assert result["structuredContent"] == {"count": 1}
+	finally:
+		await conn.close()
+
+
+async def test_host_mcp_artifact_failure_stops_run_and_reopens_cleanly(tmp_path):
+	import json
+
+	from axc_agent_engine.host import AgentModels, HostServices, PluginRegistry, ReActPlugin, create_host
+	from tests.docs.models import ScriptedModel, tool
+
+	class FailingStore(InMemoryArtifactStore):
+		fail = True
+
+		async def write_text(self, content, metadata=None, *, kind="text", lifetime=None):
+			if self.fail:
+				raise OSError("artifact storage full")
+			return await super().write_text(content, metadata, kind=kind, lifetime=lifetime)
+
+	store = FailingStore()
+	registry = PluginRegistry()
+	registry.register_plugins((ReActPlugin, MCPPlugin))
+	path = tmp_path / "mcp.json"
+	path.write_text(
+		json.dumps(
+			{
+				"name": "mcp-audit",
+				"plugins": {
+					"react": {"enabled": True},
+					"mcp": {
+						"enabled": True,
+						"max_result_bytes": 10,
+						"servers": [{"name": "local", "command": sys.executable, "args": ["-c", SERVER_CODE]}],
+					},
+				},
+			}
+		)
+	)
+	host = create_host(plugin_registry=registry, services=HostServices(artifact_store=store))
+	try:
+		model = ScriptedModel([[tool("mcp.local.large", {})], "must not run"])
+		agent = await host.load_agent_template(path).instantiate(models=AgentModels(default=model))
+		with pytest.raises(OSError, match="artifact storage full"):
+			await agent.run("fetch")
+		assert len(model.requests) == 1
+		await host.unload_agent("mcp-audit")
+		store.fail = False
+		model = ScriptedModel([[tool("mcp.local.large", {})], "stored"])
+		agent = await host.load_agent_template(path).instantiate(models=AgentModels(default=model))
+		assert await agent.run("fetch") == "stored"
+		result = next(item for item in model.requests[-1][0] if item.get("role") == "tool")
+		payload, _ = json.JSONDecoder().raw_decode(result["content"])
+		assert payload["externalized"] is True
+		assert (await store.read_artifact(payload["artifact_id"])).content == "x" * 200
+	finally:
+		await host.close()

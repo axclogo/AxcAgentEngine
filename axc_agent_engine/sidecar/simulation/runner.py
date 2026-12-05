@@ -1,5 +1,4 @@
-"""Simulation runner.
-仿真运行器。"""
+"""Simulation runner. 仿真运行器。"""
 
 from __future__ import annotations
 
@@ -39,8 +38,7 @@ ActorContextFactory = Callable[[str, int], dict]
 
 
 class SimulationReportBuilder:
-	"""Builds deterministic reports from simulation state.
-	根据仿真状态构建确定性报告。"""
+	"""Builds deterministic reports from simulation state. 根据仿真状态构建确定性报告。"""
 
 	def build(
 		self,
@@ -82,8 +80,7 @@ class SimulationProgress:
 
 
 class SimulationStepWorker:
-	"""Runs one actor step through observe, act, apply, and evaluate.
-	按 observe、act、apply、evaluate 流程运行一个 actor 步骤。"""
+	"""Runs one actor step through observe, act, apply, and evaluate. 按 observe、act、apply、evaluate 流程运行一个 actor 步骤。"""
 
 	def __init__(
 		self,
@@ -149,15 +146,7 @@ class SimulationRunContext:
 
 
 class SimulationRunner:
-	"""Runs a scenario through structured observation, action, delta, and scoring.
-	按结构化 observation、action、delta 和 scoring 运行一个场景。
-
-	        运行器不依赖 Engine、Agent、Executor 或 MultiAgentSession。
-	        The runner does not depend on Engine, Agent, Executor, or MultiAgentSession.
-
-	        这些系统后续可以提供 AgentPolicy adapter，而无需改动该内核。
-	        Those systems can provide AgentPolicy adapters later without changing this
-	        kernel."""
+	"""Run observation/action/delta/scoring independently of Agent classes. 独立于 Agent 类运行观察、动作、增量和评分。"""
 
 	def __init__(
 		self,
@@ -199,8 +188,7 @@ class SimulationRunner:
 		*,
 		context: SimulationRunContext | None = None,
 	) -> SimulationReport:
-		"""Run the scenario until the stop condition triggers and return its report.
-		运行场景直到停止条件触发，并返回报告。"""
+		"""Run the scenario until the stop condition triggers and return its report. 运行场景直到停止条件触发，并返回报告。"""
 		context = context if context is not None else SimulationRunContext()
 		report: SimulationReport | None = None
 		async for event in self.stream(

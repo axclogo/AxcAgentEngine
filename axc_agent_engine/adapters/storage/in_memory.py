@@ -1,8 +1,4 @@
-"""In-memory storage implementations — zero external dependencies, ready to use.
-
-NOTE: InMemoryVectorStore uses linear scan O(n) for search.
-Suitable for up to ~1000 entries. For production use, inject an external VectorStore.
-无需外部依赖的内存存储实现。"""
+"""Dependency-free memory stores; vector search scans linearly. 无外部依赖的内存存储；向量检索线性扫描。"""
 
 from __future__ import annotations
 
@@ -96,8 +92,7 @@ class InMemoryKVStore:
 
 
 class InMemoryMessagePersistence:
-	"""Scope-isolated in-memory message persistence with capacity limit.
-	中文：按内部作用域隔离且带容量限制的内存会话持久化。"""
+	"""Scope-isolated in-memory message persistence with capacity limit. 按内部作用域隔离且带容量限制的内存会话持久化。"""
 
 	def __init__(self, max_sessions: int = 1000) -> None:
 		_positive_capacity(max_sessions, "max_sessions")
@@ -155,12 +150,7 @@ class InMemorySpanStore:
 
 
 class InMemoryVectorStore:
-	"""Cosine-similarity based in-memory vector store with capacity limit.
-
-		NOTE: Linear scan O(n). Suitable for up to ~1000 entries.
-		For production, inject an external VectorStore implementation.
-
-	有容量限制的余弦相似度内存向量存储。"""
+	"""Bounded cosine store with O(n) scans, suited to about 1000 entries. 有界余弦向量存储，线性扫描，适合约千条记录。"""
 
 	def __init__(self, max_entries: int = 1000) -> None:
 		_positive_capacity(max_entries, "max_entries")

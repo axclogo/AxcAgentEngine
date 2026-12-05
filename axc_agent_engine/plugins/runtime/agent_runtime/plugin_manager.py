@@ -10,8 +10,7 @@ from axc_agent_engine.extensions.execution import ExecutionContext
 
 
 class PluginManager:
-	"""Dispatch hooks in plugin order.
-	封装插件列表，并提供统一的 hook 分发方法。"""
+	"""Dispatch hooks in plugin order. 封装插件列表，并提供统一的 hook 分发方法。"""
 
 	def __init__(self, plugins: list[BasePlugin]) -> None:
 		self._plugins = plugins
@@ -119,8 +118,7 @@ class PluginManager:
 			await p.post_llm_call(ctx, messages, response, duration_ms)
 
 	async def apply_pre_tool_call(self, ctx: ExecutionContext, tool_name: str, arguments: dict) -> PreToolCallDecision:
-		"""Run pre-tool hooks and collect their decision.
-		执行所有插件的 pre_tool_call hooks，返回带拒绝原因的决策。"""
+		"""Run pre-tool hooks and collect their decision. 执行所有插件的 pre_tool_call hooks，返回带拒绝原因的决策。"""
 		for plugin in self._plugins:
 			raw = await plugin.pre_tool_call(ctx, tool_name, arguments)
 			decision = _pre_tool_decision(raw, plugin.name)
@@ -137,8 +135,7 @@ class PluginManager:
 		output: Any,
 		duration_ms: int,
 	) -> Any:
-		"""Apply tool output transformations.
-		执行所有插件的 post_tool_call hooks，返回修改后的 ToolOutput。"""
+		"""Apply tool output transformations. 执行所有插件的 post_tool_call hooks，返回修改后的 ToolOutput。"""
 		for plugin in self._plugins:
 			output = await plugin.post_tool_call(ctx, tool_name, arguments, output, duration_ms)
 		return output
@@ -193,8 +190,7 @@ class PluginManager:
 		messages: list[dict],
 		tools: list[dict] | None,
 	) -> tuple[list[dict], list[dict] | None]:
-		"""Apply model request hooks.
-		应用所有插件的 pre-LLM-call hooks。"""
+		"""Apply model request hooks. 应用所有插件的 pre-LLM-call hooks。"""
 		for p in self._plugins:
 			messages, tools = p.pre_llm_call(ctx, messages, tools)
 		return messages, tools

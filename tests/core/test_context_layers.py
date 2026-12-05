@@ -303,7 +303,6 @@ class TestSummarizer:
 		summarizer = SessionSummarizer()
 		with pytest.raises(RuntimeError, match="down"):
 			await summarizer.generate(LLM(), ["a"])
-		assert summarizer.state.content == ""
 
 	def test_summary_message(self):
 		assert summary_message("done") == {"role": "system", "content": "[会话历史摘要]\ndone"}

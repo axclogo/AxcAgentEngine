@@ -1,15 +1,22 @@
-# knowledge
+# knowledge 知识库
 
 [English](README.md)
 
-## 用途
+## 用途与两种模式
 
-通过过滤、混合检索与可选重排查询宿主挂载的知识资源。
+知识库只通过宿主持有的 `knowledge.index` 使用一个明确选择的检索后端。
+
+| `mode` | 后端 | 模型选择 |
+| --- | --- | --- |
+| `WenSuo-BGE`（默认） | `WenSuoKnowledgeIndex`：目录持久化索引、词法与 BGE 融合、引用及版本绑定阅读 | 使用文索内置 BGE，必须启用 `dense.enabled` |
+| `External-Embedding` | `ExternalEmbeddingKnowledgeIndex`：内存 BM25 与向量融合、元数据过滤、可选宿主回调 | 宿主注入自己选择的异步 `EmbeddingClient`，可以是本地或远程模型 |
+
+外部模式实际用所选模型生成文档向量和查询向量，不会把外部模型塞进文索内部 BGE 引擎。插件不创建网络客户端，不管理凭据。模式必须与索引的 `mode` 一致；资源缺失、模式不符、未知配置和废弃挂载均直接报错，不存在隐式纯词法或哈希伪向量降级。
 
 ## 注册与配置
 
 ```python
-from axc_agent_engine.host import PluginRegistry, KnowledgePlugin
+from axc_agent_engine.host import KnowledgePlugin, PluginRegistry
 
 registry = PluginRegistry()
 registry.register_plugin(KnowledgePlugin)
@@ -19,136 +26,79 @@ registry.register_plugin(KnowledgePlugin)
 plugins:
   knowledge:
     enabled: true
+    mode: WenSuo-BGE
+    candidate_k: 30
+    include_trace: false
 ```
 
-先在宿主插件注册表注册插件类，再在 Agent YAML 中启用。运行期资源归宿主持有并显式注入，YAML 仅声明配置值。
-
-## 配置参数
-
-| 参数 | 默认值 | 说明 |
+| 配置 | 默认值 | 含义 |
 | --- | --- | --- |
-| `sources` | `[]` | 本地知识源路径列表。 |
-| `chunk_size` | `512` | 知识文档切块最大字符数。 |
-| `chunk_overlap` | `50` | 相邻切块的重叠字符数。 |
-| `namespace` | `""` | 知识库命名空间。 |
-| `filters` | `{}` | 默认检索过滤器。 |
-| `candidate_k` | `30` | 混合检索候选数量。 |
-| `include_trace` | `false` | 检索结果是否默认包含 trace 信息。 |
-| `metadata` | `{}` | 导入知识源时附加的默认 metadata。 |
-| `rerank` | `{}` | 检索结果重排配置。 |
-| `query_rewrite` | `{}` | 查询改写配置。 |
+| `mode` | `WenSuo-BGE` | 上述两种模式之一 |
+| `namespace` | `""` | 默认检索范围 |
+| `filters` | `{}` | 默认来源及元数据过滤，受后端支持范围约束 |
+| `candidate_k` | `30` | 正整数候选数量 |
+| `include_trace` | `false` | 返回检索追踪并显示分数 |
 
-## 工具与依赖
+[manifest.json](manifest.json) 不依赖其他插件或运行时服务。宿主另行注册执行策略。`knowledge_search` 与可选的 `knowledge_read` 均使用 `knowledge_read` 能力。只挂载 `knowledge.index`；导入、向量客户端与可选回调在构造索引时配置。插件不会自动向上下文塞入检索内容。
 
-声明工具：`knowledge_search`；挂载索引支持阅读时还提供 `knowledge_read`
+## 接入外部向量模型
 
-清单的 `behavior` 入口未声明硬插件依赖；所需运行时接口以 [manifest.json](manifest.json) 为准，在 Agent 初始化前校验。宿主资源通过独立注入入口提供。
-
-须提供本地 `sources`，或通过 `await template.instantiate(models=..., mounts=...)` 挂载 `knowledge.index`、`knowledge.documents`、`knowledge.vector_store` 中的检索来源。向量存储还要求 `knowledge.embedding`；`knowledge.reranker` 可提供宿主重排序器。没有来源的空配置会报错。本地文档索引是显式选择的本地路径，不在挂载资源失败时替代它；宿主资源错误会传播。
-
-启用查询改写或 LLM 重排后使用 `AgentModels.utility`（未单独提供时使用其明确的默认模型选择）。带空缓存的模型和检索回调仍是有效注入对象，只有 `None` 表示缺失。
-
-## 源码与验证
-
-入口：[plugin.py](plugin.py). 配置 Schema 与公开声明是权威契约；可选功能可能需要额外宿主资源。参见[插件开发规范](../../../../../docs/PLUGIN_DEVELOPMENT.md)与[声明清单](../../../../../docs/PLUGIN_DECLARATIONS.md)。
-
-## 清单与注册
-
-[manifest.json](manifest.json) 是注册元数据来源，声明包标识、版本、职责说明，以及每个入口独立的服务与插件依赖。宿主显式选择入口，注册时先校验清单再初始化。清单不会自动安装依赖或创建宿主资源。
-
-行为入口要求基础辅助模型服务 `runtime.auxiliary_model`（`AUXILIARY_MODEL`），当前仅使用本地数据的配置也适用。宿主必须在 Agent 行为初始化前挂载模型服务提供者；清单不选择模型或提供者。
-
-## 宿主导入与查询接口
-
-知识专属能力从 `axc_agent_engine.plugins.general.context.knowledge.host` 导入；注册类 `KnowledgePlugin` 仍从主门面 `axc_agent_engine.host` 导入。`_support` 属于实现，不是宿主导入路径。
-
-| 宿主能力 | 公开类型 |
-| --- | --- |
-| 本地导入 | `LocalFileIngestionPipeline`、`SemanticChunker`、`Chunk`、`SourceDocument`、`IngestionResult`、`DocumentParser`、`TextDocumentParser`、`PdfDocumentParser` |
-| 索引与查询 | `InMemoryKnowledgeIndexStore`、`KnowledgeIndexStore`、`KnowledgeDocument`、`KnowledgeFilter`、`KnowledgeSearchRequest`、`KnowledgeSearchResponse`、`RetrievalResult`、`RetrievalTrace` |
-| 注入检索资源 | `EmbeddingClient`、`HashEmbeddingClient`、`Reranker`、`QueryRewriter` |
-| 文索目录知识库 | `WenSuoKnowledgeIndex` |
-
-`knowledge.vector_store` 使用共享的 `VectorStore` 与 `VectorSearchMatch`，从主门面 `axc_agent_engine.host` 导入。
+专属公开类型从 `axc_agent_engine.plugins.general.context.knowledge.host` 导入；`_support` 属于私有实现。
 
 ```python
 from axc_agent_engine.plugins.general.context.knowledge.host import (
-	HashEmbeddingClient,
-	InMemoryKnowledgeIndexStore,
-	KnowledgeSearchRequest,
+	ExternalEmbeddingKnowledgeIndex,
 	LocalFileIngestionPipeline,
-	SemanticChunker,
 )
 
-pipeline = LocalFileIngestionPipeline(chunker=SemanticChunker(), workspace="./knowledge")
-result = pipeline.ingest(["guide.md"])
-if result.errors:
-	raise RuntimeError("; ".join(result.errors))
-index = InMemoryKnowledgeIndexStore(embedding_client=HashEmbeddingClient())
-await index.add_documents(result.documents)
-response = await index.search_with_trace(KnowledgeSearchRequest("installation", include_trace=True))
-agent = await template.instantiate(models=models, mounts={"knowledge.index": index})
+# embedding_client implements async embed(texts). 宿主模型适配器实现异步 embed(texts)。
+index = ExternalEmbeddingKnowledgeIndex(embedding_client)
+ingested = LocalFileIngestionPipeline(workspace="/data/docs").ingest(["."])
+if ingested.errors:
+	raise RuntimeError("; ".join(ingested.errors))
+await index.add_documents(ingested.documents)
+agent = await template.instantiate(
+	models=models,
+	mounts={"knowledge.index": index},
+	overrides={"plugins.knowledge.mode": "External-Embedding"},
+)
 ```
 
-`ingest` 返回文档、成功读取的路径及逐源错误；空文件被忽略。显式指定的文件没有匹配解析器时记录错误；扫描目录时按支持的后缀筛选文件。可选 PDF 解析器需要单独安装 `PyMuPDF`，缺失时明确抛安装错误，导入流水线将其记录在 errors 中；Agent 初始化遇到任何源错误都会拒绝继续。`SemanticChunker.chunk_document` 保留标题上下文。`HashEmbeddingClient` 是本地确定性哈希，不是语义模型，也不在其他资源失败时自动替代它们。
+宿主负责模型、密钥、适配器及持久化。`EmbeddingClient.embed(texts)` 按输入顺序返回等量、非空、等维且数值有限的向量。文档和查询必须使用同一模型及维数；切换模型要重新生成文档向量，也可显式提供预计算向量。参考实现是内存索引、线性向量检索，不是持久化向量数据库。需要自有存储时，宿主实现 `KnowledgeIndex`：声明 `mode="External-Embedding"`，实现异步 `search_with_trace(request) -> KnowledgeSearchResponse`。不接受字典返回值或方法名兼容路径。
 
-内存索引提供 `add_documents` / `upsert_documents`、`delete_documents` / `delete_by_filter`、`list_documents`、`bm25_search`、`vector_search`、`search` 和 `search_with_trace`。无匹配时返回空结果；嵌入、重排和查询改写资源的错误原样传播。挂载资源及其外部客户端归宿主所有，Host 关闭不接管它们。直接管理索引不需要 Agent 或模型；LLM 检索策略仍属插件内部行为，不另设宿主入口。
+`ExternalEmbeddingKnowledgeIndex(embedding_client, reranker=None, query_rewriter=None)` 借用全部回调。可选 `QueryRewriter.rewrite(query, max_queries=4)` 返回字符串列表，检索保留原查询；可选 `Reranker.rerank(query, results, top_k)` 返回最终结果列表，主动返回空列表会得到空结果。回调报错及错误返回类型直接传播。BM25、向量召回都先过滤后限量，再进行倒数排名融合；`min_score` 在可选重排前过滤融合分数，不代表语义概率。来源、命名空间和 ACL 标签只控制检索范围，不代替授权。
 
-### 方法契约
+| 索引方法 | 契约 |
+| --- | --- |
+| `set_documents(documents, embeddings)` | 使用对齐向量替换完整索引；数量不符抛 `InvalidArgumentError` |
+| `set_document_embedding(doc_id, embedding)` | 替换已有文档向量；未知 ID 抛 `KeyError` |
+| `await add_documents(documents, embeddings=None)` / `upsert_documents(...)` | 未提供向量时调用模型；模型返回数量不符抛 `ProviderContractError` |
+| `await delete_documents(ids)` / `delete_by_filter(filters)` | 返回删除数量，重建 BM25 |
+| `await list_documents()` | 返回包含原 `KnowledgeDocument` 对象的新列表 |
+| `await bm25_search(query, top_k=30, filters=None)` / `vector_search(...)` | 返回 `list[RetrievalResult]`；向量检索除空索引外实际调用所选模型 |
+| `await search(request, top_k=5, candidate_k=30)` / `search_with_trace(...)` | 返回命中列表 / 类型化响应；请求对象字段优先于独立数量参数 |
 
-这些是本地基础能力。宿主负责选择资料、授权过滤条件、存储和外部客户端；插件负责检索行为。数据类保存有类型的数据，不额外套一层通用运行校验；协议描述宿主实现，其异常按调用链传播。
+向量维度不符或非有限数值抛 `ProviderContractError`。替换与更新在完整构建后才发布，失败保留原文档、向量和 BM25。Host 关闭不关闭挂载索引或借用模型；空对象、空缓存仍是有效资源。
 
-| 构造或方法 | 返回与失败 | 副作用 |
-| --- | --- | --- |
-| `SemanticChunker(max_chunk_size=2000, chunk_overlap=200)` | 分块器；参数先 `int` 转换，再将大小限制为至少 128、重叠至少 0；非法转换异常传播 | 保存分块配置 |
-| `chunk_document(content, source="", title="")` | `list[Chunk]`，空白文本返回空列表 | 计算分块与哈希，无 IO |
-| `TextDocumentParser()` / `PdfDocumentParser()` | 解析器实例，不打开文件 | 无 |
-| 两种解析器及 `DocumentParser` 的 `supports(path)` | `bool`；内置实现根据后缀判断 | 不读文件 |
-| `TextDocumentParser.parse(path)` | `SourceDocument`；文件和 UTF-8 异常传播 | 读取文本与文件元数据 |
-| `PdfDocumentParser.parse(path)` | `SourceDocument`；缺 PyMuPDF 抛 `RuntimeError` 并保留 `ImportError` cause；文件或解析异常传播 | 读取页面，始终关闭已打开的 PDF |
-| `DocumentParser.parse(path)` | 宿主协议返回 `SourceDocument`；没有文档时可返回 `None` | 宿主实现决定读取方式 |
-| `LocalFileIngestionPipeline(chunker=None, parsers=None, workspace="", namespace="", default_metadata=None)` | 导入器；只有 None 使用内置分块器/解析器，显式空解析器列表保持为空 | 借用分块器/解析器，复制默认 metadata |
-| `ingest(sources)` | `IngestionResult`；缺失或越界源、显式文件无解析器及解析器的 `OSError` / `ValueError` / `RuntimeError` 进入 `errors`；其他异常传播 | 遍历、读取和计算哈希，不写索引 |
-| `HashEmbeddingClient(dimensions=256)` / `await embed(texts)` | 客户端 / `list[list[float]]`；最小维度 8，宿主须传整数维度和字符串文本 | 仅本地确定性计算 |
-| `EmbeddingClient.embed(texts)` | 宿主异步协议，返回向量列表 | 可调用宿主的外部嵌入服务 |
-| `Reranker.rerank(query, results, top_k)` | 宿主异步协议，返回 `list[RetrievalResult]` | 宿主决定排序方式 |
-| `QueryRewriter.rewrite(query, max_queries=4)` | 宿主异步协议，返回 `list[str]` | 宿主决定查询生成方式 |
+## 导入与数据契约
 
-`InMemoryKnowledgeIndexStore(embedding_client=None, reranker=None, query_rewriter=None)` 无 IO 地构造空内存索引，实现 `KnowledgeIndexStore`，借用注入的回调。下列索引操作中已在协议声明的方法同样适用于宿主实现。
+`LocalFileIngestionPipeline(chunker=None, parsers=None, workspace="", namespace="", default_metadata=None)` 在参数省略时使用 `SemanticChunker` 和文本/PDF 解析器；显式空解析器列表保持为空。`ingest(sources)` 返回 `IngestionResult(documents, sources, errors)`，不写索引。宿主必须先检查错误再发布。文件缺失、越出工作区、显式文件无解析器以及解析器的 `OSError`/`ValueError`/`RuntimeError` 会按来源记录；目录遍历失败也按来源记录；目录扫描只选择支持的扩展名，空文本不生成文档；其他异常直接传播。
 
-| 方法 | 返回与失败 | 副作用 |
-| --- | --- | --- |
-| `set_documents(documents, embeddings=None)` | `None`；向量数量不匹配抛 `InvalidArgumentError` | 替换全部文档/向量并重建 BM25，构建成功后才发布，不调用嵌入服务 |
-| `set_document_embedding(doc_id, embedding)` | `None`；ID 不存在则不改变状态 | 替换已有文档的向量 |
-| `await add_documents(documents, embeddings=None)` / `upsert_documents(...)` | `None`；宿主向量数量不匹配抛 `InvalidArgumentError`，嵌入返回数量错误抛 `ProviderContractError`，回调异常原样传播 | 完成新文档/向量/BM25 构建后才发布，失败保留原索引 |
-| `await delete_documents(ids)` / `delete_by_filter(filters)` | 删除数量；非法过滤条件抛 `TypeError` | 删除文档/向量并重建 BM25 |
-| `await list_documents()` | `list[KnowledgeDocument]` | 新列表包含已存储文档对象，不深复制 |
-| `await bm25_search(query, top_k=30, filters=None)` | `list[RetrievalResult]`；非法过滤条件/标签抛 `TypeError` | 本地排序，不修改文档 |
-| `await vector_search(query, top_k=30, filters=None)` | `list[RetrievalResult]`；空索引返回 []，非空索引缺嵌入客户端抛 `MissingServiceError`，返回数量错误抛 `ProviderContractError`，回调异常原样传播 | 调用显式注入的嵌入客户端，不以哈希替代、不修改文档 |
-| `await search(request, top_k=5, candidate_k=30)` / `search_with_trace(...)` | 结果列表 / `KnowledgeSearchResponse`；回调、过滤及向量检索异常传播 | 可能调用嵌入、改写和重排，不写文档 |
+`DocumentParser` 实现 `supports(path)` 和 `parse(path) -> SourceDocument | None`。`TextDocumentParser` 读取 UTF-8 和元数据；`PdfDocumentParser` 依赖 PyMuPDF，读取页文本并始终关闭 PDF。缺少 PyMuPDF 抛由 `ImportError` 引起的 `RuntimeError`。`SemanticChunker(max_chunk_size=2000, chunk_overlap=200)` 将参数转整数并限制最小值为 128/0；`chunk_document(content, source="", title="")` 保留标题上下文，返回 `list[Chunk]`。这些组件均不创建向量模型。
 
-需要过滤、最低分或追踪时传入 `KnowledgeSearchRequest`，其字段优先于单独传入的 top_k/candidate_k。宿主传入的文档和向量列表必须对应；数量不符或嵌入响应数量错误都在发布前拒绝，不扩展成维度/数值 schema 校验。替换和更新完成整套新索引构建后才发布，失败时文档、向量和 BM25 保持上次成功更新的一致状态。同 ID 文档更新未提供新向量时删除旧向量。普通 BM25 查询不需要嵌入客户端；向量查询必须显式提供，只有宿主主动选择本地哈希时才使用 `HashEmbeddingClient`。
+| 公开数据类型 | 字段 / 行为 |
+| --- | --- |
+| `Chunk` | content、content_with_context、source、heading_path、chunk_index、content_hash、metadata；`to_dict()` |
+| `SourceDocument` / `IngestionResult` | id/text/source/metadata；documents/sources/errors |
+| `KnowledgeDocument` | id、text、source、metadata |
+| `KnowledgeFilter` | namespace、metadata、source、source_prefix、allowed_acl_tags；`matches(document)`；错误 ACL 列表抛 `TypeError` |
+| `KnowledgeSearchRequest` | query、top_k=5、candidate_k=30、filters=None、min_score=None、include_trace=False |
+| `RetrievalResult` | id/text/score/retrieval、source/metadata/citation/highlights；`to_dict()` 显示分数保留四位小数 |
+| `RetrievalTrace` | query、rewritten_queries、candidate_count、returned_count、filtered、reranked；`to_dict()` |
+| `KnowledgeSearchResponse` | results、trace=None、ranked=False、metadata={}；`to_dict()` |
+| `KnowledgeIndex` | `mode` 与异步 `search_with_trace(request)`；两种官方索引均满足该契约 |
 
-| 数据对象 | 字段与公开方法 | 副作用与失败 |
-| --- | --- | --- |
-| `Chunk` | content、content_with_context、source、heading_path、chunk_index、content_hash、metadata；`to_dict()` 返回字典 | 仅序列化，复制 metadata |
-| `SourceDocument` / `IngestionResult` | 分别为 id/text/source/metadata、documents/sources/errors | 数据容器，无读写 |
-| `KnowledgeDocument` | id、text、source、metadata | 可检索数据，不持有存储资源 |
-| `KnowledgeFilter` | namespace、metadata、source、source_prefix、allowed_acl_tags；`matches(document) -> bool` | 构造/匹配检查标签字符串列表，非法时 `TypeError`；元数据/命名空间/来源过滤不代替授权 |
-| `KnowledgeSearchRequest` | query、top_k=5、candidate_k=30、filters=None、min_score=None、include_trace=False | None 表示不显式指定阈值；请求数据，不自动查询 |
-| `RetrievalResult` | id/text/score/retrieval，可选 source/metadata/citation/highlights；`to_dict()` | 返回字典，将显示分数舍入至四位小数 |
-| `RetrievalTrace` | query、rewritten_queries、candidate_count、returned_count、filtered、reranked；`to_dict()` | 返回追踪数据，不触发检索 |
-| `KnowledgeSearchResponse` | results、trace=None、ranked=False、metadata={}；`to_dict()` | 序列化结果、可选追踪、ranked 和 metadata |
-
-## 资源选择与职责
-
-| 输入场景 | 使用方式 | 配置归属 |
-| --- | --- | --- |
-| 需要持续更新、持久化的文件知识库 | 挂载文索 `knowledge.index` | 文索负责目录、解析、分块、索引、召回和内部重排；Agent 配置 candidate_k、检索过滤、include_trace |
-| 宿主直接提供内存文档或业务索引 | `knowledge.documents` 或自定义 `knowledge.index` | 保留对应资源契约，无需安装文索 |
-| 插件直接导入本地资料 | `sources` | 插件的 chunk_size、chunk_overlap、metadata 控制导入；query_rewrite、rerank 控制自建索引 |
-
-同一资料只选择一种导入路径；文索接入时不要重复配置 sources 或再次挂载同一批 documents。文索模型和排序配置放在文索配置中，不在 Agent YAML 重复配置。现有内存索引和宿主向量资源入口继续服务各自用途，本次不删除其公开接口。
+`ranked=True` 保留后端顺序和阈值语义；未排序响应按分数排序、过滤。工具返回 `mode`、`results`、可选 `trace`，以及放入 `sources` 的响应元数据。插件不再拼接多个索引的结果；后端异常直接传播。
 
 ## 文索持久化目录后端
 
@@ -166,7 +116,7 @@ async with WenSuoKnowledgeIndex(lambda: KnowledgeBase("/data/authorized-docs")) 
 		await host.close()
 ```
 
-这里的 host、template、models 已由宿主装配；模板启用 knowledge 和执行策略，并授权 `knowledge_read`。模板不再对同一资料配置 `sources`。完整可运行示例见 [run_wensuo.py](../../../../../examples/03_rag_agent/run_wensuo.py)。工厂必须在调用时创建新的 `KnowledgeBase`，不能返回其他线程已创建的实例；工厂返回资源的关闭责任交给此适配器，宿主负责关闭适配器。
+这里的 host、template、models 已由宿主装配；模板启用 knowledge 和执行策略，并授权 `knowledge_read`。完整可运行示例见 [run.py](../../../../../examples/03_rag_agent/run.py)。工厂必须在调用时创建新的 `KnowledgeBase`，不能返回其他线程已创建的实例；工厂返回资源的关闭责任交给此适配器，宿主负责关闭适配器。
 
 | 接口 | 返回与失败 | 副作用与生命周期 |
 | --- | --- | --- |
@@ -176,17 +126,36 @@ async with WenSuoKnowledgeIndex(lambda: KnowledgeBase("/data/authorized-docs")) 
 | `await aclose()` / 异步上下文退出 | 完成关闭；后台查询及关闭失败以异常组报告 | 拒绝新查询，等已提交工作完成，再同线程关闭资源和回收执行器；取消关闭等待者不取消清理；资源关闭失败保留线程供 aclose 重试 |
 | 异步上下文进入 / 后续操作 | 跨事件循环或已关闭使用抛 RuntimeError | Host/Agent 关闭不关闭宿主挂载的 index；先关闭 Host，再关闭 index |
 
-等待容量时取消不会提交查询；提交后取消只停止等待，后台同步/查询可能继续并写入派生索引。宿主须在事件循环退出前 await aclose；关闭会报告取消后发生的后台错误，不宣称线程计算已被强制中止。此资源以文件为事实来源，提供查询与阅读，不冒充支持文档 CRUD 的 `KnowledgeIndexStore`。搜索与阅读共享容量、取消处理和关闭队列。同步和重建管理使用文索公开 SDK。
+等待容量时取消不会提交查询；提交后取消只停止等待，后台同步/查询可能继续并写入派生索引。宿主须在事件循环退出前 await aclose；关闭会报告取消后发生的后台错误，不宣称线程计算已被强制中止。此资源以文件为事实来源，提供查询与阅读，实现 `KnowledgeIndex` 而不提供文档 CRUD。搜索与阅读共享容量、取消处理和关闭队列。同步和重建管理使用文索公开 SDK。
 
 每次查询固定 `strict=True`、`record_gaps=False`、`missing_scope="filtered"`。解析失败或锁冲突直接失败，不以部分结果或旧索引成功返回。严格查询持写锁覆盖同步和检索；本适配器串行处理同一实例的查询，其他写入者的锁冲突仍会报错。`knowledge_search` 的只读声明指不修改源文档；派生索引及缓存仍可能变化。
 
 过滤映射：`namespace` → 文索 scope，`source` → 精确 doc_id，`source_prefix` → 路径前缀；来源均为知识库根目录内的相对路径。非空任意 metadata 和 allowed_acl_tags 无等价契约，抛 ValueError，不能静默忽略或映射成普通标签。宿主应把工厂绑定到已授权的资料根目录；模型传入的过滤不是授权。需要更复杂访问控制时由宿主提供符合契约的检索资源。
 
-`candidate_k` 逐请求传给文索 candidates，`include_trace` 控制诊断。省略 min_score 时传 None，文索决定是否使用重排默认阈值；显式 0 仍为零概率阈值，未配置重排会报错。不能把融合分当概率。插件的 query_rewrite、rerank 和 knowledge.embedding 配置用于插件自建索引；文索查询策略由宿主配置文索资源，不会再执行一次插件重排。
+candidate_k 映射为请求候选数量；include_trace 启用诊断。min_score 省略时沿用文索重排阈值；显式零仍是概率阈值，未启用重排时会报错。融合分数不是概率。文索模型与排序仅由文索配置管理。
 
-文索响应设置 `ranked=True`：单来源直接保留后端顺序，后端负责落实请求阈值。多来源仍按各来源排名做 RRF，最终 score 是融合分；结果 metadata 中的 backend_rank、backend_score 保留文索原排名和原分数。普通 `ranked=False` 响应继续按分数排序和过滤。
+文索响应设置 `ranked=True`，插件保持后端顺序与阈值，命中元数据保留 backend_rank 和 backend_score；不拼接多来源。
 
 响应 metadata 保存 backend、stale、sync_status、score_kind、missing_identifiers、query、schema_version 和可选 diagnostics，即使 results 为空也保留。工具结果的 sources 数组承载这些后端元数据，trace 则保持可选。模型可见文本包含同步状态、缺失标识符、分数类型及每项 citation；citation 保留文档/分块 ID、标题路径、位置和 doc_sha256。truncated 会明确提示，位置指向完整原文范围。后续按下节的版本绑定阅读接口核对原文。模型侧突出文档标题并精简同步状态，完整诊断保留在结构化 sources 中；仅在 include_trace 启用时展示命中分数。
+
+## 真实向量检索评测
+
+源码仓库提供 `tests/benchmarks/knowledge_retrieval.py` 与固定问题集 `knowledge_queries.json`。安装 knowledge extra、pytest、pytest-asyncio 后，从仓库根目录运行：
+
+```bash
+python -m tests.benchmarks.knowledge_retrieval --out /tmp/knowledge-bge-run --threads 2 --rounds 3
+AXC_WENSUO_MODELS_DIR="$HOME/.cache/wensuo/models" python -m pytest tests/acceptance/test_wensuo_dense.py tests/benchmarks/test_knowledge_metrics.py -q
+```
+
+输出目录必须不存在。模型须提前由宿主准备（可使用文索 `ws models download`），默认读取 `~/.cache/wensuo/models/bge-small-zh-v1.5`；自定义目录使用 `--models-dir`。脚本核对模型文件官方哈希，使用真实 ONNX CPU 推理，不下载模型或用哈希向量替代。
+
+评测复制当前 docs 与插件中文说明并保存哈希。固定问题涵盖标识符、口语改写、英文及无答案项；独立进程顺序运行外部 BGE、WenSuo-BGE 融合及纯向量诊断。统一 top_k=5、candidate_k=30，不启用改写和重排，固定查询随机顺序。各后端分块不同，因此比较的是接入路径，不是相同分块下的算法消融。
+
+results.json 保存逐题原始片段、来源、名次和耗时。指标包含单片段证据 Hit@1/5、MRR@5、相关文档 Hit@5、固定 2000 字符正文预算内证据命中率、返回正文长度及无答案项返回率。证据标注按同一片段内预先指定的词组判断，是可复核的检索代理指标，不代表生成答案正确率；同主题的问题改写也不是独立业务样本。固定字符预算用于检查不同分块长度的影响，不等于相同 token 数。
+
+性能记录进程首次建索引和查询、预热后 P50/P95、进程峰值 RSS、文索索引大小，以及增改删、阅读和关闭重开的实际耗时。查询时间包含文索严格同步，首次时间不包含模型下载；RSS 包含模型加载和索引过程，不是稳定驻留内存。结果依赖文档快照、机器和模型配置，不能外推为生产 SLA。应根据自己的资料比较两种模式的效果与成本。
+
+真实模型宿主验收通过公开 Host/Agent 完成检索、原文校验、关闭和重开，并核对确实存在向量候选。未设置模型目录时该用例显式跳过，跳过不代表验收通过；其中生成模型使用确定性工具请求，不验证 LLM 回答质量。
 
 ## 原文阅读与分页
 
@@ -225,3 +194,5 @@ if page is not None and page["next_offset"] is not None:
 文索短分块可能合并多个章节，heading_path 不保证覆盖整个命中。默认省略 section 阅读全文，只有明确要读某个章节时才指定；引用位置范围保留后端提供的完整原文位置。翻页 offset 相对全文或所选章节，不能当作原文件行号或页码。
 
 验证入口：`tests/plugins/test_knowledge_ranking.py`、`tests/plugins/test_wensuo.py`、`tests/acceptance/test_wensuo_knowledge.py`、`tests/acceptance/test_knowledge_reading.py`。文索相关用例需要安装 knowledge extra，缺依赖的 skip 不代表验收。测试覆盖真实 SQLite、公开 Agent 装配、失败恢复、更新删除、取消、关闭和重新打开；确定性模型不验证真实推理质量。
+
+外部索引的替换、更新及删除均发布完整索引状态；一次检索在等待模型期间固定同一份文档、向量与 BM25 视图，并发更新从下一次检索生效。更新失败保留旧索引。目录导入逐文件解析真实路径，拒绝指向工作区外的符号链接；源文件元数据读取失败进入导入错误，不伪造修改时间。分块及重叠保留原文标点、词间分隔符和字符顺序，不插入虚构换行。

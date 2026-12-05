@@ -17,6 +17,8 @@ from axc_agent_engine.plugins.media.media_review.host import (
 	REVIEW,
 	Finding,
 	FindingLocation,
+	ReviewPort,
+	ReviewReport,
 	ReviewRules,
 	review_plugin,
 )
@@ -84,12 +86,14 @@ async def test_audio_and_still_image_review_are_independent(media_root):
 	processor = FFmpegProcessor(media_root)
 	host = create_host(runtime_plugins=(processing_plugin(processor), review_plugin()))
 	try:
-		review = host.capabilities.require(REVIEW)
+		review: ReviewPort = host.capabilities.require(REVIEW)
 		audio = await processor.extract_audio("source.mp4", "audio.wav")
-		report = await review.review("audio.wav", ReviewRules(require_video=False, duration=audio.duration))
+		report: ReviewReport = await review.review(
+			"audio.wav", ReviewRules(require_video=False, duration=audio.duration)
+		)
 		assert report.passed and set(report.checks) == {"audio_stream", "duration"}
 		await processor.thumbnail("source.mp4", "frame.png")
-		report = await review.review("frame.png", ReviewRules(require_audio=False, width=64, height=64))
+		report: ReviewReport = await review.review("frame.png", ReviewRules(require_audio=False, width=64, height=64))
 		assert report.passed and set(report.checks) == {"video_stream", "dimensions"}
 		failed = await review.review("audio.wav", ReviewRules(require_video=False, duration=2, tolerance=0.01))
 		finding = next(item for item in failed.findings if item.code == "duration")

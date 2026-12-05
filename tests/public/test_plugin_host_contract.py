@@ -19,18 +19,13 @@ ROOT = Path(__file__).resolve().parents[2]
 SNAPSHOT = Path(__file__).with_name("plugin_host_api.json")
 PACKAGES = {package.entries[0].package_id: package for package in discover_plugins(ROOT / "axc_agent_engine/plugins")}
 PLUGIN_MODULES = tuple(
-	f"{PACKAGES[name].module}.host"
-	for name in (
-		"sessions",
-		"graph",
-		"knowledge",
-		"mcp",
-		"skill",
-		"compress",
-		"tracing",
-		"output_format",
-		"video_project",
-		"video_editing",
+	f"{package.module}.host"
+	for package in PACKAGES.values()
+	if (package.root / "host.py").is_file()
+	and any(
+		isinstance(node, ast.Assign)
+		and any(isinstance(target, ast.Name) and target.id == "__all__" for target in node.targets)
+		for node in ast.parse((package.root / "host.py").read_text()).body
 	)
 )
 SIDECAR_MODULES = tuple(
@@ -107,7 +102,7 @@ def test_plugin_and_sidecar_public_contracts_remain_frozen():
 
 def test_every_plugin_host_export_is_used_by_an_executable_test():
 	used = {name: set() for name in PUBLIC_MODULES}
-	for path in (ROOT / "tests").rglob("test_*.py"):
+	for path in (ROOT / "tests").rglob("*.py"):
 		if path == Path(__file__).resolve():
 			continue
 		tree = ast.parse(path.read_text())

@@ -115,8 +115,7 @@ class StreamAggregateState:
 
 
 class StreamAggregator:
-	"""Assemble streamed chunks into one message.
-	把 LLMStreamChunk 聚合成完整 message dict。"""
+	"""Assemble streamed chunks into one message. 把 LLMStreamChunk 聚合成完整 message dict。"""
 
 	async def aggregate(
 		self,
@@ -124,8 +123,7 @@ class StreamAggregator:
 		idle_timeout: int,
 		on_delta: StreamCallback | None = None,
 	) -> AggregatedMessage:
-		"""Combine streamed chunks and report deltas.
-		把流式 chunk 聚合成 AggregatedMessage。"""
+		"""Combine streamed chunks and report deltas. 把流式 chunk 聚合成 AggregatedMessage。"""
 		state = StreamAggregateState()
 		iterator = aiter.__aiter__()
 		async with managed_stream(iterator):

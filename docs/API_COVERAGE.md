@@ -1,5 +1,7 @@
 # 宿主能力覆盖与公开边界
 
+本清单对应 4.0.0；相对已发布版本的破坏性调整见[迁移指南](MIGRATION.md)。
+
 [SDK 方法契约](SDK.md) · [任务运行时](TASK_RUNTIME.md) · [插件开发](PLUGIN_DEVELOPMENT.md)
 
 本清单按宿主实际要完成的事情组织。使用者从 `axc_agent_engine.host` 导入，插件作者才需要 `extensions`、`kernel` 等开发层。公开类型没有 Port 后缀；协议是实现方式，不是额外的一套调用步骤。
@@ -15,7 +17,7 @@
 | 审批和提问 | `InteractionChannel`、`ApprovalReply` / `QuestionReply`、`reply_to_request` | 请求ID配对；生命周期由运行持有 |
 | 压缩和观察摘要状态 | `Agent.compact_session`、`get_compaction_state` / `find_compaction_state` | `CompactionState`；需启用compress插件 |
 | 任务提交、执行、等待 | `host.tasks.submit_task(s)` / `execute_task(s)` / `wait_task` / `run_workers` | `TaskRecord`；DONE不等于accepted |
-| 任务取消、核对、恢复 | `cancel_task`、`reconcile_effects`、`EffectResolution`、`recover_tasks` | 保留副作用证据和版本冲突 |
+| 任务取消、核对、恢复 | `cancel_task`、`reconcile_effects`、`EffectResolution`、`recover_tasks` | cancel_task 的 expected_version=None 原子请求当前任务停止，整数仍严格校验；保留副作用证据 |
 | 需求版本管理 | `requirements.create` / `revise` / `get_latest` / `get_revision` | 精确 `RequirementRevision` |
 | 判断任务需求是否最新 | **公开 `check_requirements`** | `RequirementCheck` 含每项引用版/最新版与 `is_current`，无写入 |
 | 自定义独立验收 | `VerifierRegistry`、`VerificationInput`、`VerificationRecord`、`result_hash` | 声明description/rule_schema，候选hash绑定结论 |
@@ -158,7 +160,7 @@
 
 Path.resolve 的其他平台异常原样传播；例如 Python 3.11/3.12 遇循环符号链接可抛 RuntimeError（3.13 的对应 OSError 被包装为 InvalidArgumentError），不能把路径解析的所有失败都当作 InvalidArgumentError。
 
-Git prepare 取消/失败只回收本次独占创建且未交付的目录；清理失败保留原错误上下文。TaskRuntime 在持久 attach 成功前负责回收 handle，attach 已提交或后续集成失败的工作区保留记录，由 release_workspace 明确释放。文件产物与工具 register_file 引用不会随会话清空自动删除。SQLite 事务和文件产物 put 使用后台线程；调用方取消不承诺中止已开始的持久写入，宿主应读取持久结果核实。
+Git prepare 取消/失败只回收本次独占创建且未交付的目录；清理失败保留原错误上下文。TaskRuntime 在持久 attach 成功前负责回收 handle，attach 已提交或后续集成失败的工作区保留记录，由 release_workspace 明确释放。文件产物与工具 register_file 引用不会随会话清空自动删除。SQLite 事务和文件产物 put 使用后台线程；调用方取消不承诺中止已开始的持久写入，宿主应读取持久结果核实。 SQLiteTaskStore 的 initialize/read/transact 在确认取消前等待线程结束，存储或回调错误仍按上述分类传播；该等待不改变已提交事务的结果。
 
 新增公开方法必须同步补充 SDK 契约、能力映射、迁移记录和真实可执行示例。
 
@@ -663,13 +665,13 @@ Git prepare 取消/失败只回收本次独占创建且未交付的目录；清�
 
 ## 插件对宿主开放的能力
 
-本节、主宿主门面及下述 sidecar 应用包共同构成冻结范围。插件专属能力唯一入口为 `plugins.<分类路径>.<插件目录>.host` 的显式 `__all__`；注册类继续从 `axc_agent_engine.host` 导入，不在各插件 host 重复导出。分类目录可任意嵌套，清单 ID 独立于模块路径；以下表格记录当前确切导入位置。宿主 host 导出不自动成为跨插件服务协议，插件间仍须声明公共契约与服务依赖。底层协议及私有实现的物理路径不是宿主契约。冻结包括名称、输入字段、签名、默认值、返回、异常和副作用；版本号不变。
+本节、主宿主门面及下述 sidecar 应用包共同构成冻结范围。插件专属能力唯一入口为 `plugins.<分类路径>.<插件目录>.host` 的显式 `__all__`；注册类继续从 `axc_agent_engine.host` 导入，不在各插件 host 重复导出。分类目录可任意嵌套，清单 ID 独立于模块路径；以下表格记录当前确切导入位置。宿主 host 导出不自动成为跨插件服务协议，插件间仍须声明公共契约与服务依赖。底层协议及私有实现的物理路径不是宿主契约。4.0.0 的冻结范围包括名称、输入字段、签名、默认值、返回、异常和副作用。
 
 | 公开模块 | 公开接口 | 宿主职责与逐接口契约 | 异常说明已核对 |
 | --- | --- | --- | --- |
 | `axc_agent_engine.plugins.general.coordination.sessions.host` | `CALLER_STATES`, `NOTICE_STATUSES`, `SessionCaller`, `SessionInfo`, `SessionMessage`, `SessionService`, `build_notice_id`, `decide_notice_delivery`, `format_completion_notice` | [资源注入、独立操作与返回/异常/副作用](../axc_agent_engine/plugins/general/coordination/sessions/README.zh-CN.md) | [x] |
 | `axc_agent_engine.plugins.general.context.graph.host` | `GraphConfig`, `GraphSearchResult`, `GraphService`, `GraphStore`, `GraphWriteRejected`, `InMemoryGraphStore` | [资源注入、独立操作与返回/异常/副作用](../axc_agent_engine/plugins/general/context/graph/README.zh-CN.md) | [x] |
-| `axc_agent_engine.plugins.general.context.knowledge.host` | `Chunk`, `DocumentParser`, `EmbeddingClient`, `HashEmbeddingClient`, `InMemoryKnowledgeIndexStore`, `IngestionResult`, `KnowledgeDocument`, `KnowledgeFilter`, `KnowledgeIndexStore`, `KnowledgeSearchRequest`, `KnowledgeSearchResponse`, `LocalFileIngestionPipeline`, `PdfDocumentParser`, `QueryRewriter`, `Reranker`, `RetrievalResult`, `RetrievalTrace`, `SemanticChunker`, `SourceDocument`, `TextDocumentParser`, `WenSuoKnowledgeIndex` | [资源注入、独立操作与返回/异常/副作用](../axc_agent_engine/plugins/general/context/knowledge/README.zh-CN.md) | [x] |
+| `axc_agent_engine.plugins.general.context.knowledge.host` | `Chunk`, `DocumentParser`, `EmbeddingClient`, `ExternalEmbeddingKnowledgeIndex`, `IngestionResult`, `KnowledgeDocument`, `KnowledgeFilter`, `KnowledgeIndex`, `KnowledgeSearchRequest`, `KnowledgeSearchResponse`, `LocalFileIngestionPipeline`, `PdfDocumentParser`, `QueryRewriter`, `Reranker`, `RetrievalResult`, `RetrievalTrace`, `SemanticChunker`, `SourceDocument`, `TextDocumentParser`, `WenSuoKnowledgeIndex` | [资源注入、独立操作与返回/异常/副作用](../axc_agent_engine/plugins/general/context/knowledge/README.zh-CN.md) | [x] |
 | `axc_agent_engine.plugins.general.integration.mcp.host` | `MCPApplicationError`, `MCPConnection`, `MCPConnectionConfig`, `MCPTool`, `MCPTransportError` | [资源注入、独立操作与返回/异常/副作用](../axc_agent_engine/plugins/general/integration/mcp/README.zh-CN.md) | [x] |
 | `axc_agent_engine.plugins.general.integration.skill.host` | `SkillCatalog`, `SkillDefinition` | [资源注入、独立操作与返回/异常/副作用](../axc_agent_engine/plugins/general/integration/skill/README.zh-CN.md) | [x] |
 | `axc_agent_engine.plugins.general.context.compress.host` | `CompressionBoundary`, `CompressionBoundaryStore`, `InMemoryCompressionBoundaryStore`, `KVCompressionBoundaryStore`, `RecallMatch`, `RecallResource` | [资源注入、独立操作与返回/异常/副作用](../axc_agent_engine/plugins/general/context/compress/README.zh-CN.md) | [x] |
@@ -750,3 +752,25 @@ sidecar 根为命名空间，不再聚合应用符号。以下各应用包 `__al
 | --- | --- |
 | `axc_agent_engine.plugins.video.video_project.host` | `EDITING`、`PROJECTS`、`Annotation`、`Asset`、`Character`、`Clip`、`EditCommand`、`EditReceipt`、`EditState`、`Project`、`ProjectEditingPort`、`ProjectPort`、`Revision`、`SQLiteProjectStore`、`Scene`、`Shot`、`VideoProjectPlugin`、`editing_protocol`、`project_editing_plugin`、`project_plugin` |
 | `axc_agent_engine.plugins.video.video_editing.host` | `VideoEditingPlugin` |
+
+## 媒体与游戏宿主接口冻结
+
+以下现有接口一并纳入冻结检查，不改变签名、默认值或资源归属。检查按实际插件清单发现显式 `host.__all__`，新增导出必须同步快照、可执行测试及本表；开发扫描不参与运行时装配。
+
+| 模块 | 公开名称 |
+| --- | --- |
+| `axc_agent_engine.plugins.game.game_services.host` | `GAME_DATA`、`GameDataPort`、`Player`、`Room`、`SQLiteGameData`、`game_data_plugin` |
+| `axc_agent_engine.plugins.game.game_studio.host` | `GameStudioPlugin` |
+| `axc_agent_engine.plugins.game.godot.host` | `GODOT`、`GODOT_RULE_SCHEMA`、`GodotEvidence`、`GodotExport`、`GodotPort`、`GodotRun`、`GodotStep`、`GodotTest`、`godot_plugin`、`godot_verifier` |
+| `axc_agent_engine.plugins.general.development.app_project.host` | `PROJECTS`、`CommitRequest`、`ProjectPort`、`SQLiteSourceStore`、`SourceArchive`、`SourceFile`、`SourceRevision`、`project_plugin` |
+| `axc_agent_engine.plugins.general.development.app_release.host` | `RELEASES`、`DirectoryPublisher`、`Publication`、`Publisher`、`Release`、`ReleasePort`、`ReleaseRequest`、`release_plugin` |
+| `axc_agent_engine.plugins.general.development.app_runtime.host` | `RUNTIME`、`CommandRequest`、`LaunchSpec`、`LocalProcessDriver`、`ProcessDriver`、`ProcessHandle`、`ProcessRecord`、`RuntimePort`、`runtime_plugin`、`static_launch` |
+| `axc_agent_engine.plugins.general.testing.interaction_test.host` | `INTERACTION`、`INTERACTION_RULE_SCHEMA`、`Assertion`、`Capture`、`Interaction`、`InteractionDriver`、`InteractionPort`、`InteractionSession`、`Observation`、`PlaywrightDriver`、`SessionSpec`、`TestEvidence`、`TestPlan`、`TestStep`、`interaction_plugin`、`interaction_verifier` |
+| `axc_agent_engine.plugins.media.media_assets.host` | `ASSETS`、`AssetImport`、`AssetLibraryPort`、`AssetRecord`、`MediaAssetsPlugin`、`SQLiteAssetStore`、`assets_plugin` |
+| `axc_agent_engine.plugins.media.media_generation.host` | `GENERATION`、`GENERATION_BATCHES`、`CatalogProvider`、`GenerationBatch`、`GenerationBatchPort`、`GenerationJob`、`GenerationObservation`、`GenerationPort`、`GenerationProposal`、`GenerationProvider`、`GenerationRequest`、`GenerationResult`、`GenerationService`、`MediaGenerationPlugin`、`ModelCapability`、`Quote`、`SQLiteJobStore`、`generation_batches_plugin`、`generation_plugin` |
+| `axc_agent_engine.plugins.media.media_processing.host` | `PROCESSING`、`TRANSFORMS`、`Caption`、`CaptionFileRequest`、`CaptionStyle`、`ContactSheetRequest`、`CropRegion`、`ExportBundleRequest`、`FFmpegProcessor`、`ImageMark`、`ImageRegion`、`ImageRequest`、`MediaInfo`、`MediaProcessingPlugin`、`MediaTrack`、`MediaTransformPort`、`Placement`、`ProcessingPort`、`RenderClip`、`RenderSpec`、`Timeline`、`TimelineClip`、`TimelineEdit`、`apply_timeline_edit`、`export_fcpxml`、`format_captions`、`parse_captions`、`processing_plugin`、`resegment_captions`、`transforms_plugin` |
+| `axc_agent_engine.plugins.media.media_review.host` | `REVIEW`、`Finding`、`FindingLocation`、`MediaReviewPlugin`、`ReviewPort`、`ReviewReport`、`ReviewRules`、`SemanticReviewer`、`review_plugin` |
+| `axc_agent_engine.plugins.media.media_transforms.host` | `MediaTransformsPlugin` |
+| `axc_agent_engine.plugins.media.media_workflow.host` | `WORKFLOWS`、`MediaRecipe`、`MediaWorkflowPlugin`、`MediaWorkflowPort`、`RecipeRevision`、`RecipeRun`、`RecipeStep`、`SQLiteRecipeStore`、`StepReceipt`、`workflows_plugin` |
+| `axc_agent_engine.plugins.video.video_creative.host` | `VideoCreativePlugin` |
+| `axc_agent_engine.plugins.video.video_production.host` | `PRODUCTION`、`PRODUCTION_RULE_SCHEMA`、`ProductionPort`、`ProductionRecord`、`ProductionSpec`、`SQLiteProductionStore`、`VideoProductionPlugin`、`production_plugin`、`production_verifier` |

@@ -1,8 +1,4 @@
-"""pydantic-graph POR nodes.
-
-The node functions delegate behavior to a service while graph edges own state
-transitions and loop control.
-由 pydantic-graph 驱动的 POR 节点。"""
+"""Nodes delegate behavior; graph edges own transitions and loops. 节点委派行为；图边负责状态转换及循环控制。"""
 
 from __future__ import annotations
 

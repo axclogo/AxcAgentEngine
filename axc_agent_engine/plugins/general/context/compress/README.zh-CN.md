@@ -70,3 +70,7 @@ plugins:
 `CompressionBoundary.to_dict/from_dict` 转换数据，严格字段校验失败抛 Pydantic `ValidationError`，Python 调用参数错误可抛 `TypeError`。边界 `load` 返回独立副本或 `None`，`save` 更新时间并持久化，`delete/clear` 删除单会话/指定 Agent 记录。内存删除幂等；KV 单条删除忽略不存在，clear 为逐条非原子删除。KV 缺失、空持久会话 ID、记录归属不匹配抛 `ValueError`，其他存储异常传播。
 
 `RecallResource.search` 返回 `RecallMatch` 列表或对应 awaitable；`add_texts` 可同步/异步，返回值不使用。命名会话 `metadata.scope` 为 `{agent: agent_name, session: session_id}`，匿名运行额外带 run 身份，只有匹配 scope 的条目进入召回。资源错误不降级本地实现，关闭 Agent 不关闭宿主资源。
+
+上下文选择按完整的 assistant 工具调用批次保留结果，包括旧轮次中需长期保留的结果。本地召回先按相关性排序，再分配令牌预算。`file_restore.max_files: 0` 同时丢弃从已保存边界恢复的文件快照。大型工具结果外置时保留结构化内容和明确指定的模型视图。
+
+`compressed_threshold` 保留既有配置名称，表示低相关度召回的下限；这类条目明确标记为“低相关度召回”，不表示执行了额外模型压缩。摘要仅由持久化压缩边界持有，不保留另一份摘要状态。

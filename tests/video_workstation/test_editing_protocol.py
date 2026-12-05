@@ -2,6 +2,7 @@
 
 import json
 import sqlite3
+from contextlib import closing
 
 import jsonpatch
 import pytest
@@ -144,7 +145,7 @@ def test_invalid_batch_has_no_partial_project_or_journal(store, patch):
 
 
 def test_persistence_failure_rolls_back_project_and_receipt(store, tmp_path):
-	with sqlite3.connect(tmp_path / "project.db") as db:
+	with closing(sqlite3.connect(tmp_path / "project.db")) as db, db:
 		db.execute(
 			"CREATE TRIGGER fail_journal BEFORE INSERT ON video_edit_commands "
 			"BEGIN SELECT RAISE(ABORT, 'journal unavailable'); END"
@@ -152,7 +153,7 @@ def test_persistence_failure_rolls_back_project_and_receipt(store, tmp_path):
 	with pytest.raises(sqlite3.IntegrityError, match="journal unavailable"):
 		store.edit(command("a", 1, [replace("/title", "A")]))
 	assert store.read("film").number == 1 and store.edit_history("film") == ()
-	with sqlite3.connect(tmp_path / "project.db") as db:
+	with closing(sqlite3.connect(tmp_path / "project.db")) as db, db:
 		db.execute("DROP TRIGGER fail_journal")
 	assert store.edit(command("a", 1, [replace("/title", "A")])).revision == 2
 

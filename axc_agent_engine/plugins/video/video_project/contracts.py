@@ -123,7 +123,8 @@ class Project(Document):
 			raise ValueError("Duplicate annotation ID")
 		if any(annotation.asset_id not in assets for annotation in self.annotations):
 			raise ValueError("Annotation references a missing asset")
-		for item in (*self.shots, *self.scenes):
+		referenced: tuple[Shot | Scene, ...] = (*self.shots, *self.scenes)
+		for item in referenced:
 			if not set(item.references) <= assets.keys():
 				raise ValueError("Shot or scene references a missing asset")
 		for shot in self.shots:

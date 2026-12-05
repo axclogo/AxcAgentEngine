@@ -1,5 +1,4 @@
-"""Production artifact storage protocol and in-memory backend.
-中文：生产级 artifact 存储协议和内存后端。"""
+"""Artifact storage protocol and in-memory backend. 产物存储协议与内存后端。"""
 
 from __future__ import annotations
 
@@ -38,14 +37,7 @@ class _ArtifactEntry:
 
 
 class InMemoryArtifactStore:
-	"""Bounded artifact backend for local development and tests.
-	中文：用于本地开发和测试的有界 artifact 后端。
-
-		Text and bytes are stored in memory. File artifacts store only a file path
-		reference and read/search the file lazily, so registering a 10GB file does
-		not copy it into memory.
-	中文：文本和字节存入内存；文件 artifact 只保存路径引用，并在读取或搜索时惰性访问文件，因此注册 10GB 文件不会复制到内存。
-	"""
+	"""Bounded memory artifacts; file references load lazily. 有界内存产物后端；文件仅存路径，读取和搜索时惰性访问。"""
 
 	def __init__(
 		self,

@@ -34,6 +34,7 @@ def input_paths(operation, args):
 			paths.update(
 				clip.style.font_path for clip in spec.timeline.visible_clips if clip.style and clip.style.font_path
 			)
+		paths.update(caption.style.font_path for caption in spec.captions if caption.style and caption.style.font_path)
 		paths.update(path for path in (spec.music, spec.subtitles, spec.caption_style.font_path) if path)
 		return paths
 	if operation == "generate":

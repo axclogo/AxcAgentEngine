@@ -82,7 +82,10 @@ class CollaborationPlugin(BasePlugin):
 
 	@staticmethod
 	def _wait_timeout(args: dict) -> float:
-		return TaskWait.model_validate_json(canonical_json(args)).timeout_seconds + 1
+		try:
+			return TaskWait.model_validate_json(canonical_json(args)).timeout_seconds + 1
+		except InvalidTaskError as exc:
+			raise CorrectableTaskError(str(exc)) from exc
 
 	async def _validate_arguments(self, model: type[BaseModel], args: dict) -> None:
 		try:

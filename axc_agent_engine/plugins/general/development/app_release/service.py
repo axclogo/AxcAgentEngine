@@ -21,8 +21,8 @@ class ReleaseService:
 	def __init__(self, root: Path, publisher, *, allow_publish: bool = False):
 		self.root, self.publisher, self.allowed = root.resolve(), publisher, allow_publish
 		self.root.mkdir(parents=True, exist_ok=True)
-		self._calls = set()
-		self._busy = set()
+		self._calls: set[asyncio.Task] = set()
+		self._busy: set[str] = set()
 		self._closed = False
 		for path in self.root.glob("*/release.json"):
 			record = Release.model_validate_json(path.read_text())
@@ -59,30 +59,13 @@ class ReleaseService:
 			staging = Path(temporary) / "release"
 			target = staging / "files"
 			target.mkdir(parents=True)
-			hashes = self._copy_files(root, request.files, target)
-			staging.rename(destination)
-		return self._write(
-			Release(
+			hashes = _copy_files(root, request.files, target)
+			record = Release(
 				id=identifier, request=request, files=hashes, directory=str(destination / "files"), status="prepared"
 			)
-		)
-
-	def _copy_files(self, root, files, target):
-		hashes = {}
-		for name in files:
-			path = PurePosixPath(name)
-			if name in {"", ".", "AXC-RELEASE.json"}:
-				raise ValueError("Reserved release file path")
-			if path.is_absolute() or ".." in path.parts or "\\" in name or ":" in name or str(path) != name:
-				raise ValueError("Release files must be normalized relative paths")
-			source = (root / name).resolve(strict=True)
-			if not source.is_relative_to(root) or not source.is_file():
-				raise ValueError("Release file is outside its source directory")
-			destination = target / name
-			destination.parent.mkdir(parents=True, exist_ok=True)
-			shutil.copy2(source, destination)
-			hashes[name] = file_hash(destination)
-		return hashes
+			(staging / "release.json").write_text(record.model_dump_json())
+			staging.rename(destination)
+		return record
 
 	def _verify(self, record):
 		for name, expected in record.files.items():
@@ -106,6 +89,7 @@ class ReleaseService:
 			raise StateConflictError("A publication operation is already active for this release")
 		self._busy.add(record.id)
 		call = asyncio.current_task()
+		assert call is not None
 		self._calls.add(call)
 		completed = False
 		try:
@@ -144,3 +128,21 @@ class ReleaseService:
 		]
 		if errors:
 			raise BaseExceptionGroup("Publication shutdown failed", errors)
+
+
+def _copy_files(root, files, target):
+	hashes = {}
+	for name in files:
+		path = PurePosixPath(name)
+		if name in {"", ".", "AXC-RELEASE.json"}:
+			raise ValueError("Reserved release file path")
+		if path.is_absolute() or ".." in path.parts or "\\" in name or ":" in name or str(path) != name:
+			raise ValueError("Release files must be normalized relative paths")
+		source = (root / name).resolve(strict=True)
+		if not source.is_relative_to(root) or not source.is_file():
+			raise ValueError("Release file is outside its source directory")
+		destination = target / name
+		destination.parent.mkdir(parents=True, exist_ok=True)
+		shutil.copy2(source, destination)
+		hashes[name] = file_hash(destination)
+	return hashes

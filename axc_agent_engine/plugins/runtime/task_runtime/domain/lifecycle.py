@@ -1,6 +1,6 @@
 """Cancellation and interrupted-write reconciliation. 取消与中断写入的结算。"""
 
-from axc_agent_engine.plugins.runtime.task_runtime.domain.ownership import owned_task, replace_attempt
+from axc_agent_engine.plugins.runtime.task_runtime.domain.ownership import owned_attempt, owned_task, replace_attempt
 from axc_agent_engine.plugins.runtime.task_runtime.domain.state import TERMINAL_STATUSES, transition
 from axc_agent_engine.plugins.runtime.task_runtime.errors import (
 	InvalidTaskError,
@@ -18,9 +18,11 @@ from axc_agent_engine.plugins.runtime.task_runtime.models import (
 from axc_agent_engine.plugins.runtime.task_runtime.ports import TaskTransaction
 
 
-def cancel_task(tx: TaskTransaction, task_id: str, expected_version: int, reason: str) -> TaskRecord:
+def cancel_task(tx: TaskTransaction, task_id: str, expected_version: int | None, reason: str) -> TaskRecord:
 	record = tx.task(task_id)
-	if type(expected_version) is not int or record.state_version != expected_version:
+	if expected_version is None and (record.status in TERMINAL_STATUSES or record.cancellation_requested):
+		return record
+	if expected_version is not None and (type(expected_version) is not int or record.state_version != expected_version):
 		raise TaskConflictError(TaskErrorCode.REVISION_CONFLICT, "Task changed before cancellation")
 	if record.status in TERMINAL_STATUSES:
 		raise TaskConflictError(TaskErrorCode.INVALID_TRANSITION, "Cannot cancel a terminal task")
@@ -42,6 +44,20 @@ def cancel_children(tx: TaskTransaction, task_id: str) -> None:
 	for child in tx.tasks():
 		if child.contract.parent_task_id == task_id and child.status not in TERMINAL_STATUSES:
 			cancel_task(tx, child.contract.task_id, child.state_version, f"parent_cancelled:{task_id}")
+
+
+def cancel_owned(tx: TaskTransaction, lease: TaskLease, reason: str, settlement: SettlementStatus) -> TaskRecord:
+	"""Cancel and settle the current owned attempt atomically. 在同一事务内核对、取消并结算当前尝试。"""
+	record = tx.task(lease.task_id)
+	owned_attempt(record, lease)
+	if record.status in TERMINAL_STATUSES or record.status == TaskStatus.BLOCKED:
+		return record
+	owned_task(tx, lease)
+	updated = cancel_task(tx, lease.task_id, record.state_version, reason)
+	if record.status == TaskStatus.READY:
+		return updated
+	error = "cancelled_with_unconfirmed_effects" if settlement == SettlementStatus.UNKNOWN else reason
+	return settle_attempt(tx, lease, error, settlement)
 
 
 def unsettled_descendant_ids(tx: TaskTransaction, task_id: str) -> list[str]:

@@ -34,8 +34,7 @@ class RepetitionState:
 
 
 class RepetitionGuardPlugin(BasePlugin):
-	"""Detect repeated tool calls, responses and results.
-	多维重复检测：工具调用、LLM 响应和工具结果。"""
+	"""Detect repeated calls, responses and results. 检测重复调用、响应和结果。"""
 
 	manifest = load_manifest(Path(__file__).with_name("manifest.json"), entrypoint="behavior")
 	priority = 6
@@ -45,6 +44,11 @@ class RepetitionGuardPlugin(BasePlugin):
 
 	def initialize(self, config: dict, plugin_ctx: "PluginContext") -> None:
 		self._rules = config.get("rules", DEFAULT_RULES)
+		for rule in self._rules:
+			if rule.get("type") not in {"same_call", "same_tool", "total_tool", "response_pattern", "result_pattern"}:
+				raise ValueError("Repetition rule requires a supported type")
+			if "limit" in rule and (type(rule["limit"]) is not int or rule["limit"] < 0):
+				raise ValueError("Repetition rule limit must be a non-negative integer")
 		self._patterns: dict[str, list[tuple[int, re.Pattern[str], int]]] = {
 			"response_pattern": [],
 			"result_pattern": [],
@@ -59,10 +63,10 @@ class RepetitionGuardPlugin(BasePlugin):
 		self._tool_overrides = config.get("tool_overrides", {})
 		for tool_name, limits in self._tool_overrides.items():
 			if not isinstance(limits, dict) or not all(
-				kind in {"same_call", "same_tool", "total_tool"} and type(limit) is int
+				kind in {"same_call", "same_tool", "total_tool"} and type(limit) is int and limit >= 0
 				for kind, limit in limits.items()
 			):
-				raise ValueError(f"tool_overrides.{tool_name} must map tool rule names to integer limits")
+				raise ValueError(f"tool_overrides.{tool_name} must map tool rule names to non-negative integer limits")
 
 	async def pre_tool_call(
 		self, exec_ctx: "ExecutionContext", tool_name: str, arguments: dict

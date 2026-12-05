@@ -33,7 +33,7 @@ def tools(service):
 	async def review(arguments, context):
 		request = ReviewRequest.model_validate(arguments)
 		result = await service.review(request.path, request.rules, request.brief)
-		payload = result.model_dump(mode="json") if isinstance(result, BaseModel) else list(result)
+		payload = result.model_dump(mode="json")
 		return ToolOutput(content=payload, content_type="json")
 
 	bindings = ((review, ReviewRequest, True),)

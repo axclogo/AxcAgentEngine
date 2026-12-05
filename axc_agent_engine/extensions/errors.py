@@ -112,13 +112,11 @@ class LLMError(AxcError):
 
 
 class ProviderError(LLMError):
-	"""All model providers failed.
-	所有 LLM provider 都失败。"""
+	"""All model providers failed. 所有 LLM provider 都失败。"""
 
 
 class RetryableProviderError(ProviderError):
-	"""The model call may be retried or routed to a fallback.
-	可重试/可 fallback 的 provider 错误。"""
+	"""The model call may be retried or routed to a fallback. 可重试/可 fallback 的 provider 错误。"""
 
 
 class ProviderAuthError(ProviderError):

@@ -8,6 +8,7 @@ import pytest
 from axc_agent_engine.host import AgentModels, KnowledgePlugin, PluginRegistry, ReActPlugin, RunOptions, create_host
 from axc_agent_engine.plugins.general.context.knowledge.host import WenSuoKnowledgeIndex
 from tests.docs.models import ScriptedModel, tool
+from tests.knowledge import wensuo_models
 
 wensuo = pytest.importorskip("axc_wensuo")
 from axc_wensuo.config import Config, DenseConfig
@@ -23,9 +24,9 @@ def source(tmp_path):
 		root=root,
 		name="reading",
 		index_dir=tmp_path / "index",
-		models_dir=tmp_path / "models",
+		models_dir=wensuo_models(),
 		threads=1,
-		dense=DenseConfig(enabled=False),
+		dense=DenseConfig(enabled=True),
 	)
 	return path, config
 

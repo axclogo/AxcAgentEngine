@@ -57,3 +57,5 @@ plugins:
 从主门面注册 `TracingPlugin`；从 `axc_agent_engine.plugins.general.observability.tracing.host` 导入 `TraceExporter`，经 `instantiate(..., mounts={"tracing.exporter": exporter})` 注入。回调收到一条 span 字典，返回 `None` 或最终返回 `None` 的 coroutine。同步错误立即传播，异步工作被跟踪，并在关闭时等待完成、传播错误；队列满或无事件循环时调度抛 `RuntimeError`。先前导出可能已产生外部写入，不因后续失败回滚，也不关闭宿主的 exporter/store。持久化仍可使用主门面的 `HostServices.span_store`。
 
 正常关闭会等待全部已启动导出结束再报告失败；若关闭等待被中断时已有导出错误，优先传播原错误并保留关闭中断为 context，该次失败不代表其他导出已结束。单个普通错误保留原异常，多错误或供应方自行取消的导出以保留原对象的 `BaseExceptionGroup` 报告。关闭等待者取消或插件关闭期限到达时，未完成导出仍被跟踪并由后续关闭重试等待，不会直接取消外部写入。已报告错误只消费一次，成功重试不重复上报。注入的 exporter 始终归宿主所有。
+
+工具追踪终态使用行为钩子处理后的单次调用有效风险。执行失败或取消时，未完成的模型、工具 span 会先于根 span 以失败状态结束，不保留悬空追踪。同时启用 `safety.pii_masking` 时，工具结果观测发生在该文本策略之后。

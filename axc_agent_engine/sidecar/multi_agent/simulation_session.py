@@ -1,5 +1,4 @@
-"""Simulation session that bridges multi-agent orchestration and simulation state.
-连接多 Agent 编排和仿真状态的仿真会话。"""
+"""Simulation session that bridges multi-agent orchestration and simulation state. 连接多 Agent 编排和仿真状态的仿真会话。"""
 
 from __future__ import annotations
 
@@ -22,8 +21,7 @@ from axc_agent_engine.sidecar.simulation import (
 
 
 class SchedulerActorSelector:
-	"""Adapt an existing multi-agent Scheduler to the simulation ActorSelector interface.
-	把现有多 Agent Scheduler 适配到仿真 ActorSelector 接口。"""
+	"""Adapt a multi-agent scheduler to actor selection. 将多 Agent 调度器适配为仿真行动者选择器。"""
 
 	def __init__(self, agents: list[Any], scheduler: Any | None = None, topic: str = "") -> None:
 		self._agents = list(agents)
@@ -39,8 +37,7 @@ class SchedulerActorSelector:
 		return [agent.name for agent in selected]
 
 	def record(self, step: SimulationStep) -> None:
-		"""Record applied actions into SharedContext so schedulers can select the next actor.
-		把已应用动作记录到 SharedContext，供 scheduler 选择下一步。"""
+		"""Record actions in shared context for the next scheduling decision. 将动作记入共享上下文，供后续调度。"""
 		self._shared.add_message(
 			step.actor,
 			f"{step.action.type}: {step.action.intent}",
@@ -58,15 +55,7 @@ class SimulationAgents:
 
 
 class SimulationSession:
-	"""Run a structured simulation using existing Agent objects.
-	使用现有 Agent 对象运行结构化仿真。
-
-	        不同于 MultiAgentSession，本会话通过 AgentAction -> Environment -> StateDelta 推进 WorldState。
-	        Unlike MultiAgentSession, this session advances a WorldState through
-	        AgentAction -> Environment -> StateDelta.
-
-	        现有 scheduler 仍可选择下一个行动的 Agent。
-	        Existing schedulers can still choose which agent acts next."""
+	"""Run Agent-driven actions through environment deltas; reuse schedulers. 用环境增量推进 Agent 仿真，复用调度器。"""
 
 	def __init__(
 		self,

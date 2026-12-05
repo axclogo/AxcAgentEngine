@@ -2,7 +2,7 @@
   "schema_version": 1,
   "id": "video_creative",
   "name": "Video Creative",
-  "description": "Explicit optional video project service and Agent tools.",
+  "description": "Draft prompts, storyboards, asset descriptions and caption translations through the host-selected model. 使用宿主已选模型起草提示词、分镜、素材描述及字幕译文。",
   "version": "1.0.0",
   "entrypoints": {
     "behavior": {

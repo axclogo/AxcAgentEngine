@@ -66,3 +66,5 @@ plugins:
 ## 宿主 API
 
 从主门面注册 `OutputFormatPlugin`，从 `axc_agent_engine.plugins.general.output.output_format.host` 导入 `OutputContractError`。严格最终输出校验在校验/允许的修复无法满足契约时抛该 `PluginError` 子类，`errors` 列出违规，`envelope` 提供结构化契约错误；不会撤销已经完成的工具副作用。也可用 errors/details 构造异常，不产生 I/O。配置中的非法 JSON Schema 在初始化时抛 `SchemaError`，修复模型错误传播。校验/修复内部辅助与提示词不属于独立宿主服务。
+
+`constraints` 是用于 text 输出的字符串，最终文本必须包含该原文。Markdown 校验从 `template` 提取的标题；JSON 使用 `schema`。未知格式名称在配置校验时失败，`constraints` 不接受对象式规则。

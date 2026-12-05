@@ -1,5 +1,4 @@
-"""Distill reusable guidance from Agent execution traces.
-从 Agent 执行轨迹中蒸馏可复用指导。"""
+"""Distill reusable guidance from Agent execution traces. 从 Agent 执行轨迹中蒸馏可复用指导。"""
 
 from __future__ import annotations
 
@@ -10,8 +9,7 @@ from typing import Any
 
 @dataclass(frozen=True)
 class TraceStep:
-	"""Minimal replayable step for distillation.
-	用于蒸馏的最小可回放步骤。"""
+	"""Minimal replayable step for distillation. 用于蒸馏的最小可回放步骤。"""
 
 	role: str
 	content: str = ""
@@ -23,8 +21,7 @@ class TraceStep:
 
 @dataclass(frozen=True)
 class ExecutionTrace:
-	"""Host-provided execution trace.
-	宿主提供的执行轨迹。"""
+	"""Host-provided execution trace. 宿主提供的执行轨迹。"""
 
 	trace_id: str
 	task: str = ""
@@ -37,8 +34,7 @@ class ExecutionTrace:
 
 @dataclass(frozen=True)
 class DistilledRule:
-	"""One distilled behavior rule.
-	一条蒸馏出的行为规则。"""
+	"""One distilled behavior rule. 一条蒸馏出的行为规则。"""
 
 	text: str
 	confidence: float
@@ -47,8 +43,7 @@ class DistilledRule:
 
 @dataclass(frozen=True)
 class DistillationReport:
-	"""Distillation result suitable for prompt, skill, or policy updates.
-	适用于 prompt、skill 或 policy 更新的蒸馏结果。"""
+	"""Distillation result suitable for prompt, skill, or policy updates. 适用于 prompt、skill 或 policy 更新的蒸馏结果。"""
 
 	rules: list[DistilledRule] = field(default_factory=list)
 	tool_preferences: list[str] = field(default_factory=list)
@@ -58,8 +53,7 @@ class DistillationReport:
 
 
 class DistillationReportBuilder:
-	"""Builds deterministic distillation reports from trace aggregates.
-	从轨迹聚合中构建确定性的蒸馏报告。"""
+	"""Builds deterministic distillation reports from trace aggregates. 从轨迹聚合中构建确定性的蒸馏报告。"""
 
 	def build(self, traces: list[ExecutionTrace], min_success_score: float = 0.7) -> DistillationReport:
 		successes = [trace for trace in traces if trace.success and trace.score >= min_success_score]

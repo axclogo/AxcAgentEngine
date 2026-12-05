@@ -77,3 +77,7 @@ finally:
 `MCPConnectionConfig` is a typed dictionary, not a credential loader. `stdio` needs `command` and optional `args`, `cwd`, `env`; `http` / `streamable_http` / `sse` need `url` and optional `headers`. `name` defaults to `unnamed`, transport defaults to stdio when a command exists and HTTP otherwise. `timeout` defaults to 60 seconds, `connect_timeout` to 30; `list_timeout` and `call_timeout` override the request timeout. Connection startup failures propagate; request transport failures raise `MCPTransportError`, server errors raise `MCPApplicationError`.
 
 `list_tools()` returns `list[MCPTool]`; `call_tool(name, arguments, *, retryable=False)` returns normalized remote content. Listing may reconnect once; tool calls only retry when explicitly requested. `close()` releases the current connection; a later operation can reconnect. A connection created here belongs to the host, which must close it. It is separate from connections owned by an enabled MCP behavior plugin. Internal normalization and lifecycle helpers are not public host APIs.
+
+Normalization joins plain text-only content. Mixed content keeps every block, including images and resources; structuredContent is retained with its accompanying content. The configuration transport choices match the implemented stdio, http, streamable_http and sse transports.
+
+Remote application rejections become explicit failed tool results. Transport failures after the configured retry policy and local artifact persistence failures propagate and stop the run.

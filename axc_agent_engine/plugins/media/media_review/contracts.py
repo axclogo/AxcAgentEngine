@@ -63,10 +63,10 @@ class ReviewReport(BaseModel):
 	checks: tuple[str, ...]
 	findings: tuple[Finding, ...]
 
-	@computed_field
-	@property
-	def passed(self) -> bool:
+	def _passed(self) -> bool:
 		return not any(item.severity == "error" for item in self.findings)
+
+	passed = computed_field(property(_passed))
 
 
 @runtime_checkable

@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "axc-agent-engine"
-version = "3.4.0"
+version = "4.0.0"
 description = "Agent execution engine with Plan-Observe-Replan (POR) and plugin architecture"
 readme = "README.md"
 license = "Apache-2.0"
@@ -56,11 +56,13 @@ api = [
 mcp = ["mcp>=1.30,<2"]
 knowledge = ["axc-wensuo>=0.3.0,<0.4"]
 video-editing = ["jsonpatch>=1.48,<2"]
+media = ["Pillow>=13,<14"]
+interaction = ["playwright>=1.50,<2"]
 workflow = [
 	"burr>=0.40.2,<0.41",
 ]
 all = [
-	"axc-agent-engine[api,mcp,workflow,knowledge,video-editing]",
+	"axc-agent-engine[api,mcp,workflow,knowledge,video-editing,media,interaction]",
 ]
 
 [project.urls]
@@ -82,6 +84,8 @@ asyncio_default_fixture_loop_scope = "function"
 
 [tool.coverage.run]
 source = ["axc_agent_engine"]
+concurrency = ["thread", "multiprocessing"]
+parallel = true
 
 [tool.coverage.report]
 fail_under = 95

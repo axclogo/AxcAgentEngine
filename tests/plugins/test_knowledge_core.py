@@ -1,33 +1,20 @@
 import pytest
 
+from tests.knowledge import KeywordEmbedding
+
 pytestmark = pytest.mark.usefixtures("auxiliary_services")
 
-from axc_agent_engine.extensions import PluginContext
-from axc_agent_engine.host import KnowledgePlugin
-from axc_agent_engine.plugins.general.context.knowledge._support import (
-	CascadeReranker,
-	HybridRetriever,
-	LLMQueryRewriter,
-	LLMReranker,
-	ScoreReranker,
-)
 from axc_agent_engine.plugins.general.context.knowledge._support.retrieval import (
 	BM25Index,
-	NoopQueryRewriter,
+	HybridRetriever,
 	_cosine,
-	_dedupe_queries,
-	_hash_embedding,
-	_parse_llm_scores,
-	_parse_query_array,
-	_parse_rerank_scores,
 	normalize_filter,
 	normalize_search_request,
 	rrf_merge,
 	tokenize,
 )
 from axc_agent_engine.plugins.general.context.knowledge.host import (
-	HashEmbeddingClient,
-	InMemoryKnowledgeIndexStore,
+	ExternalEmbeddingKnowledgeIndex,
 	KnowledgeDocument,
 	KnowledgeFilter,
 	KnowledgeSearchRequest,
@@ -38,8 +25,7 @@ from axc_agent_engine.plugins.general.context.knowledge.host import (
 	SourceDocument,
 	TextDocumentParser,
 )
-from axc_agent_engine.plugins.general.context.knowledge.plugin import _merge_filters, _tool_filters
-from tests.models import scripted_text_model
+from axc_agent_engine.plugins.general.context.knowledge.plugin import _tool_filters
 
 
 def test_semantic_chunker_preserves_heading_context():
@@ -71,20 +57,39 @@ def test_semantic_chunker_empty_and_recursive_split_edges():
 	assert chunker._recursive_split("   ", [], max_size=5) == []
 
 
-def test_hybrid_retriever_bm25_returns_ranked_results():
+def test_bm25_returns_ranked_results():
 	docs = [
 		KnowledgeDocument(id="1", text="Python vector search and BM25 retrieval"),
 		KnowledgeDocument(id="2", text="Cooking recipes and ingredients"),
 	]
-	retriever = HybridRetriever(docs)
-	results = retriever.bm25.search("vector retrieval", top_k=2)
+	results = BM25Index(docs).search("vector retrieval", top_k=2)
 	assert results[0].id == "1"
 	assert results[0].retrieval == "bm25"
 
 
+def test_directory_scan_reports_unreadable_sources(tmp_path, monkeypatch):
+	from axc_agent_engine.plugins.general.context.knowledge._support import ingestion
+
+	blocked = tmp_path / "blocked"
+	blocked.mkdir()
+	(tmp_path / "available.txt").write_text("Available document", encoding="utf-8")
+	scandir = ingestion.os.scandir
+
+	def read_directory(path):
+		if str(path) == str(blocked):
+			raise PermissionError(13, "Permission denied", str(path))
+		return scandir(path)
+
+	monkeypatch.setattr(ingestion.os, "scandir", read_directory)
+	result = LocalFileIngestionPipeline(workspace=str(tmp_path)).ingest(["."])
+	assert len(result.documents) == 1
+	assert len(result.errors) == 1
+	assert str(blocked) in result.errors[0] and "Permission denied" in result.errors[0]
+
+
 @pytest.mark.asyncio
 async def test_in_memory_knowledge_index_hybrid_search_and_delete():
-	store = InMemoryKnowledgeIndexStore(embedding_client=HashEmbeddingClient(), reranker=ScoreReranker())
+	store = ExternalEmbeddingKnowledgeIndex(embedding_client=KeywordEmbedding())
 	await store.add_documents(
 		[
 			KnowledgeDocument(id="1", text="Python supports semantic chunking and vector retrieval"),
@@ -93,69 +98,16 @@ async def test_in_memory_knowledge_index_hybrid_search_and_delete():
 	)
 	results = await store.search("semantic vector retrieval", top_k=1)
 	assert results[0].id == "1"
-	assert "rerank" in results[0].retrieval
+	assert results[0].retrieval == "hybrid"
 
 	removed = await store.delete_documents(["1"])
 	assert removed == 1
 	assert [doc.id for doc in await store.list_documents()] == ["2"]
 
 
-def test_hash_embedding_is_stable():
-	assert _hash_embedding("semantic vector", 16) == _hash_embedding("semantic vector", 16)
-
-
-@scripted_text_model
-class FakeLLM:
-	def __init__(self, response: str) -> None:
-		self.response = response
-
-	async def ask(self, prompt: str) -> str:
-		return self.response
-
-
-@pytest.mark.asyncio
-async def test_llm_query_rewriter_adds_original_and_rewrites():
-	rewriter = LLMQueryRewriter(FakeLLM('["semantic search", "BM25 retrieval"]'))
-	queries = await rewriter.rewrite("hybrid retrieval", max_queries=3)
-	assert queries == ["hybrid retrieval", "semantic search", "BM25 retrieval"]
-
-
-@pytest.mark.asyncio
-async def test_llm_reranker_scores_candidates():
-	reranker = LLMReranker(FakeLLM('[{"index": 1, "score": 0.9}, {"index": 0, "score": 0.1}]'))
-	results = await reranker.rerank(
-		"query",
-		[
-			RetrievalResult(id="a", text="alpha", score=0.1, retrieval="bm25"),
-			RetrievalResult(id="b", text="beta", score=0.2, retrieval="bm25"),
-		],
-		top_k=1,
-	)
-	assert results[0].id == "b"
-	assert "llm_rerank" in results[0].retrieval
-
-
-@pytest.mark.asyncio
-async def test_cascade_reranker_raises_on_configured_failure():
-	class FailingReranker:
-		async def rerank(self, query, results, top_k):
-			raise RuntimeError("down")
-
-	reranker = CascadeReranker([FailingReranker(), ScoreReranker()])
-	with pytest.raises(RuntimeError, match="down"):
-		await reranker.rerank(
-			"python retrieval",
-			[
-				RetrievalResult(id="1", text="python retrieval", score=0.1, retrieval="bm25"),
-				RetrievalResult(id="2", text="cooking", score=0.2, retrieval="bm25"),
-			],
-			top_k=1,
-		)
-
-
 @pytest.mark.asyncio
 async def test_knowledge_search_request_filters_trace_and_citations():
-	store = InMemoryKnowledgeIndexStore(embedding_client=HashEmbeddingClient())
+	store = ExternalEmbeddingKnowledgeIndex(embedding_client=KeywordEmbedding())
 	await store.add_documents(
 		[
 			KnowledgeDocument(
@@ -212,7 +164,7 @@ async def test_retrieval_filter_vector_hybrid_and_helpers():
 	assert normalize_filter({"namespace": "n", "acl_tags": ["user"], "custom": "x"}).metadata["custom"] == "x"
 	assert normalize_search_request("alpha", top_k=2).query == "alpha"
 
-	store = InMemoryKnowledgeIndexStore(embedding_client=HashEmbeddingClient(dimensions=16), reranker=ScoreReranker())
+	store = ExternalEmbeddingKnowledgeIndex(embedding_client=KeywordEmbedding())
 	assert await store.vector_search("none") == []
 	await store.upsert_documents(docs)
 	vector = await store.vector_search("alpha retrieval", top_k=1, filters={"namespace": "n"})
@@ -233,16 +185,19 @@ async def test_retrieval_filter_vector_hybrid_and_helpers():
 	async def bad_rewriter(query, max_queries):
 		raise RuntimeError("rewrite failed")
 
-	retriever = HybridRetriever(docs, vector_search=vector_search, reranker=reranker, query_rewriter=bad_rewriter)
+	retriever = HybridRetriever(
+		BM25Index(docs), vector_search=vector_search, reranker=reranker, query_rewriter=bad_rewriter
+	)
 	with pytest.raises(RuntimeError, match="rewrite failed"):
 		await retriever.search_with_trace(
 			KnowledgeSearchRequest("alpha retrieval", top_k=1, candidate_k=2, include_trace=True)
 		)
-	retriever = HybridRetriever(docs, vector_search=vector_search, reranker=reranker)
+	retriever = HybridRetriever(BM25Index(docs), vector_search=vector_search, reranker=reranker)
 	response = await retriever.search_with_trace(
 		KnowledgeSearchRequest("alpha retrieval", top_k=1, candidate_k=2, include_trace=True)
 	)
-	assert response.results
+	assert response.results == []
+	assert response.trace.reranked
 	assert response.trace.candidate_count >= 1
 
 	merged = rrf_merge(
@@ -256,49 +211,6 @@ async def test_retrieval_filter_vector_hybrid_and_helpers():
 	assert _cosine([], []) == 0.0
 	assert _cosine([1], [1, 2]) == 0.0
 	assert _cosine([0], [0]) == 0.0
-
-
-def test_parse_helpers():
-	assert _parse_rerank_scores([0.1, 0.2], 2) == [(0, 0.1), (1, 0.2)]
-	assert _parse_rerank_scores({"scores": [1]}, 2) == [(0, 1.0)]
-	assert _parse_rerank_scores("bad", 2) == []
-	assert _parse_rerank_scores([{"id": "bad", "score": "x"}, {"id": 0, "relevance": 0.3}], 2) == [(0, 0.3)]
-	assert _parse_llm_scores('```json\n[{"index":0,"score":0.7}]\n```', 1) == [(0, 0.7)]
-	assert _parse_llm_scores("bad", 1) == []
-	assert _parse_query_array('```json\n["a", ""]\n```') == ["a"]
-	assert _parse_query_array("{}") == []
-	assert _dedupe_queries([" A ", "a", "", "B"], 2) == ["A", "B"]
-
-
-@pytest.mark.asyncio
-async def test_query_rewriters_and_knowledge_plugin_helpers(tmp_path):
-	assert await NoopQueryRewriter().rewrite("") == []
-	assert await LLMQueryRewriter(None).rewrite("query", max_queries=1) == ["query"]
-	assert await LLMQueryRewriter(FakeLLM("not-json")).rewrite("query", max_queries=3) == ["query"]
-	base = normalize_filter(KnowledgeFilter(metadata={"a": 1}), namespace="n")
-	assert base.namespace == "n"
-	with pytest.raises(TypeError, match="filters must be an object"):
-		normalize_filter("bad", namespace="n")
-	merged = _merge_filters(KnowledgeFilter(namespace="base", metadata={"a": 1}), {"metadata": {"b": 2}, "source": "s"})
-	assert merged.namespace == "base" and merged.metadata == {"a": 1, "b": 2}
-	assert _tool_filters(
-		{"namespace": "n", "allowed_acl_tags": ["u"], "filters": {"source": "s"}}
-	).allowed_acl_tags == ["u"]
-
-	doc = tmp_path / "doc.md"
-	doc.write_text("alpha plugin search", encoding="utf-8")
-	plugin = KnowledgePlugin()
-	plugin.initialize(
-		{"sources": ["doc.md"], "namespace": "n", "include_trace": True}, PluginContext(workspace=str(tmp_path))
-	)
-	assert plugin.get_tools()[0].name == "knowledge_search"
-	assert plugin.inject_context(None, "alpha").startswith("[相关知识]")
-	assert (await plugin._tool_knowledge_search({"query": ""}, {})).is_error
-	result = await plugin._tool_knowledge_search(
-		{"query": "alpha", "include_trace": True, "filters": {"namespace": "n"}}, {}
-	)
-	assert result.content["results"]
-	assert result.content["trace"]["query"] == "alpha"
 
 
 def test_local_file_ingestion_pipeline_builds_stable_documents(tmp_path):
@@ -393,9 +305,9 @@ def test_filters_require_explicit_acl_list(bad):
 
 
 async def test_index_filters_and_host_supplied_embeddings():
-	store = InMemoryKnowledgeIndexStore(embedding_client=HashEmbeddingClient(dimensions=8))
+	store = ExternalEmbeddingKnowledgeIndex(embedding_client=KeywordEmbedding())
 	doc = KnowledgeDocument("1", "alpha", source="docs/a", metadata={"category": ["public"], "acl_tags": ["reader"]})
-	embedding = (await HashEmbeddingClient(dimensions=8).embed(["alpha"]))[0]
+	embedding = (await KeywordEmbedding().embed(["alpha"]))[0]
 	store.set_documents([doc], [embedding])
 	assert [r.id for r in await store.vector_search("alpha")] == ["1"]
 	store.set_document_embedding("1", embedding)
@@ -410,23 +322,55 @@ async def test_index_filters_and_host_supplied_embeddings():
 		)
 	with pytest.raises(TypeError, match="metadata"):
 		normalize_filter({"metadata": []})
-	store.set_documents([doc])
+	store.set_documents([], [])
 	assert await store.vector_search("alpha") == []
 
 
-async def test_retrieval_empty_results_and_reranking_policy():
-	from axc_agent_engine.plugins.general.context.knowledge.host import KnowledgeSearchResponse, RetrievalTrace
+@pytest.mark.parametrize("separator", [" ", "。", "，", "; "])
+@pytest.mark.parametrize("overlap", [0, 16])
+def test_ingested_chunks_preserve_source_spans(tmp_path, separator, overlap):
+	content = separator.join(f"原文word{index:03d}" for index in range(80))
+	path = tmp_path / "source.txt"
+	path.write_text(content, encoding="utf-8")
+	chunker = SemanticChunker(max_chunk_size=128, chunk_overlap=overlap)
+	chunks = chunker.chunk_document(content, source=str(path), title=path.name)
+	result = LocalFileIngestionPipeline(chunker=chunker, workspace=str(tmp_path)).ingest([path.name])
+	assert not result.errors and len(chunks) > 1
+	assert [doc.text for doc in result.documents] == [chunk.content_with_context for chunk in chunks]
+	covered = set()
+	for chunk in chunks:
+		start = content.index(chunk.content)
+		covered.update(range(start, start + len(chunk.content)))
+	assert all(index in covered for index, character in enumerate(content) if not character.isspace())
+	assert path.read_text(encoding="utf-8") == content
 
-	assert KnowledgeSearchResponse([]).to_dict() == {"results": [], "ranked": False, "metadata": {}}
-	trace = RetrievalTrace(query="absent")
-	assert KnowledgeSearchResponse([], trace).to_dict()["trace"]["returned_count"] == 0
-	doc = RetrievalResult("id", "alpha", 1, "bm25")
-	empty_reranker = LLMReranker(FakeLLM(""))
-	assert await empty_reranker.rerank("alpha", [], 1) == []
-	assert await CascadeReranker([empty_reranker]).rerank("alpha", [doc], 1) == [doc]
-	ranked = await CascadeReranker([empty_reranker, ScoreReranker()]).rerank("alpha", [doc], 1)
-	assert ranked[0].retrieval.endswith("+rerank")
-	rewriter = LLMQueryRewriter(FakeLLM(""))
-	assert await rewriter.rewrite("") == []
-	assert await rewriter.rewrite("original") == ["original"]
-	assert await HybridRetriever([]).search("absent") == []
+
+def test_directory_ingestion_rejects_symlink_outside_workspace(tmp_path):
+	workspace = tmp_path / "workspace"
+	workspace.mkdir()
+	outside = tmp_path / "outside.txt"
+	outside.write_text("outside secret", encoding="utf-8")
+	(workspace / "linked.txt").symlink_to(outside)
+	(workspace / "local.txt").write_text("local content", encoding="utf-8")
+	result = LocalFileIngestionPipeline(workspace=str(workspace)).ingest(["."])
+	assert len(result.errors) == 1 and "outside workspace" in result.errors[0]
+	assert result.sources == [str(workspace / "local.txt")]
+	assert len(result.documents) == 1 and "outside secret" not in result.documents[0].text
+	assert outside.read_text(encoding="utf-8") == "outside secret"
+
+
+def test_ingestion_reports_source_disappearing_before_metadata(tmp_path, monkeypatch):
+	from axc_agent_engine.plugins.general.context.knowledge._support import ingestion
+
+	path = tmp_path / "removed.txt"
+	path.write_text("readable before metadata", encoding="utf-8")
+	metadata = ingestion._base_metadata
+
+	def disappear(source):
+		path.unlink()
+		return metadata(source)
+
+	monkeypatch.setattr(ingestion, "_base_metadata", disappear)
+	result = LocalFileIngestionPipeline(workspace=str(tmp_path)).ingest([path.name])
+	assert not result.documents and not result.sources
+	assert len(result.errors) == 1 and path.name in result.errors[0]

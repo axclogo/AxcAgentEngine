@@ -1,5 +1,4 @@
-"""Host-invoked annotation matcher for eval/reference-answer short-circuiting.
-宿主调用的标注匹配器，用于评测或参考答案短路。"""
+"""Host-invoked annotation matcher for eval/reference-answer short-circuiting. 宿主调用的标注匹配器，用于评测或参考答案短路。"""
 
 from __future__ import annotations
 
@@ -18,8 +17,7 @@ if TYPE_CHECKING:
 
 @dataclass
 class AnnotationMatch:
-	"""One matched annotation reply.
-	一条匹配到的标注回复。"""
+	"""One matched annotation reply. 一条匹配到的标注回复。"""
 
 	reply: AnnotationReply
 	score: float
@@ -28,8 +26,7 @@ class AnnotationMatch:
 
 
 class AnnotationMatcher:
-	"""Matches user input against AnnotationStore without touching Agent runtime.
-	在不触碰 Agent runtime 的前提下，把用户输入匹配到 AnnotationStore。"""
+	"""Match annotations without changing Agent runtime. 匹配标注，不改变 Agent 运行时。"""
 
 	def __init__(
 		self,
@@ -42,14 +39,12 @@ class AnnotationMatcher:
 		self._threshold = threshold
 
 	async def match(self, query: str, threshold: float | None = None) -> AnnotationMatch | None:
-		"""Return the best matching annotation above threshold.
-		返回超过阈值的最佳标注匹配。"""
+		"""Return the best matching annotation above threshold. 返回超过阈值的最佳标注匹配。"""
 		matches = await self.match_all(query, top_k=1, threshold=threshold)
 		return matches[0] if matches else None
 
 	async def match_all(self, query: str, top_k: int = 5, threshold: float | None = None) -> list[AnnotationMatch]:
-		"""Return exact matches, otherwise use the configured vector or lexical scorer.
-		先匹配精确文本，再使用配置的向量或词法评分。"""
+		"""Return exact matches, otherwise use the configured vector or lexical scorer. 先匹配精确文本，再使用配置的向量或词法评分。"""
 		if not query.strip():
 			return []
 		replies = await self._store.list_replies()

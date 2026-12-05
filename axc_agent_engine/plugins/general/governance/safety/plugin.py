@@ -3,10 +3,13 @@
 import logging
 import re
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 from axc_agent_engine.extensions.base import BasePlugin
+from axc_agent_engine.extensions.errors import ProviderContractError
+from axc_agent_engine.extensions.tool_output import ToolOutput
 from axc_agent_engine.kernel import load_manifest
 from axc_agent_engine.plugins.general.governance.safety.config_schema import SAFETY_CONFIG_SCHEMA
 
@@ -34,15 +37,12 @@ PII_PATTERNS = {
 	"bank_card": (r"(?<!\d)\d{16,19}(?!\d)", lambda m: m[:4] + " **** **** " + m[-4:]),
 }
 
-INPUT_MAX_LENGTH = 30000
-
 
 class SafetyPlugin(BasePlugin):
-	"""Clean input and detect prompt injections.
-	安全防护 — 输入清洗(transform_messages) + 注入检测(pre_llm_call) + 输出脱敏(post_tool_call)"""
+	"""Apply configured input filtering and output masking. 按配置过滤输入并脱敏输出。"""
 
 	manifest = load_manifest(Path(__file__).with_name("manifest.json"), entrypoint="behavior")
-	priority = 10
+	priority = 0
 	config_schema = SAFETY_CONFIG_SCHEMA
 	tool_declarations = ()
 	capability_declarations = ()
@@ -53,8 +53,7 @@ class SafetyPlugin(BasePlugin):
 		self._input_sanitize = config.get("input_sanitize", True)
 
 	async def transform_messages(self, messages: list, exec_ctx: Any = None, current_message: str = "") -> list:
-		"""Clean model input before the request hooks run.
-		只做输入清洗，不做注入检测（注入检测在 pre_llm_call 中）"""
+		"""Sanitize before request hooks; injection detection runs later. 请求钩子前先清洗，随后执行注入检测。"""
 		if not messages or not self._input_sanitize:
 			return messages
 		return self._sanitize_latest_user(messages)
@@ -89,15 +88,23 @@ class SafetyPlugin(BasePlugin):
 	) -> Any:
 		if not self._pii_masking:
 			return result
-		# PII masking on ToolOutput content 遮蔽工具结果中的个人信息。
-		from axc_agent_engine.extensions.tool_output import ToolOutput
-
-		if isinstance(result, ToolOutput):
-			if isinstance(result.content, str):
-				result.content = _mask_pii(result.content)
-			if result.summary:
-				result.summary = _mask_pii(result.summary)
-		return result
+		if not isinstance(result, ToolOutput):
+			return result
+		content = _mask_value(result.content)
+		if result.context_records and (
+			content != result.content or _mask_value(result.context_records) != result.context_records
+		):
+			raise ProviderContractError("PII masking cannot rewrite protected context records; redact at the source")
+		metadata = dict(result.metadata)
+		if "durable_summary" in metadata:
+			metadata["durable_summary"] = _mask_pii(result.durable_summary())
+		return replace(
+			result,
+			content=content,
+			summary=_mask_pii(result.summary),
+			llm_view=_mask_pii(result.llm_view),
+			metadata=metadata,
+		)
 
 	def _sanitize_latest_user(self, messages: list) -> list:
 		for i in range(len(messages) - 1, -1, -1):
@@ -140,3 +147,14 @@ def _mask_pii(text: str) -> str:
 
 		text = re.sub(pattern, mask_match, text)
 	return text
+
+
+def _mask_value(value: Any) -> Any:
+	"""Mask textual payload values without changing data structure. 保持数据结构并脱敏文本载荷值。"""
+	if isinstance(value, str):
+		return _mask_pii(value)
+	if isinstance(value, dict):
+		return {key: _mask_value(item) for key, item in value.items()}
+	if isinstance(value, list):
+		return [_mask_value(item) for item in value]
+	return value

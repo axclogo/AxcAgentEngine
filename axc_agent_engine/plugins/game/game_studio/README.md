@@ -18,7 +18,7 @@ There is no new reasoning loop: POR plans, ReAct/CodeAct operates, EO verifies a
 
 ## Code-only composition
 
-The host creates an exclusive B-project root, its own stores, command executor and optional browser. `project_plugin(store)`, `runtime_plugin(root, driver, commands)`, `interaction_plugin(driver, root)`, `godot_plugin(executable, root)`, `game_data_plugin(store)` and `release_plugin(root, publisher)` are explicitly supplied to `create_host(runtime_plugins=...)`. Each owning `host.py` defines its public exports. See the complete composition in the [Chinese guide](README.zh-CN.md#纯代码装配); it performs no application launch.
+The host creates an exclusive application root, its own stores, command executor and optional browser. `project_plugin(store)`, `runtime_plugin(root, driver, commands)`, `interaction_plugin(driver, root)`, `godot_plugin(executable, root)`, `game_data_plugin(store)` and `release_plugin(root, publisher)` are explicitly supplied to `create_host(runtime_plugins=...)`. Each owning `host.py` defines its public exports. See the complete composition in the [Chinese guide](README.zh-CN.md#纯代码装配); it performs no application launch.
 
 Omit interaction_test if no browser is needed. Godot requires only RUNTIME. Scope shutdown releases owned sessions/processes; stores, browser and publishing clients remain host-owned. The host closes these after engine consumers stop. LocalProcessDriver is POSIX; Windows requires an injected process-tree driver. Arbitrary application execution is not a security sandbox.
 
@@ -50,6 +50,8 @@ godot_verifier/GODOT_RULE_SCHEMA independently reruns the contract's native plan
 
 ## Dependencies, ownership and validation
 
-Identity, entrypoints and service requirements are declared in [manifest.json](manifest.json); there are no hard plugin dependencies. No defaults, frozen existing APIs, kernel, global documents or model/key ownership change. Public-contract boundary tests add only the new modules.
+Identity, entrypoints and service requirements are declared in [manifest.json](manifest.json); there are no hard plugin dependencies. Runtime composition remains explicit; models, credentials and external resources remain host-owned.
 
-Playwright and its recording FFmpeg resource are optional host dependencies; Godot/templates/package managers/platform SDKs are explicit host resources. Pure Python checks use injected test ports: `pytest tests/game_studio/test_sources.py tests/game_studio/test_offline.py tests/game_studio/test_data_release.py`. Actual process/browser/Godot suites are separate and need explicit execution permission and corresponding environment variables. Offline tests do not accept real engine behavior, visual quality, export targets or hosting. This development task respects the user's prohibition on application launches and leaves those acceptance paths unexecuted. Cross-component assessment instructions are in [INTEGRATION_REVIEW.txt](INTEGRATION_REVIEW.txt).
+Playwright and its recording FFmpeg resource are optional host dependencies; Godot/templates/package managers/platform SDKs are explicit host resources. Pure Python checks use injected test ports: `pytest tests/game_studio/test_sources.py tests/game_studio/test_offline.py tests/game_studio/test_data_release.py`. Actual process/browser/Godot suites are separate and need explicit execution permission and corresponding environment variables. Offline tests do not accept real engine behavior, visual quality, export targets or hosting. Execution requires host authorization and the corresponding installed resources.
+
+[Web game example](../../../../examples/17_web_game/README.md) · [Godot example](../../../../examples/18_godot/README.md)

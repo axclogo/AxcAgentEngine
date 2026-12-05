@@ -1,3 +1,5 @@
+from tests.knowledge import KeywordEmbedding
+
 """Preserve knowledge indexes when host resources fail. 宿主资源失败时保留一致的知识索引。"""
 
 import pytest
@@ -6,7 +8,6 @@ from axc_agent_engine.host import (
 	AgentModels,
 	InvalidArgumentError,
 	KnowledgePlugin,
-	MissingServiceError,
 	PluginRegistry,
 	ProviderContractError,
 	ReActPlugin,
@@ -14,8 +15,7 @@ from axc_agent_engine.host import (
 	create_host,
 )
 from axc_agent_engine.plugins.general.context.knowledge.host import (
-	HashEmbeddingClient,
-	InMemoryKnowledgeIndexStore,
+	ExternalEmbeddingKnowledgeIndex,
 	KnowledgeDocument,
 )
 from tests.docs.models import ScriptedModel, tool
@@ -33,33 +33,21 @@ class ControlledEmbedding:
 			raise self.error
 		if self.override is not None:
 			return self.override
-		return await HashEmbeddingClient().embed(texts)
+		return await KeywordEmbedding().embed(texts)
 
 
-async def test_vector_queries_require_explicit_embedding_but_plain_bm25_does_not():
-	index = InMemoryKnowledgeIndexStore()
-	assert await index.vector_search("Mercury") == []
-	document = KnowledgeDocument("planet", "Mercury observations")
-	index.set_documents([document])
-	assert (await index.search("Mercury"))[0].id == "planet"
-	with pytest.raises(MissingServiceError, match="embedding_client"):
-		await index.vector_search("Mercury")
-	embeddings = await HashEmbeddingClient().embed([document.text])
-	index.set_documents([document], embeddings)
-	with pytest.raises(MissingServiceError, match="embedding_client"):
-		await index.search("Mercury")
-	explicit = InMemoryKnowledgeIndexStore(embedding_client=HashEmbeddingClient())
-	explicit.set_documents([document], embeddings)
-	assert (await explicit.vector_search("Mercury"))[0].id == "planet"
-	await index.upsert_documents([KnowledgeDocument("planet", "Venus observations")])
-	assert (await index.search("Venus"))[0].text == "Venus observations"
+def test_external_mode_requires_embedding_client():
+	with pytest.raises(TypeError):
+		ExternalEmbeddingKnowledgeIndex()
+	with pytest.raises(TypeError, match="embedding client"):
+		ExternalEmbeddingKnowledgeIndex(None)
 
 
 @pytest.mark.parametrize("operation", ["set", "upsert"])
 @pytest.mark.parametrize("count", [0, 1, 3])
 async def test_supplied_vector_count_rejected_before_index_changes(operation, count):
 	embedding = ControlledEmbedding()
-	index = InMemoryKnowledgeIndexStore(embedding_client=embedding)
+	index = ExternalEmbeddingKnowledgeIndex(embedding_client=embedding)
 	await index.add_documents([KnowledgeDocument("saved", "Original receipt")])
 	documents = [KnowledgeDocument("one", "first"), KnowledgeDocument("two", "second")]
 	with pytest.raises(InvalidArgumentError, match="one vector per document"):
@@ -75,7 +63,7 @@ async def test_supplied_vector_count_rejected_before_index_changes(operation, co
 @pytest.mark.parametrize("failure", ["io", "short", "extra"])
 async def test_failed_embedding_update_keeps_old_index_queryable_and_recovery_visible_to_agent(tmp_path, failure):
 	embedding = ControlledEmbedding()
-	index = InMemoryKnowledgeIndexStore(embedding_client=embedding)
+	index = ExternalEmbeddingKnowledgeIndex(embedding_client=embedding)
 	await index.add_documents([KnowledgeDocument("planet", "Mercury observations Thursday")])
 	original = OSError("embedding backend unavailable")
 	embedding.error = original if failure == "io" else None
@@ -94,7 +82,7 @@ async def test_failed_embedding_update_keeps_old_index_queryable_and_recovery_vi
 	path = tmp_path / "reader.yaml"
 	path.write_text(
 		"name: reader\nruntime: {allowed_capabilities: [knowledge_read]}\n"
-		"plugins: {react: {enabled: true}, knowledge: {enabled: true}}"
+		"plugins: {react: {enabled: true}, knowledge: {enabled: true, mode: External-Embedding}}"
 	)
 	model = ScriptedModel(
 		[
@@ -121,7 +109,7 @@ async def test_failed_embedding_update_keeps_old_index_queryable_and_recovery_vi
 @pytest.mark.parametrize("vectors", [[], [[1.0], [2.0]]])
 async def test_query_embedding_count_must_match_the_single_query(vectors):
 	embedding = ControlledEmbedding()
-	index = InMemoryKnowledgeIndexStore(embedding_client=embedding)
+	index = ExternalEmbeddingKnowledgeIndex(embedding_client=embedding)
 	await index.add_documents([KnowledgeDocument("planet", "Mercury observations")])
 	embedding.override = vectors
 	with pytest.raises(ProviderContractError, match="one vector per query"):

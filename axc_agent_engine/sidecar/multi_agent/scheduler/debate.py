@@ -1,6 +1,4 @@
-"""DebateScheduler — 正反方交替发言。
-DebateScheduler — alternates pro and con speakers.
-"""
+"""DebateScheduler — 正反方交替发言。 DebateScheduler — alternates pro and con speakers."""
 
 from __future__ import annotations
 
@@ -11,13 +9,10 @@ if TYPE_CHECKING:
 
 
 class DebateScheduler:
-	"""Alternates pro and con speakers.
-	正方和反方交替发言。"""
+	"""Alternates pro and con speakers. 正方和反方交替发言。"""
 
 	def __init__(self, agents: list, judge: object | None = None) -> None:
-		"""agents 列表中，偶数索引为正方，奇数索引为反方。
-		In the agents list, even indices are pro and odd indices are con.
-		"""
+		"""agents 列表中，偶数索引为正方，奇数索引为反方。 In the agents list, even indices are pro and odd indices are con."""
 		if len(agents) < 2:
 			raise ValueError("辩论模式至少需要 2 个 Agent")
 		self._pro = [agents[i] for i in range(0, len(agents), 2)]
@@ -25,8 +20,7 @@ class DebateScheduler:
 		self._judge = judge
 
 	def steps_per_round(self, agents: list) -> int:
-		"""Pro plus con equals two steps per round.
-		正方 + 反方 = 2 步 = 1 轮。"""
+		"""Pro plus con equals two steps per round. 正方 + 反方 = 2 步 = 1 轮。"""
 		return 2
 
 	def select_speakers(self, ctx: SharedContext, agents: list, step: int) -> list:

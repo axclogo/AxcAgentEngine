@@ -1,3 +1,5 @@
+from tests.knowledge import KeywordEmbedding
+
 """Plugin host resources through actual Agent execution. 通过真实 Agent 执行验证插件宿主资源。"""
 
 import sys
@@ -8,7 +10,6 @@ from axc_agent_engine.host import (
 	AgentModels,
 	HostServices,
 	KnowledgePlugin,
-	PluginInitError,
 	PluginRegistry,
 	ReActPlugin,
 	RunOptions,
@@ -19,11 +20,10 @@ from axc_agent_engine.plugins.general.context.knowledge.host import (
 	Chunk,
 	DocumentParser,
 	EmbeddingClient,
-	HashEmbeddingClient,
+	ExternalEmbeddingKnowledgeIndex,
 	IngestionResult,
-	InMemoryKnowledgeIndexStore,
 	KnowledgeFilter,
-	KnowledgeIndexStore,
+	KnowledgeIndex,
 	KnowledgeSearchRequest,
 	LocalFileIngestionPipeline,
 	PdfDocumentParser,
@@ -64,10 +64,10 @@ async def test_public_ingestion_index_mount_search_and_host_close(tmp_path):
 	pipeline = LocalFileIngestionPipeline(chunker, [parser], str(tmp_path), "science")
 	result: IngestionResult = pipeline.ingest(["guide.md"])
 	assert not result.errors and len(result.documents) == 1
-	embedding: EmbeddingClient = HashEmbeddingClient()
+	embedding: EmbeddingClient = KeywordEmbedding()
 	rewriter: QueryRewriter = HostQueryRewriter()
 	reranker: Reranker = HostReranker()
-	index: KnowledgeIndexStore = InMemoryKnowledgeIndexStore(embedding, reranker, rewriter)
+	index: KnowledgeIndex = ExternalEmbeddingKnowledgeIndex(embedding, reranker, rewriter)
 	await index.add_documents(result.documents)
 	request = KnowledgeSearchRequest("Mercury", filters=KnowledgeFilter(namespace="science"), include_trace=True)
 	response = await index.search_with_trace(request)
@@ -78,7 +78,7 @@ async def test_public_ingestion_index_mount_search_and_host_close(tmp_path):
 	path = tmp_path / "agent.yaml"
 	path.write_text(
 		"name: reader\nruntime: {allowed_capabilities: [knowledge_read]}\n"
-		"plugins: {react: {enabled: true}, knowledge: {enabled: true}}"
+		"plugins: {react: {enabled: true}, knowledge: {enabled: true, mode: External-Embedding}}"
 	)
 	model = ScriptedModel([[tool("knowledge_search", {"query": "Mercury"})], "Thursday"])
 	try:
@@ -109,22 +109,6 @@ async def test_unavailable_source_parser_prevents_partial_agent_initialization(t
 		with pytest.raises(RuntimeError, match="Install PyMuPDF") as failure:
 			PdfDocumentParser().parse(str(tmp_path / source))
 		assert isinstance(failure.value.__cause__, ImportError)
-	registry = PluginRegistry()
-	registry.register_plugins([ReActPlugin, KnowledgePlugin])
-	host = create_host(plugin_registry=registry)
-	path = tmp_path / "agent.yaml"
-	path.write_text(
-		f"name: reader\nruntime: {{workspace: {str(tmp_path)!r}}}\nplugins:\n"
-		f"  react: {{enabled: true}}\n  knowledge: {{enabled: true, sources: [valid.md, {source}]}}"
-	)
-	model = ScriptedModel([])
-	try:
-		with pytest.raises(PluginInitError, match="knowledge source load failed") as failure:
-			await host.load_agent_template(path).instantiate(models=AgentModels(default=model))
-		assert isinstance(failure.value.__cause__, RuntimeError)
-		assert host.list_agents() == [] and model.requests == []
-	finally:
-		await host.close()
 
 
 class Catalog:

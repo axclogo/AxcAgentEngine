@@ -67,7 +67,8 @@ async def test_wait_timeout_is_explicit_without_cancelling_execution(service):
 
 async def test_scheduler_isolates_provider_failure_and_persists_unknown_state(service):
 	async def stream(*args, **kwargs):
-		raise RuntimeError("provider broken")
+		if kwargs["options"].metadata["task_id"] == "task":
+			raise RuntimeError("provider broken")
 		yield await submitted_event(response())
 
 	runtime = TaskRuntime(resources(service.store), AgentTaskExecutor(lambda name: SimpleNamespace(stream_run=stream)))
@@ -79,6 +80,11 @@ async def test_scheduler_isolates_provider_failure_and_persists_unknown_state(se
 				await asyncio.sleep(0.01)
 		assert not worker.done()
 		assert (await runtime.get_task("task")).attempts[-1].error == "provider broken"
+		await runtime.submit_task(contract("next"), "next")
+		async with asyncio.timeout(3):
+			while (await runtime.get_task("next")).status != TaskStatus.ACCEPTED or runtime._running:
+				await asyncio.sleep(0.01)
+		assert not worker.done()
 	finally:
 		await runtime.close()
 		await worker

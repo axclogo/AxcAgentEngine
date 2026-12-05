@@ -1,6 +1,4 @@
-"""StopCondition Protocol — 终止条件。
-StopCondition Protocol — stopping condition.
-"""
+"""StopCondition Protocol — 终止条件。 StopCondition Protocol — stopping condition."""
 
 from __future__ import annotations
 
@@ -11,10 +9,8 @@ if TYPE_CHECKING:
 
 
 class StopCondition(Protocol):
-	"""Stopping condition protocol.
-	终止条件协议。"""
+	"""Stopping condition protocol. 终止条件协议。"""
 
 	async def should_stop(self, ctx: SharedContext, round_num: int) -> tuple[bool, str]:
-		"""Return (should_stop, reason).
-		返回 (should_stop, reason)。"""
+		"""Return (should_stop, reason). 返回 (should_stop, reason)。"""
 		...

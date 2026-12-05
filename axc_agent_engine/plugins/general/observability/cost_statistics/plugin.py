@@ -17,15 +17,7 @@ from axc_agent_engine.plugins.general.observability.cost_statistics.declarations
 )
 
 if TYPE_CHECKING:
-	from axc_agent_engine.extensions.context import PluginContext
 	from axc_agent_engine.extensions.execution import ExecutionContext
-
-
-def _to_int(value: Any, default: int = 0) -> int:
-	try:
-		return max(0, int(value))
-	except (TypeError, ValueError):
-		return default
 
 
 class CostStatisticsPlugin(BasePlugin):
@@ -34,9 +26,6 @@ class CostStatisticsPlugin(BasePlugin):
 	config_schema = COST_STATISTICS_CONFIG_SCHEMA
 	tool_declarations = TOOL_DECLARATIONS
 	capability_declarations = CAPABILITY_DECLARATIONS
-
-	def initialize(self, config: dict, plugin_ctx: PluginContext) -> None:
-		super().initialize(config, plugin_ctx)
 
 	def get_tools(self) -> list[ToolDefinition]:
 		return [
@@ -62,21 +51,12 @@ class CostStatisticsPlugin(BasePlugin):
 	) -> None:
 		"""Record one LLM call token sample. 记录一次模型调用的用量样本。"""
 		usage = response.get("usage", {})
-		input_tokens = _to_int(usage.get("input_tokens", 0))
-		output_tokens = _to_int(usage.get("output_tokens", 0))
-		if input_tokens == 0 and output_tokens == 0:
-			self._sync_summary(exec_ctx)
-			return
+		input_tokens = usage.get("input_tokens", 0)
+		output_tokens = usage.get("output_tokens", 0)
 		state = self._state(exec_ctx)
-		state["input_tokens"] = _to_int(state.get("input_tokens", 0)) + input_tokens
-		state["output_tokens"] = _to_int(state.get("output_tokens", 0)) + output_tokens
+		state["input_tokens"] = state["input_tokens"] + input_tokens
+		state["output_tokens"] = state["output_tokens"] + output_tokens
 		self._sync_summary(exec_ctx)
-
-	async def post_tool_call(
-		self, exec_ctx: ExecutionContext, tool_name: str, arguments: dict, result: ToolOutput, duration_ms: int
-	) -> ToolOutput:
-		"""Record tool call count for usage observability. 记录工具调用次数。"""
-		return result
 
 	async def _cost_statistics(self, args: dict, context: dict) -> ToolOutput:
 		exec_ctx = context.get("exec_ctx")
@@ -96,8 +76,8 @@ class CostStatisticsPlugin(BasePlugin):
 
 	def _sync_summary(self, exec_ctx: ExecutionContext) -> dict[str, Any]:
 		state = self._state(exec_ctx)
-		input_tokens = _to_int(state.get("input_tokens", 0))
-		output_tokens = _to_int(state.get("output_tokens", 0))
+		input_tokens = state["input_tokens"]
+		output_tokens = state["output_tokens"]
 		summary = {
 			"input_tokens": input_tokens,
 			"output_tokens": output_tokens,

@@ -6,6 +6,7 @@ import json
 import math
 import os
 import shutil
+from multiprocessing.process import BaseProcess
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -20,11 +21,13 @@ class FFmpegProcessor(ImageProcessing, ArchiveProcessing):
 		self.root = root.resolve(strict=True)
 		if not self.root.is_dir() or timeout <= 0:
 			raise ValueError("An existing workspace directory and positive timeout are required")
-		self._ffmpeg, self._ffprobe = shutil.which(ffmpeg), shutil.which(ffprobe)
-		if self._ffmpeg is None or self._ffprobe is None:
+		ffmpeg_path, ffprobe_path = shutil.which(ffmpeg), shutil.which(ffprobe)
+		if ffmpeg_path is None or ffprobe_path is None:
 			raise FileNotFoundError("FFmpeg and ffprobe must be installed explicitly by the host")
+		self._ffmpeg, self._ffprobe = ffmpeg_path, ffprobe_path
 		self._timeout, self._gate = timeout, asyncio.Semaphore(1)
 		self._processes: set[asyncio.subprocess.Process] = set()
+		self._workers: set[BaseProcess] = set()
 		self._closed = False
 
 	def _path(self, value: str, *, output: bool = False) -> Path:
@@ -44,17 +47,23 @@ class FFmpegProcessor(ImageProcessing, ArchiveProcessing):
 	async def _command(self, arguments: list[str]) -> bytes:
 		if self._closed:
 			raise RuntimeError("Media processor is closed")
-		process = await asyncio.create_subprocess_exec(
-			*arguments, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
+		launch = asyncio.create_task(
+			asyncio.create_subprocess_exec(*arguments, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
 		)
-		self._processes.add(process)
+		process = None
 		try:
+			process = await asyncio.shield(launch)
+			self._processes.add(process)
+			if self._closed:
+				raise RuntimeError("Media processor is closed")
 			async with asyncio.timeout(self._timeout):
 				stdout, stderr = await process.communicate()
 			if process.returncode:
 				raise RuntimeError(f"Media command failed ({process.returncode}): {stderr.decode(errors='replace')}")
 			return stdout
 		finally:
+			if process is None:
+				process = await launch
 			if process.returncode is None:
 				process.kill()
 			await process.wait()
@@ -114,8 +123,7 @@ class FFmpegProcessor(ImageProcessing, ArchiveProcessing):
 		if abs(rotation) % 180 == 90:
 			width, height = height, width
 		duration = float(data.get("format", {}).get("duration", 0))
-		with path.open("rb") as source:
-			digest = hashlib.file_digest(source, "sha256").hexdigest()
+		digest = await self._digest(path)
 		return MediaInfo(
 			path=str(path),
 			sha256=digest,
@@ -129,6 +137,16 @@ class FFmpegProcessor(ImageProcessing, ArchiveProcessing):
 	async def probe(self, path: str) -> MediaInfo:
 		async with self._gate:
 			return await self._probe(self._path(path))
+
+	async def _digest(self, path: Path) -> str:
+		digest = hashlib.sha256()
+		with path.open("rb") as source:
+			while block := source.read(1024 * 1024):
+				if self._closed:
+					raise RuntimeError("Media processor is closed")
+				digest.update(block)
+				await asyncio.sleep(0)
+		return digest.hexdigest()
 
 	def _publish(self, source: Path, target: Path, info: MediaInfo) -> MediaInfo:
 		with source.open("rb") as stream:
@@ -340,6 +358,9 @@ class FFmpegProcessor(ImageProcessing, ArchiveProcessing):
 
 	async def close(self) -> None:
 		self._closed = True
+		for worker in tuple(self._workers):
+			if worker.is_alive():
+				worker.kill()
 		for process in tuple(self._processes):
 			if process.returncode is None:
 				process.kill()

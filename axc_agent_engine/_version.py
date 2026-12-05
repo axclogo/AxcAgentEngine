@@ -1,4 +1,3 @@
-"""Package version.
-中文：包版本号。"""
+"""Package version. 包版本号。"""
 
-__version__ = "3.4.0"
+__version__ = "4.0.0"

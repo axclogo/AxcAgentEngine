@@ -8,7 +8,7 @@ from uuid import uuid4
 
 from axc_agent_engine.extensions.errors import StateConflictError
 
-from .contracts import TestEvidence
+from .contracts import InteractionSession, TestEvidence
 
 
 def check(assertion, observation):
@@ -32,8 +32,11 @@ class InteractionService:
 			raise ValueError("max_sessions must be positive")
 		self.driver, self.root, self.limit = driver, root.resolve(), max_sessions
 		self.root.mkdir(parents=True, exist_ok=True)
-		self.sessions, self.timers, self.calls = {}, {}, set()
-		self.expired = set()
+		self.sessions: dict[str, InteractionSession] = {}
+		self.timers: dict[str, asyncio.Task] = {}
+		self.calls: set[asyncio.Task] = set()
+		self._closing: dict[str, asyncio.Task] = {}
+		self.expired: set[str] = set()
 		self.closed = False
 
 	async def open(self, spec):
@@ -42,10 +45,11 @@ class InteractionService:
 		if len(self.sessions) + len(self.calls) >= self.limit:
 			raise StateConflictError("Interaction session limit reached")
 		call = asyncio.current_task()
-		self.calls.add(call)
+		assert call is not None
 		identifier = uuid4().hex
 		folder = self.root / identifier
 		folder.mkdir()
+		self.calls.add(call)
 		try:
 			self.sessions[identifier] = await self.driver.open(spec, folder)
 			self.timers[identifier] = asyncio.create_task(self._expire(identifier, spec.lifetime))
@@ -66,6 +70,8 @@ class InteractionService:
 			raise RuntimeError("Interaction service closed")
 		if identifier in self.expired:
 			raise TimeoutError(f"Interaction session expired: {identifier}")
+		if identifier in self._closing:
+			raise StateConflictError("Interaction session is closing")
 		return self.sessions[identifier]
 
 	async def inspect(self, session_id, *, state=False):
@@ -102,26 +108,36 @@ class InteractionService:
 	async def end(self, session_id):
 		if not session_id.isalnum():
 			raise ValueError("Invalid session ID")
-		closed_file = self.root / session_id / "closed.json"
 		if session_id not in self.sessions:
-			return json.loads(closed_file.read_text())
-		session = self.sessions[session_id]
-		timer = self.timers[session_id]
-		if timer is not asyncio.current_task():
-			timer.cancel()
-			await asyncio.gather(timer, return_exceptions=True)
-		async with session.lock:
-			if session_id not in self.sessions:
-				return json.loads(closed_file.read_text())
-			result = await session.close()
-			closed_file.write_text(json.dumps(result))
-			self.sessions.pop(session_id)
-			self.timers.pop(session_id)
+			return json.loads((self.root / session_id / "closed.json").read_text())
+		closing = self._closing.get(session_id)
+		if closing is None or closing.done():
+			closing = asyncio.create_task(self._close_session(session_id))
+			self._closing[session_id] = closing
+		cancelled = False
+		while not closing.done():
+			try:
+				await asyncio.shield(closing)
+			except asyncio.CancelledError:
+				cancelled = True
+		result = closing.result()
+		self._closing.pop(session_id, None)
+		if cancelled:
+			raise asyncio.CancelledError
+		return result
+
+	async def _close_session(self, session_id):
+		"""Close outside action locks so the driver can abort blocked work. 不等待操作锁，让驱动直接终止阻塞工作。"""
+		result = await self.sessions[session_id].close()
+		(self.root / session_id / "closed.json").write_text(json.dumps(result))
+		self.sessions.pop(session_id)
+		self.timers.pop(session_id).cancel()
 		return result
 
 	async def test(self, plan):
 		identifier = await self.open(plan.session)
-		checks, observations, captures = [], [], []
+		checks: list[dict] = []
+		observations, captures = [], []
 		try:
 			for index, step in enumerate(plan.steps):
 				if step.action is not None:

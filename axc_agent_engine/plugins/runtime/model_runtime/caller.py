@@ -117,8 +117,7 @@ class StreamUsageReporter:
 
 
 class LLMCaller:
-	"""Call the model with hooks, timing and fallback.
-	封装 LLM 调用：fallback 切换、计时、pre/post hook。"""
+	"""Call the model with hooks, timing and fallback. 封装 LLM 调用：fallback 切换、计时、pre/post hook。"""
 
 	def __init__(
 		self,
@@ -137,8 +136,7 @@ class LLMCaller:
 		tools: list[dict] | None,
 		stream_sink: StreamSink | None = None,
 	) -> tuple[dict, list[Event]]:
-		"""Choose streaming or buffered output from the run configuration.
-		统一入口：按 ctx.config.stream 分发到流式或非流式调用。"""
+		"""Choose streaming or buffered output from the run configuration. 统一入口：按 ctx.config.stream 分发到流式或非流式调用。"""
 		messages, tools = self._pm.apply_pre_llm_call(ctx, messages, tools)
 		messages = _provider_messages(messages)
 		from axc_agent_engine.extensions.execution_hooks import current_execution_hooks
@@ -175,8 +173,7 @@ class LLMCaller:
 		messages: list[dict],
 		tools: list[dict] | None,
 	) -> tuple[dict, list[Event]]:
-		"""Run a buffered request with retries and fallback.
-		带重试和 fallback 的非流式调用。"""
+		"""Run a buffered request with retries and fallback. 带重试和 fallback 的非流式调用。"""
 		kwargs = self._build_kwargs(ctx, tools)
 
 		async def run(client: LLMProvider) -> tuple[dict, list[Event]]:
@@ -194,8 +191,7 @@ class LLMCaller:
 		tools: list[dict] | None,
 		stream_sink: StreamSink | None = None,
 	) -> tuple[dict, list[Event]]:
-		"""Run a streamed request with retries and fallback.
-		带重试和 fallback 的流式调用。"""
+		"""Run a streamed request with retries and fallback. 带重试和 fallback 的流式调用。"""
 		kwargs = self._build_kwargs(ctx, tools)
 
 		async def run(client: LLMProvider) -> tuple[dict, list[Event]]:
@@ -237,8 +233,7 @@ class LLMCaller:
 		stream_sink: StreamSink | None = None,
 		**kwargs,
 	) -> tuple[dict[str, Any], list[Event]]:
-		"""Aggregate provider chunks and forward stream events.
-		通过 StreamAggregator 聚合 LLMStreamChunk，并产生实时 delta 事件。"""
+		"""Aggregate provider chunks and forward stream events. 通过 StreamAggregator 聚合 LLMStreamChunk，并产生实时 delta 事件。"""
 		aggregator = StreamAggregator()
 		aiter = client.stream(messages, tools, context=ModelCallContext("conversation"), **kwargs)
 		emitter = StreamEventEmitter(ctx, stream_sink)
@@ -264,8 +259,7 @@ class LLMCaller:
 		ctx: ExecutionContext,
 		llm_resp: LLMResponse,
 	) -> tuple[dict, list[Event]]:
-		"""Normalize a buffered provider response.
-		处理 provider 返回的标准化 LLMResponse。"""
+		"""Normalize a buffered provider response. 处理 provider 返回的标准化 LLMResponse。"""
 		if llm_resp.usage.input_tokens or llm_resp.usage.output_tokens:
 			ctx.add_usage(llm_resp.usage.input_tokens, llm_resp.usage.output_tokens)
 		events: list[Event] = []
@@ -288,8 +282,7 @@ class LLMCaller:
 		return llm_resp.message.to_dict(), events
 
 	def _build_kwargs(self, ctx: ExecutionContext, tools: list[dict] | None) -> dict:
-		"""Build provider call arguments.
-		构建 LLM 调用参数。"""
+		"""Build provider call arguments. 构建 LLM 调用参数。"""
 		kwargs: dict[str, Any] = {"thinking": ctx.config.thinking}
 		if tools:
 			kwargs["parallel_tool_calls"] = ctx.config.parallel_tool_calls

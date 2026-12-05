@@ -55,25 +55,25 @@ async def test_graph_plugin_exposes_write_tools():
 	assert "graph_delete_relation" in tools
 	assert tools["graph_search"].capability == "graph_read"
 	assert tools["graph_delete_entity"].risk_level == "dangerous"
-	await plugin._tool_upsert_relation(
+	await tools["graph_upsert_relation"].execute(
 		{"source": "Alice", "target": "Acme", "relation_type": "WORKS_AT", "description": "employment"},
 		{},
 	)
-	result = await plugin._tool_graph_search({"query": "Alice", "depth": 1}, {})
+	result = await tools["graph_search"].execute({"query": "Alice", "depth": 1}, {})
 	assert result.content["results"]
-	assert "Graph result: graph_search" in result.context_view()
+	assert "WORKS_AT" in result.context_view() and "employment" in result.context_view()
 	assert result.display_view().startswith('{"results":')
 
 
-def test_graph_plugin_uses_mounted_store_resource():
+async def test_graph_plugin_uses_mounted_store_resource():
 	store = InMemoryGraphStore()
 	store.upsert_entity("Mounted", "concept")
 	plugin = GraphPlugin()
 	plugin.initialize({}, PluginContext(resources={"graph.store": store}))
+	tools = {tool.name: tool for tool in plugin.get_tools()}
 
-	assert plugin._store is store
-	result = plugin._store.search("Mounted")
-	assert result and result[0].entity["name"] == "Mounted"
+	result = await tools["graph_search"].execute({"query": "Mounted"}, {})
+	assert "Mounted" in result.context_view()
 
 
 @pytest.mark.asyncio
@@ -82,14 +82,12 @@ async def test_graph_plugin_can_disable_writes_and_deletes():
 	plugin.initialize(
 		{"allow_writes": False, "allow_deletes": False}, PluginContext(resources={"graph.store": InMemoryGraphStore()})
 	)
+	tools = {tool.name: tool for tool in plugin.get_tools()}
 
-	write_result = await plugin._tool_upsert_entity({"name": "Alice"}, {})
-	delete_result = await plugin._tool_delete_entity({"entity_id": "entity:1"}, {})
-
-	assert write_result.is_error
-	assert "disabled" in write_result.content
-	assert delete_result.is_error
-	assert "disabled" in delete_result.content
+	write = await tools["graph_upsert_entity"].execute({"name": "Alice"}, {})
+	delete = await tools["graph_delete_entity"].execute({"entity_id": "entity:1"}, {})
+	assert write.is_error and "disabled" in write.content
+	assert delete.is_error and "disabled" in delete.content
 
 
 @pytest.mark.asyncio
@@ -99,9 +97,10 @@ async def test_graph_plugin_enforces_type_allowlists():
 		{"allowed_entity_types": ["person"], "allowed_relation_types": ["WORKS_AT"]},
 		PluginContext(resources={"graph.store": InMemoryGraphStore()}),
 	)
+	tools = {tool.name: tool for tool in plugin.get_tools()}
 
-	entity_result = await plugin._tool_upsert_entity({"name": "Acme", "entity_type": "company"}, {})
-	relation_result = await plugin._tool_upsert_relation(
+	entity_result = await tools["graph_upsert_entity"].execute({"name": "Acme", "entity_type": "company"}, {})
+	relation_result = await tools["graph_upsert_relation"].execute(
 		{"source": "Alice", "target": "Acme", "relation_type": "FOUNDED"}, {}
 	)
 
@@ -137,8 +136,10 @@ async def test_graph_plugin_source_errors_raise_on_initialize(tmp_path):
 	)
 	ok = GraphPlugin()
 	ok.initialize({"sources": [str(valid)]}, PluginContext(resources={"graph.store": InMemoryGraphStore()}))
-	status = await ok._tool_status({}, {})
-	reloaded = await ok._tool_reload_sources({"clear_existing": True}, {})
+	status = await next(tool for tool in ok.get_tools() if tool.name == "graph_status").execute({}, {})
+	reloaded = await next(tool for tool in ok.get_tools() if tool.name == "graph_reload_sources").execute(
+		{"clear_existing": True}, {}
+	)
 	assert status.content["entities"] >= 1
 	assert reloaded.is_error
 	assert "mounted graph.store" in reloaded.content
@@ -148,11 +149,12 @@ async def test_graph_plugin_source_errors_raise_on_initialize(tmp_path):
 async def test_graph_plugin_audits_writes_and_syncs_metadata():
 	plugin = GraphPlugin()
 	plugin.initialize({}, PluginContext(resources={"graph.store": InMemoryGraphStore()}))
+	tools = {tool.name: tool for tool in plugin.get_tools()}
 	audit = InMemoryAuditSink()
 	ctx = ExecutionContext(services=ExecutionServices(audit_sink=audit))
 	ctx.state.metadata.update({"agent_name": "agent-a", "session_id": "sess-1"})
 
-	result = await plugin._tool_upsert_entity(
+	result = await tools["graph_upsert_entity"].execute(
 		{"name": "Alice", "entity_type": "person", "description": "Engineer"},
 		{"exec_ctx": ctx},
 	)
@@ -169,9 +171,10 @@ async def test_graph_plugin_externalizes_large_export():
 	store = InMemoryArtifactStore()
 	plugin = GraphPlugin()
 	plugin.initialize({"max_result_bytes": 64}, PluginContext(resources={"graph.store": InMemoryGraphStore()}))
-	await plugin._tool_upsert_relation({"source": "Alice", "target": "Acme", "description": "x" * 200}, {})
+	tools = {tool.name: tool for tool in plugin.get_tools()}
+	await tools["graph_upsert_relation"].execute({"source": "Alice", "target": "Acme", "description": "x" * 200}, {})
 
-	result = await plugin._tool_export({}, {"artifact_store": store})
+	result = await tools["graph_export"].execute({}, {"artifact_store": store})
 
 	assert not result.is_error
 	assert result.content["externalized"] is True
@@ -183,10 +186,11 @@ async def test_graph_plugin_externalizes_large_export():
 async def test_graph_plugin_limits_search_depth_and_limit():
 	plugin = GraphPlugin()
 	plugin.initialize({"max_depth": 1, "max_limit": 1}, PluginContext(resources={"graph.store": InMemoryGraphStore()}))
-	await plugin._tool_upsert_relation({"source": "Alice", "target": "Acme"}, {})
-	await plugin._tool_upsert_relation({"source": "Bob", "target": "Beta"}, {})
+	tools = {tool.name: tool for tool in plugin.get_tools()}
+	await tools["graph_upsert_relation"].execute({"source": "Alice", "target": "Acme"}, {})
+	await tools["graph_upsert_relation"].execute({"source": "Bob", "target": "Beta"}, {})
 
-	result = await plugin._tool_graph_search({"query": "a", "depth": 99, "limit": 99}, {})
+	result = await tools["graph_search"].execute({"query": "a", "depth": 99, "limit": 99}, {})
 
 	assert result.content["count"] <= 1
 	assert result.content["depth"] == 1

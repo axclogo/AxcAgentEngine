@@ -70,7 +70,7 @@ class RecordTransaction:
 				from axc_agent_engine.plugins.runtime.task_runtime.domain.state import transition
 
 				transition(original, record.status, record.reason)
-		expected = TaskRecord.model_validate_json(previous).state_version + 1 if previous is not None else 1
+		expected = original.state_version + 1 if original is not None else 1
 		if record.state_version != expected:
 			raise TaskConflictError(TaskErrorCode.REVISION_CONFLICT, "Task state version conflict")
 		run_changed = record.reconciliation_runs and (

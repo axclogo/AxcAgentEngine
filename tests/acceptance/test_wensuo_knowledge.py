@@ -8,6 +8,7 @@ import pytest
 from axc_agent_engine.host import AgentModels, KnowledgePlugin, PluginRegistry, ReActPlugin, RunOptions, create_host
 from axc_agent_engine.plugins.general.context.knowledge.host import KnowledgeSearchRequest, WenSuoKnowledgeIndex
 from tests.docs.models import ScriptedModel, tool
+from tests.knowledge import wensuo_models
 
 wensuo = pytest.importorskip("axc_wensuo")
 from axc_wensuo.config import Config, DenseConfig
@@ -24,9 +25,9 @@ async def test_agent_preserves_wensuo_ranking_evidence_failure_and_recovery(tmp_
 		root=root,
 		name="test",
 		index_dir=tmp_path / "index",
-		models_dir=tmp_path / "models",
+		models_dir=wensuo_models(),
 		threads=1,
-		dense=DenseConfig(enabled=False),
+		dense=DenseConfig(enabled=True),
 	)
 	query = "user_id 部署 安装 配置 故障 排查 操作 流程"
 	model = ScriptedModel(
@@ -71,7 +72,8 @@ async def test_agent_preserves_wensuo_ranking_evidence_failure_and_recovery(tmp_
 			assert "Wednesday" in model.requests[-1][0][-1]["content"]
 			(root / "exact.md").unlink()
 			assert await agent.run("删除", options=RunOptions(stream=False)) == "deleted"
-			assert "Results: none" in model.requests[-1][0][-1]["content"]
+			assert "Wednesday" not in model.requests[-1][0][-1]["content"]
+			assert "source=exact.md" not in model.requests[-1][0][-1]["content"]
 			assert '"incomplete": false' in model.requests[-1][0][-1]["content"]
 		finally:
 			await host.close()
@@ -79,7 +81,8 @@ async def test_agent_preserves_wensuo_ranking_evidence_failure_and_recovery(tmp_
 	assert not model.closed
 	async with WenSuoKnowledgeIndex(lambda: wensuo.KnowledgeBase(root, config=config)) as restarted:
 		response = await restarted.search_with_trace(KnowledgeSearchRequest("变更凭证", include_trace=True))
-		assert response.results == [] and not response.metadata["sync_status"]["incomplete"]
+		assert all(hit.source != "exact.md" for hit in response.results)
+		assert not response.metadata["sync_status"]["incomplete"]
 	with wensuo.KnowledgeBase(root, config=config) as kb:
 		assert [doc.doc_id for doc in kb.list_docs().docs] == ["other.md"]
 		assert kb.gaps().gaps == []
@@ -95,9 +98,9 @@ async def test_agent_cancel_then_host_and_resource_shutdown(tmp_path, operation)
 		root=root,
 		name="cancel",
 		index_dir=tmp_path / "index",
-		models_dir=tmp_path / "models",
+		models_dir=wensuo_models(),
 		threads=1,
-		dense=DenseConfig(enabled=False),
+		dense=DenseConfig(enabled=True),
 	)
 	started, release = threading.Event(), threading.Event()
 	closed = []
@@ -166,7 +169,7 @@ async def test_wensuo_example_uses_persistent_index_and_citations(tmp_path):
 	from pathlib import Path
 	from shutil import copytree
 
-	module = import_module("examples.03_rag_agent.run_wensuo")
+	module = import_module("examples.03_rag_agent.run")
 	example = Path(module.__file__).parent
 	copytree(example / "docs", tmp_path / "docs")
 	(tmp_path / "wensuo.yaml").write_text((example / "wensuo.yaml").read_text())

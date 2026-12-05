@@ -1,6 +1,4 @@
-"""Executes one tool call with argument validation, timeout handling, and
-read-only retry behavior.
-工具执行器 — 单个工具调用的重试与校验。"""
+"""Validate and time one tool call; retry read-only tools. 校验单次工具调用并计时，仅重试只读工具。"""
 
 import asyncio
 import logging
@@ -140,8 +138,7 @@ class SingleToolExecutor:
 
 
 def is_retryable_error(error_str: str) -> bool:
-	"""Decide whether an error is retryable.
-	判断错误是否可重试。"""
+	"""Decide whether an error is retryable. 判断错误是否可重试。"""
 	lower = error_str.lower()
 	for kw in _NON_RETRYABLE_KEYWORDS:
 		if kw in lower:
@@ -158,8 +155,7 @@ async def execute_tool(
 	tool_call_id: str = "",
 	context: "ToolContext | dict[str, Any] | None" = None,
 ) -> ToolResult:
-	"""Execute one tool call with validation and automatic retry for read-only tools.
-	执行单个工具调用，包含参数校验和自动重试。"""
+	"""Execute one tool call with validation and automatic retry for read-only tools. 执行单个工具调用，包含参数校验和自动重试。"""
 	return await SingleToolExecutor().execute(tool_def, arguments, tool_call_id, context)
 
 
@@ -169,8 +165,7 @@ async def _execute_once(
 	tool_call_id: str = "",
 	context: dict[str, Any] | None = None,
 ) -> ToolResult:
-	"""Execute one attempt and require a structured tool output.
-	执行一次工具调用尝试，并强制返回 ToolOutput。"""
+	"""Execute one attempt and require a structured tool output. 执行一次工具调用尝试，并强制返回 ToolOutput。"""
 	start = time.time()
 	result = ToolResult(tool_call_id=tool_call_id, tool_name=tool_def.name, arguments=arguments)
 	try:

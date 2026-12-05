@@ -112,8 +112,8 @@ class TaskRuntime(Protocol):
 		"""Read pinned/latest versions including dependencies; missing task raises. 只读任务及依赖的引用版与最新版；缺失抛异常。"""
 		...
 
-	async def cancel_task(self, task_id: str, *, expected_version: int, reason: str) -> TaskRecord:
-		"""Request cancellation; unknown writes stay blocked, stale versions conflict. 请求取消；未知写入保留阻塞，旧版本抛冲突。"""
+	async def cancel_task(self, task_id: str, *, expected_version: int | None, reason: str) -> TaskRecord:
+		"""None requests current-state cancellation; integers require that version. None 原子请求停止当前任务；整数严格校验版本。"""
 		...
 
 	async def reconcile_effects(

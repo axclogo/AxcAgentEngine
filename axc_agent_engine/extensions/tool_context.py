@@ -15,8 +15,7 @@ if TYPE_CHECKING:
 
 @dataclass
 class ToolContext:
-	"""Typed context passed to a tool invocation.
-	传给所有工具 execute 函数的类型化上下文。"""
+	"""Typed context passed to a tool invocation. 传给所有工具 execute 函数的类型化上下文。"""
 
 	approval: ToolApproval | None = None
 	approved_file_changes: list[dict] | None = None
@@ -30,15 +29,13 @@ class ToolContext:
 
 	@property
 	def artifact_store(self) -> ArtifactStore | None:
-		"""Get the host artifact store from execution services.
-		从 ExecutionContext.services 获取 artifact_store。"""
+		"""Get the host artifact store from execution services. 从 ExecutionContext.services 获取 artifact_store。"""
 		if self.exec_ctx and self.exec_ctx.services:
 			return self.exec_ctx.services.artifact_store
 		return None
 
 	def to_dict(self) -> dict[str, Any]:
-		"""Convert to the dictionary passed to a tool.
-		转换成工具 execute 函数使用的 dict。"""
+		"""Convert to the dictionary passed to a tool. 转换成工具 execute 函数使用的 dict。"""
 		return {
 			"approved_file_changes": self.approved_file_changes,
 			"approval": self.approval,

@@ -9,3 +9,5 @@ Public host exports: ASSETS, AssetImport, AssetLibraryPort, AssetRecord, MediaAs
 Import copies a workspace file; external upload/download is a host responsibility. Retention pins are explicit, not automatically inferred from project databases. The host must pin every retained project revision before granting purge access. Purge is host-only: archive first, release owners deliberately, then purge. An interrupted purge leaves a `.purge-*` file for host reconciliation; no automatic orphan deletion occurs. See [library acceptance](../../../../tests/video_workstation/test_library_and_edits.py).
 
 Registration metadata and interface dependencies are owned by [manifest.json](manifest.json).
+
+Local imports copy in 1 MiB chunks and yield between chunks. Cancellation or host shutdown stops copying, removes the unfinished owned file and leaves no asset record; the original remains intact. No detached copy thread continues after stop.

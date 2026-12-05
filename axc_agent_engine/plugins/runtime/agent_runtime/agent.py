@@ -1,7 +1,4 @@
-"""Agent — 对话入口。
-
-English: User-facing chat entry point that wraps execution, sessions, tools, and plugins.
-"""
+"""Agent — 对话入口。 User-facing chat entry point that wraps execution, sessions, tools, and plugins."""
 
 from __future__ import annotations
 
@@ -139,10 +136,7 @@ def _fork_failure(
 
 
 class Agent:
-	"""Agent 实例 — 由 AgentTemplate.instantiate() 创建。
-
-	English: Runtime Agent instance created by AgentTemplate.instantiate().
-	"""
+	"""Runtime Agent created by AgentTemplate.instantiate(). 由 AgentTemplate.instantiate() 创建的运行实例。"""
 
 	def __init__(
 		self,

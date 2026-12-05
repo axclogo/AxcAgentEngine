@@ -262,18 +262,9 @@ class GraphToolHandlers:
 					tool_name="graph_reload_sources", capability="graph_write", risk_level="moderate"
 				),
 			)
-		try:
-			self._service.reload_sources(clear_existing=bool(args.get("clear_existing", False)))
-		except (OSError, ValueError, RuntimeError) as e:
-			return await self.error(
-				message=str(e),
-				context=context,
-				started=started,
-				code="graph.reload_failed",
-				identity=ToolAuditIdentity(
-					tool_name="graph_reload_sources", capability="graph_write", risk_level="moderate"
-				),
-			)
+		if args.get("clear_existing", False):
+			return ToolOutput.error("graph reload cannot replace mounted graph.store")
+		self._service.reload_sources()
 		self.sync_metadata(exec_ctx_from_tool_context(context), "reload_sources")
 		await self.audit(
 			exec_ctx=exec_ctx_from_tool_context(context),

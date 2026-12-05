@@ -3,12 +3,17 @@
 import importlib
 import json
 import sqlite3
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, closing
 
 import pytest
 
 from axc_agent_engine.host import AgentModels, NotFoundError, PluginRegistry, ReActPlugin, RunOptions, create_host
 from axc_agent_engine.plugins.media.media_generation.host import (
+	GENERATION,
+	GENERATION_BATCHES,
+	GenerationBatch,
+	GenerationBatchPort,
+	GenerationPort,
 	GenerationProposal,
 	GenerationRequest,
 	GenerationService,
@@ -59,13 +64,15 @@ async def test_quote_needs_host_authorization_and_one_behavior_runs_both_scopes(
 	async with generation(media_root, provider) as (host, service):
 		model = await run_tools(host, media_root, [tool("media_generation_propose", REQUEST.model_dump(mode="json"))])
 		proposal = GenerationProposal.model_validate_json(model.requests[-1][0][-1]["content"])
-		with sqlite3.connect(media_root / "jobs.db") as db:
+		with closing(sqlite3.connect(media_root / "jobs.db")) as db:
 			assert db.execute("SELECT COUNT(*) FROM media_jobs").fetchone()[0] == 0
 		assert provider.submissions == 0
 		names = {item["function"]["name"] for item in model.requests[0][1]}
 		assert names == {item.name for item in MediaGenerationPlugin.tool_declarations}
 		assert len(names) == 9 and not any("authorize" in name for name in names)
-		batch = service.authorize_batch((proposal, proposal))
+		assert isinstance(host.capabilities.require(GENERATION), GenerationPort)
+		assert isinstance(host.capabilities.require(GENERATION_BATCHES), GenerationBatchPort)
+		batch: GenerationBatch = service.authorize_batch((proposal, proposal))
 		await host.unload_agent("generator")
 		await run_tools(
 			host,

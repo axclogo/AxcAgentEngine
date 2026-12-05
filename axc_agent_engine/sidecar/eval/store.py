@@ -1,5 +1,4 @@
-"""Storage-neutral evaluation stores.
-存储无关的评测仓储。"""
+"""Storage-neutral evaluation stores. 存储无关的评测仓储。"""
 
 from __future__ import annotations
 
@@ -15,8 +14,7 @@ if TYPE_CHECKING:
 
 @dataclass
 class AnnotationReply:
-	"""Reference answer or rubric for an eval case.
-	评测用例的参考答案或评分规则。"""
+	"""Reference answer or rubric for an eval case. 评测用例的参考答案或评分规则。"""
 
 	case_id: str
 	answer: str = ""
@@ -29,8 +27,7 @@ class AnnotationReply:
 
 @runtime_checkable
 class EvalStore(Protocol):
-	"""Persists eval cases and results without dictating a database.
-	持久化评测用例和结果，但不规定具体数据库。"""
+	"""Persists eval cases and results without dictating a database. 持久化评测用例和结果，但不规定具体数据库。"""
 
 	async def save_case(self, suite_id: str, case: EvalCase) -> None: ...
 	async def list_cases(self, suite_id: str) -> list[EvalCase]: ...
@@ -41,8 +38,7 @@ class EvalStore(Protocol):
 
 @runtime_checkable
 class AnnotationStore(Protocol):
-	"""Stores reference annotations keyed by case_id.
-	按 case_id 存储参考标注。"""
+	"""Stores reference annotations keyed by case_id. 按 case_id 存储参考标注。"""
 
 	async def save_reply(self, reply: AnnotationReply) -> None: ...
 	async def get_reply(self, case_id: str) -> AnnotationReply | None: ...
@@ -50,8 +46,7 @@ class AnnotationStore(Protocol):
 
 
 class InMemoryEvalStore:
-	"""Bounded in-memory EvalStore implementation.
-	有容量边界的内存 EvalStore 实现。"""
+	"""Bounded in-memory EvalStore implementation. 有容量边界的内存 EvalStore 实现。"""
 
 	def __init__(self, max_suites: int = 100, max_runs: int = 1000) -> None:
 		self._cases: OrderedDict[str, list[EvalCase]] = OrderedDict()
@@ -102,8 +97,7 @@ class InMemoryEvalStore:
 
 
 class InMemoryAnnotationStore:
-	"""In-memory AnnotationStore implementation.
-	内存 AnnotationStore 实现。"""
+	"""In-memory AnnotationStore implementation. 内存 AnnotationStore 实现。"""
 
 	def __init__(self) -> None:
 		self._replies: OrderedDict[str, AnnotationReply] = OrderedDict()

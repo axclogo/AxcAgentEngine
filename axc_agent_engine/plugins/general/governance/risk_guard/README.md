@@ -50,3 +50,5 @@ The `runtime` entrypoint provides shared execution services; `behavior` configur
 ## Host entry point
 
 Register `RiskGuardPlugin` from `axc_agent_engine.host`. This plugin requires no additional plugin-specific host interface or separate `host.py` import. Configure its declared options and inject the existing main-host resources as described above; do not import its implementation or prompts. Resource ownership and public Agent/Task operations remain with the main host.
+
+Configured rules escalate the current invocation from its declared risk level. The resulting level is used by human approval, capability policy and audit/tracing. It does not mutate the registered tool definition or a different concurrent invocation. Blocked calls are rejected immediately. An invalid static risk level raises instead of being treated as safe.

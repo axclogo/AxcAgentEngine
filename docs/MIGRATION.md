@@ -1,6 +1,47 @@
-# 从 3.3.x 升级
+# 升级到 4.0.0
 
-## 媒体生成行为合并（版本号不变）
+从已发布的 3.3.2 升级时，需要同时迁移宿主入口、插件导入、资源挂载和配置。旧名称与兼容别名不保留；本地 `3.4.0+cancel.*` 制品仅用于联调，正式依赖改为 `axc-agent-engine==4.0.0`。
+
+## 媒体依赖
+
+`media` extra 使用 `Pillow>=13,<14`，移除会锁定已知漏洞版本的 `<13` 上限。宿主如单独固定 Pillow，应同步更新并核对自身图片处理集成。
+
+## 宿主原子停止意图
+
+本次按用户授权扩展同一个 `TaskRuntime.cancel_task` 入口：`expected_version` 从 `int` 扩展为 `int | None`，仍是必填关键字参数；没有新入口、别名或兼容层。
+
+| 场景 | 当前调用 |
+| --- | --- |
+| 用户点击停止，先读取 state_version 再 cancel，可能与初始化或进度更新竞争 | 删除该版本读取/冲突重试分支，直接 `await tasks.cancel_task(task_id, expected_version=None, reason="user_stop")` |
+| 业务明确要求只取消某个已观察版本 | 保留整数 `expected_version`；过期仍抛 `TaskConflictError(REVISION_CONFLICT)` |
+| 已结束或已请求取消的任务重复收到用户停止 | None 模式原样返回当前记录，不覆盖终态、原取消原因或未知效果；整数模式保留原严格状态校验 |
+
+None 模式原子处理当前任务及事务内可见的后代，但仍只提交停止请求；宿主须等待原执行或 `host.close()` 完成，再关闭自己持有的资源。不存在的任务仍抛 `TaskNotFoundError`，不预留未来 ID；宿主先停止派发并收拢在途提交，再判断哪些任务已存在。排队或领取期间已确认取消的执行返回持久取消记录；取消等待者本身仍不等于取消任务。
+
+自定义任务服务实现同步支持该参数语义；模型委派工具的 `TaskCancellation.expected_version` 仍为严格整数。本次未扩展工具权限、强制中断资源接口或修改其他公开参数。实际停止能力边界见[任务取消与副作用](TASK_RUNTIME.md#取消与副作用)。
+
+## 知识库两种模式与资源收拢
+
+默认检索模式为 `WenSuo-BGE`；第二种为 `External-Embedding`。4.0.0 调整知识库接口，旧名和兼容路径删除。
+
+| 旧入口 / 行为 | 当前写法 / 行为 |
+| --- | --- |
+| 文索可关闭 dense | `WenSuo-BGE` 要求 `dense.enabled=true`，宿主准备 BGE 模型 |
+| `InMemoryKnowledgeIndexStore(embedding_client=None, ...)` | `ExternalEmbeddingKnowledgeIndex(embedding_client, ...)`，模型必传；配置 `mode: External-Embedding` |
+| `KnowledgeIndexStore` CRUD 协议 | `KnowledgeIndex` 只声明 `mode` 和异步 `search_with_trace(request)`；文档 CRUD 使用外部索引具体类型 |
+| `HashEmbeddingClient` | 删除；宿主注入所选真实模型的 `EmbeddingClient`，不再提供伪语义向量 |
+| `knowledge.documents`、`knowledge.embedding`、`knowledge.vector_store`、`knowledge.reranker` | 构造一个外部索引，将模型/重排器传给构造器，再只挂载 `knowledge.index`；自有数据库实现 `KnowledgeIndex` |
+| YAML `sources`、`chunk_size`、`chunk_overlap`、`metadata` | 文索配置负责文索导入；外部模式由宿主使用 `LocalFileIngestionPipeline` 并检查导入错误，显式写入索引 |
+| YAML `rerank`、`query_rewrite`、隐式 utility 模型调用 | 外部模式通过构造参数 `reranker`、`query_rewriter` 注入，文索使用自身配置；删除内置 LLM 策略及相关服务依赖 |
+| 自定义索引 `search()`、列表/字典返回 | 声明与配置一致的 `mode`，实现 `search_with_trace()` 返回 `KnowledgeSearchResponse` |
+| `set_documents(documents)` | 必须同时提供对齐的 `embeddings`；需要调用模型时使用 `await upsert_documents(documents)` |
+| 未知 ID 的 `set_document_embedding` 静默忽略 | 抛 `KeyError`；维度不符、空向量、非有限数值抛 `ProviderContractError`，失败不发布更新 |
+| 多来源合并、自动注入知识上下文 | 一次使用一个索引，由 `knowledge_search` 工具显式检索；返回中增加 `mode` |
+| `examples.03_rag_agent.run_wensuo` | 合并至 `examples.03_rag_agent.run`，默认启用 BGE；传入外部索引可切换模式 |
+
+同一模型用于文档及查询向量；换模型须重建向量。索引、模型仍由宿主拥有；关闭 Agent/Host 不关闭借用资源。具体调用见[知识库说明](../axc_agent_engine/plugins/general/context/knowledge/README.zh-CN.md)。
+
+## 媒体生成行为合并
 
 本次按用户批准的插件合并调整行为入口，生成服务契约与持久数据不变。
 
@@ -13,7 +54,7 @@
 
 旧 `media_generation_batches` 插件目录、行为清单与类已删除，不保留导入或 YAML 别名。`media_generation_batches.runtime` 是原来就属于 `media_generation` 清单的批次 runtime 注册 ID，继续保留；两个 runtime 工厂和服务 ID 也不变，宿主无 Agent 场景仍可分别使用。工具名称/参数、预算授权职责、作业/批次 ID 和 SQLite 表结构不变，无需搬迁数据库。职责、装配与异常以[生成插件说明](../axc_agent_engine/plugins/media/media_generation/README.zh-CN.md#职责与装配边界)为准。
 
-## 视频人机协作编辑协议（版本号不变）
+## 视频人机协作编辑协议
 
 按本次统一视频接口的授权新增插件专属接口；主门面、原 `ProjectPort` 和 `video.projects.v1` 不变，无需替换已有普通项目 provider。
 
@@ -27,7 +68,7 @@
 
 `video_project.host` 新增 `EDITING`、`EditCommand`、`EditReceipt`、`EditState`、`ProjectEditingPort`、`editing_protocol`、`project_editing_plugin`；`SQLiteProjectStore` 新增 `edit`、`edit_state`、`edit_history`。新 `video_editing.host` 导出 `VideoEditingPlugin`。继续使用完整 save、分镜编辑或 restore 会形成撤销历史边界，不会隐式覆盖协作编辑。详细契约与例子只维护在[项目插件说明](../axc_agent_engine/plugins/video/video_project/README.zh-CN.md#编辑器无关的编辑协议)。
 
-## 3.4.x 宿主接入契约修正（版本号不变）
+## 开发版宿主接入契约修正
 
 本次按宿主接入评估授权开放以下契约；不保留旧别名或兼容分支。
 
@@ -50,16 +91,16 @@ PluginDeclaration 新增 kind、required_services、required_resources；TaskRes
 
 [公开 SDK](SDK.md) · [能力覆盖清单](API_COVERAGE.md) · [工作方式](HOW_IT_WORKS.md)
 
-本指南以 Git 提交 `596bfc8` 的 3.3.2 公开接口为起点，同时覆盖其后的插件基座开发版。当前工作版本不变，尚未据此发布新的版本号。旧名称、旧路径和旧参数已经移除，没有兼容别名。升级时一次性修改宿主、插件、示例及存储实现。
+本指南以 Git 提交 `596bfc8` 的 3.3.2 公开接口为起点，同时覆盖其后的插件基座开发版。本地 3.4.0 开发版的已授权接口调整统一纳入 4.0.0；它不是一个已发布的 PyPI 升级起点。旧名称、旧路径和旧参数已经移除，没有兼容别名。升级时一次性修改宿主、插件、示例及存储实现。
 
-## knowledge 文索接入（版本仍为 3.4.0）
+## knowledge 文索接入
 
-本次仅按用户授权调整知识库插件专属接口；其他接口保持各自冻结范围。未删除仍有效的内存索引或宿主资源接口，不提供旧参数兼容转换。
+此节说明文索最初接入的请求、结果与生命周期变化；索引类型及挂载的当前契约以上文“知识库两种模式与资源收拢”为准。其他接口保持各自冻结范围，不提供旧参数兼容转换。
 
 | 原调用/行为 | 当前调用/行为 |
 | --- | --- |
 | KnowledgeSearchRequest.min_score 默认 0.0；工具省略阈值等同 0 | 默认改为 None；不指定阈值应省略参数或传 None。显式 0 仍是阈值，文索未启用重排时会报错 |
-| 所有挂载结果按 score 再排序、再过滤 | KnowledgeSearchResponse 新增 ranked=False。返回 ranked=True 的后端负责最终顺序和阈值；单来源保留顺序，多来源仍按各自排名融合 |
+| 所有挂载结果按 score 再排序、再过滤 | KnowledgeSearchResponse 新增 ranked=False。返回 ranked=True 的后端负责最终顺序和阈值；当前仅使用 knowledge.index，不再做多来源合并 |
 | KnowledgeSearchResponse 仅 results/trace | 新增 metadata={}，to_dict 总是包含 ranked 和 metadata；可保存空结果时的后端状态 |
 | 工具结果只有 results/trace，模型仅看到正文和来源 | 新增 sources 元数据数组；模型可见同步状态、缺失标识符、分数类型和结构化 citation，截断会明确提示 |
 | 宿主自行编写文索线程适配 | 从 plugins.general.context.knowledge.host 导入 WenSuoKnowledgeIndex(factory, max_pending=8)，工厂在工作线程创建新 KnowledgeBase，通过 knowledge.index 挂载 |
@@ -76,7 +117,7 @@ Host 不接管挂载适配器。先关闭 Host，再 await index.aclose()；已�
 
 已有文索旧协议索引需停止查询并关闭全部旧实例，再由宿主调用 KnowledgeBase.rebuild(root, config=...)。此操作清空派生索引、缓存、失败记录和 gaps，不回滚至旧索引；需要保留的 gaps 先导出。引擎不会自动重建或删除目录。完整契约及示例见[知识库插件](../axc_agent_engine/plugins/general/context/knowledge/README.zh-CN.md#文索持久化目录后端)。
 
-## 插件分类目录迁移（版本仍为 3.4.0）
+## 插件分类目录迁移
 
 本次将 28 个插件从扁平目录迁至职责分类；不保留旧扁平包或导入兼容别名。下表路径均相对于 `axc_agent_engine/`，Python 模块路径将 `/` 替换为 `.`。主门面 `axc_agent_engine.host` 的名称、签名、返回、异常及运行行为不变；manifest 包/入口/服务 ID、YAML 插件键和服务依赖也不变。
 
@@ -130,7 +171,7 @@ Host 不接管挂载适配器。先关闭 Host，再 await index.aclose()；已�
 
 ## 插件宿主入口与 sidecar 冻结补充
 
-版本仍为 3.4.0。主门面的注册类和共享资源保持原入口；插件专属能力唯一从 `plugins.<分类路径>.<插件目录>.host` 导入。原 sessions.protocol/notices、graph.config/service/support、knowledge/mcp/memory.support 及 commands.workspace 模块已删除，不留兼容 shim。sidecar 和其余仍在使用的深层模块保留为实现，其路径不属于宿主公开契约，不作为兼容入口维护。以下路径均相对于 `axc_agent_engine`。
+4.0.0 使用分类后的插件路径。主门面的注册类和共享资源保持原入口；插件专属能力唯一从 `plugins.<分类路径>.<插件目录>.host` 导入。原 sessions.protocol/notices、graph.config/service/support、knowledge/mcp/memory.support 及 commands.workspace 模块已删除，不留兼容 shim。sidecar 和其余仍在使用的深层模块保留为实现，其路径不属于宿主公开契约，不作为兼容入口维护。以下路径均相对于 `axc_agent_engine`。
 
 | 旧导入路径 | 新公开路径 |
 | --- | --- |
@@ -142,9 +183,9 @@ Host 不接管挂载适配器。先关闭 Host，再 await index.aclose()；已�
 | `plugins.graph.config.GraphConfig` | `plugins.general.context.graph.host.GraphConfig` |
 | `plugins.graph.service.GraphService` / `GraphWriteRejected` | `plugins.general.context.graph.host` 的同名类型 |
 | `plugins.graph.support.GraphStore` / `GraphSearchResult` / `InMemoryGraphStore` | `plugins.general.context.graph.host` 的同名类型 |
-| `plugins.knowledge.support.chunker.Chunk` / `SemanticChunker` | `plugins.general.context.knowledge.host` 的同名类型 |
-| `plugins.knowledge.support.ingestion` 的 SourceDocument、IngestionResult、LocalFileIngestionPipeline、DocumentParser、TextDocumentParser、PdfDocumentParser | `plugins.general.context.knowledge.host` 的同名类型 |
-| `plugins.knowledge.support.retrieval` 的 EmbeddingClient、HashEmbeddingClient、InMemoryKnowledgeIndexStore、KnowledgeDocument、KnowledgeFilter、KnowledgeIndexStore、KnowledgeSearchRequest、KnowledgeSearchResponse、QueryRewriter、Reranker、RetrievalResult、RetrievalTrace | `plugins.general.context.knowledge.host` 的同名类型 |
+| `plugins.knowledge.support.chunker.Chunk` / `SemanticChunker` | `plugins.general.context.knowledge.host`；已移除类型按本文“知识库两种模式与资源收拢”迁移 |
+| `plugins.knowledge.support.ingestion` 的 SourceDocument、IngestionResult、LocalFileIngestionPipeline、DocumentParser、TextDocumentParser、PdfDocumentParser | `plugins.general.context.knowledge.host`；已移除类型按本文“知识库两种模式与资源收拢”迁移 |
+| `plugins.knowledge.support.retrieval` 的 EmbeddingClient、HashEmbeddingClient、InMemoryKnowledgeIndexStore、KnowledgeDocument、KnowledgeFilter、KnowledgeIndexStore、KnowledgeSearchRequest、KnowledgeSearchResponse、QueryRewriter、Reranker、RetrievalResult、RetrievalTrace | `plugins.general.context.knowledge.host`；已移除类型按本文“知识库两种模式与资源收拢”迁移 |
 | `plugins.mcp.support.connection.MCPConnection`（或 support 包导出） | `plugins.general.integration.mcp.host.MCPConnection` |
 | `plugins.mcp.support.models.MCPTool` / `MCPApplicationError` / `MCPTransportError` | `plugins.general.integration.mcp.host` 的同名类型；配置输入新增 `MCPConnectionConfig` |
 | 未声明类型的 `skill.catalog` 注入对象 | 实现 `plugins.general.integration.skill.host.SkillCatalog`，返回 `SkillDefinition` 列表；仍挂载原资源名 |
@@ -176,7 +217,6 @@ TASK_PROMPT_PREFIX、memory 的 EXTRACT_PROMPT、por 的 OBSERVE_PROMPT 从未�
 - tracing 关闭不再提前清空在途导出：等待全部已启动工作，普通单错误原样传播，多错误或供应方取消以 BaseExceptionGroup 保留；关闭等待取消/期限到达时仍跟踪未完成导出供重试。已报告错误不会重复上报，成功重试不重复执行已完成写入；外部导出对象仍归宿主所有。
 
 - `PdfDocumentParser.parse` 缺 PyMuPDF 时从静默 None 改为 `RuntimeError`（保留 ImportError cause）；显式文件没有解析器时，`ingest` 的 errors 记录失败。显式 `parsers=[]` 不再自动补默认解析器；插件初始化仍会拒绝有导入错误的资料集。
-- `InMemoryKnowledgeIndexStore.vector_search` 非空索引缺嵌入客户端时抛 `MissingServiceError`，不再隐式生成哈希查询向量；需要本地哈希时明确注入 `HashEmbeddingClient`。显式向量数量不匹配抛 `InvalidArgumentError`，嵌入器响应数量不匹配抛 `ProviderContractError`；更新先完成嵌入和索引构建，失败保留旧索引，更新未提供新向量时清除旧向量。
 - `LLMJudge` 供应方错误原样传播；无法解析、非有限或越界评分抛 `ValueError`，不再返回默认 0 / 0.5 或钳位评分。
 - `AnnotationMatcher` 嵌入供应方错误原样传播，向量数量与输入不一致抛 `ValueError`，不再悄悄转词法匹配。未配置嵌入供应方时显式选择的词法算法保持不变。
 - `LLMSimulationReportGenerator(None)` 抛 `ValueError`；模型错误原样传播，坏 JSON 抛 `JSONDecodeError`、字段结构错误抛 `TypeError`，不再返回旧摘要充当生成成功。生成报告失败不会产生 DONE，但已执行步骤的副作用不撤销。
@@ -399,7 +439,7 @@ TASK_PROMPT_PREFIX、memory 的 EXTRACT_PROMPT、por 的 OBSERVE_PROMPT 从未�
 
 ## 五种循环模式统一选择
 
-本次按用户授权扩展模式入口及程序执行契约，版本号不变；其余冻结接口继续保持。
+4.0.0 按用户授权扩展模式入口及程序执行契约；其余接口继续遵守本版冻结范围。
 
 | 原用法 | 当前用法 |
 | --- | --- |

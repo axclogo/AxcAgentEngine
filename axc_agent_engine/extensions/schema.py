@@ -89,8 +89,7 @@ class ToolDefinition:
 		self.parameters = deepcopy(self.parameters)
 
 	def to_openai_schema(self) -> dict[str, Any]:
-		"""Return the function schema used by compatible chat APIs.
-		返回 OpenAI-compatible chat API 使用的 function-call schema。"""
+		"""Return a function schema for compatible chat APIs. 返回兼容聊天 API 使用的函数调用 schema。"""
 		return {
 			"type": "function",
 			"function": {
@@ -115,8 +114,7 @@ class LLMUsage:
 
 @dataclass
 class LLMMessage:
-	"""Normalized assistant message.
-	标准化 LLM assistant message。"""
+	"""Normalized assistant message. 标准化 LLM assistant message。"""
 
 	role: Literal["system", "developer", "user", "assistant", "tool"] = "assistant"
 	content: str | list[dict[str, Any]] = ""
@@ -131,8 +129,7 @@ class LLMMessage:
 		self.tool_calls = deepcopy(self.tool_calls)
 
 	def to_dict(self) -> dict[str, Any]:
-		"""Convert to an assistant message for the execution loop.
-		转换成核心循环使用的内部 assistant message dict。"""
+		"""Convert to an assistant message for the execution loop. 转换成核心循环使用的内部 assistant message dict。"""
 		d: dict[str, Any] = {"role": self.role, "content": self.content}
 		if self.tool_calls:
 			d["tool_calls"] = deepcopy(self.tool_calls)
@@ -145,8 +142,7 @@ class LLMMessage:
 
 @dataclass
 class LLMResponse:
-	"""Normalized buffered model response.
-	标准化非流式 LLM 响应。"""
+	"""Normalized buffered model response. 标准化非流式 LLM 响应。"""
 
 	message: LLMMessage = field(default_factory=LLMMessage)
 	usage: LLMUsage = field(default_factory=LLMUsage)
@@ -155,8 +151,7 @@ class LLMResponse:
 
 @dataclass
 class LLMStreamChunk:
-	"""Normalized stream chunk.
-	标准化流式 chunk。"""
+	"""Normalized stream chunk. 标准化流式 chunk。"""
 
 	content_delta: str = ""
 	thinking_delta: str = ""

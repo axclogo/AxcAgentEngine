@@ -1,7 +1,4 @@
-"""ToolOutput — 结构化工具结果协议。
-
-所有工具都必须返回 ToolOutput；非 ToolOutput 返回会被拒绝。
-"""
+"""Structured tool results; other return types are rejected. 结构化工具结果协议；拒绝其他返回类型。"""
 
 from __future__ import annotations
 
@@ -14,8 +11,7 @@ from typing import Any
 
 @dataclass
 class ToolArtifactRef:
-	"""Reference to an externally stored artifact.
-	已存储 artifact 的引用，大内容存储在外部。"""
+	"""Reference to an externally stored artifact. 已存储 artifact 的引用，大内容存储在外部。"""
 
 	id: str
 	kind: str  # English: text | file | json | table | binary. 中文：artifact 类型枚举。
@@ -35,10 +31,7 @@ class ToolArtifactRef:
 
 @dataclass
 class ToolOutput:
-	"""Structured tool execution result.
-	结构化工具执行结果。
-
-	        所有工具都必须返回该结构，engine 会拒绝其他返回类型。"""
+	"""Structured tool execution result. 结构化工具执行结果。 所有工具都必须返回该结构，engine 会拒绝其他返回类型。"""
 
 	content: str | dict | list
 	content_type: str = "text"  # English: text | json | table | file | error. 中文：内容类型枚举。
@@ -135,24 +128,20 @@ class ToolOutput:
 
 	@classmethod
 	def text(cls, content: str, summary: str = "", llm_view: str = "") -> ToolOutput:
-		"""Build a text result.
-		便捷创建 text ToolOutput。"""
+		"""Build a text result. 便捷创建 text ToolOutput。"""
 		return cls(content=content, content_type="text", summary=summary, llm_view=llm_view)
 
 	@classmethod
 	def json_output(cls, content: dict | list, summary: str = "", llm_view: str = "") -> ToolOutput:
-		"""Build a JSON result.
-		便捷创建 JSON ToolOutput。"""
+		"""Build a JSON result. 便捷创建 JSON ToolOutput。"""
 		return cls(content=content, content_type="json", summary=summary, llm_view=llm_view)
 
 	@classmethod
 	def error(cls, message: str) -> ToolOutput:
-		"""Build an error result.
-		便捷创建 error ToolOutput。"""
+		"""Build an error result. 便捷创建 error ToolOutput。"""
 		return cls(content=message, content_type="error", is_error=True)
 
 
 def generate_artifact_id() -> str:
-	"""Generate a unique artifact identifier.
-	生成唯一 artifact ID。"""
+	"""Generate a unique artifact identifier. 生成唯一 artifact ID。"""
 	return uuid.uuid4().hex[:16]

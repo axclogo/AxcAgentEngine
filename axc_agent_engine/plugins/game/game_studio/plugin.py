@@ -24,7 +24,7 @@ class GameStudioPlugin(BasePlugin):
 	def get_tools(self):
 		return tools(self._services)
 
-	def inject_context(self, context):
+	def inject_context(self, exec_ctx, topic: str = "") -> str:
 		return (
 			"游戏制作使用现有 POR 规划与 ReAct/CodeAct 操作，EO 根据固定契约独立验收。"
 			"先保存明确文件清单的源码版本；修改失败候选时创建新版本、新构建和新测试。"

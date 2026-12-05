@@ -11,7 +11,11 @@ python -m pip install -e ".[all,dev]"
 pre-commit install
 ```
 
-`all` 包含 HTTP API、MCP、可选 Burr 和文索知识库集成，便于完整回归；文索依赖使用 PyPI 正式发行包，不以跳过可选用例代替验收。不需要的部署环境按[快速上手](GETTING_STARTED.md)选择依赖。
+`all` 包含 HTTP API、MCP、可选 Burr、文索知识库、视频编辑、Pillow 媒体加工和 Playwright 交互集成，便于完整回归；文索依赖使用 PyPI 正式发行包，不以跳过可选用例代替验收。不需要的部署环境按[快速上手](GETTING_STARTED.md)选择依赖。
+
+真实知识库验收还需显式准备 BGE 模型：运行 `ws --root examples/03_rag_agent models download`，
+并将 `AXC_WENSUO_MODELS_DIR` 设为模型根目录（默认 `~/.cache/wensuo/models`）。CI 执行相同准备，
+模型下载或加载失败直接阻断；不通过跳过示例或替换伪向量绕过资源缺失。
 
 遵守 [AGENTS.md](../AGENTS.md) 的模块边界、代码规模、明确失败和资源归属规则。代码改动应覆盖实际行为与复现路径；文档调整遵守[文档规范](README.md#写什么删什么)，不生成过程报告；公开破坏性变更必须更新 CHANGELOG 和 MIGRATION。
 
@@ -35,12 +39,11 @@ pre-commit install
 python -m ruff check axc_agent_engine tests examples
 python -m ruff format --check axc_agent_engine tests examples
 python -m mypy axc_agent_engine
-python -m pytest -q --cov=axc_agent_engine --cov-fail-under=95
 make test-core-cov PYTHON=python
 python -m compileall -q axc_agent_engine examples
 ```
 
-全量覆盖率门槛是 95%，核心模块门槛是 98%，范围以 `Makefile` 为准。CI 在 Python 3.11、3.12、3.13 上执行检查；本地安装缺少可选依赖时出现的 skip 不代表对应集成已经验证。
+全量覆盖率门槛是 95%，核心模块门槛是 98%，范围以 `Makefile` 为准。`test-core-cov` 完整运行一次测试并检查全量覆盖率，再按原核心范围报告 98% 门槛。覆盖率配置包含线程及 multiprocessing 子进程，正常完成的图片、字幕和归档计算同样计入；不把子进程范围与命令行局部 source 混用。CI 在 Python 3.11、3.12、3.13 上执行检查；本地安装缺少可选依赖时出现的 skip 不代表对应集成已经验证。
 
 ## 整体流程验收
 
@@ -103,3 +106,21 @@ ln -s "$installed" "$work/check/axc_agent_engine"
 发布前完成以上检查、[依赖与密钥审计](SECURITY.md#dependency-security)和宿主验收，由维护者确认发布。构建成功只说明产物可生成，不会自动授权打标签或上传包。
 
 报告普通问题时给出 Python 与项目版本、最小复现、预期和实际行为；疑似漏洞使用[安全政策](SECURITY.md)指定的私密渠道。社区参与遵守[行为准则](CODE_OF_CONDUCT.md)。
+
+## 媒体与游戏真实资源验收
+
+安装 `.[all,dev]` 只提供 Python 依赖。宿主还需 FFmpeg/ffprobe、TrueType 字体及隔离浏览器。按 [Playwright CI 指南](https://playwright.dev/python/docs/ci) 安装浏览器和录屏资源。Godot 原生执行保持单独显式启用，CI 不下载或启动 Godot；编辑器、平台导出模板与 SDK 不属于引擎资源。
+
+```bash
+python -m playwright install chromium
+export AXC_MEDIA_TEST_FONT=/absolute/path/to/font.ttf
+export AXC_TEST_BROWSER=/absolute/path/to/chromium
+export AXC_TEST_PROCESSES=1
+python -m pytest tests/video_workstation tests/game_studio -q -rs
+```
+
+Linux 显示测试需 `xvfb-run -a`。CI 显式安装 FFmpeg、Pillow、字体和 Chromium，并设置上述变量；资源配置错误必须失败。未设置游戏环境变量时的 skip 只表示没有启动授权/资源，不代表通过验收。Godot 测试仅在宿主另行明确允许原生执行并设置 `AXC_TEST_GODOT` 时启用；其余检查不需要该变量。测试使用新建的临时工作区，不重置宿主现有数据库。
+
+验收覆盖实际输出文件、哈希、持久版本、预算及原作业恢复、错误/取消、进程停止、截图/录屏和资源归属。独立宿主运行示例见[媒体与游戏示例](../examples/README.md#媒体与游戏的独立宿主示例)。本地媒体与进程急停总时限为 5 秒；测试核对底层进程终止和临时产物清理。十个独立处理器的并发图片测试核对实际工作进程重叠、输出与事件循环响应，不代表生产多租户容量承诺。
+
+确定性生成供应商只用于验证报价、预算、幂等、取消回执及恢复；真实生成、ASR/TTS、语义审查必须由宿主提供相应服务和证据。大文件/长视频性能需按目标硬件与交付规格另行验收；FCPXML 原生导入、游戏平台安装包和公网托管也不由本地示例代替。不得将技术规则通过描述成真实模型质量或完整产品验收。

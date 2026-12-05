@@ -1,5 +1,4 @@
-"""Storage protocols and in-memory implementations.
-存储抽象层 — Protocol 定义 + in-memory 实现。"""
+"""Storage protocols and in-memory implementations. 存储抽象层 — Protocol 定义 + in-memory 实现。"""
 
 from axc_agent_engine.adapters.storage.artifact_store import InMemoryArtifactStore
 from axc_agent_engine.adapters.storage.in_memory import (

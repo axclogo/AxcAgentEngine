@@ -37,6 +37,7 @@ def push_current_tool_runtime(ctx: ExecutionContext, runtime: ToolCallRuntime) -
 	key = id(task) if task else id(runtime)
 	contexts = ctx.runtime.plugin_states.setdefault("_tool_runtime_contexts", {})
 	contexts[key] = {
+		"previous": contexts.get(key),
 		"runtime": runtime,
 		"tool_name": runtime.name,
 		"tool_call_id": runtime.tool_call_id,
@@ -52,7 +53,9 @@ def push_current_tool_runtime(ctx: ExecutionContext, runtime: ToolCallRuntime) -
 def pop_current_tool_runtime(ctx: ExecutionContext, key: int) -> None:
 	contexts = ctx.runtime.plugin_states.get("_tool_runtime_contexts")
 	if isinstance(contexts, dict):
-		contexts.pop(key, None)
+		metadata = contexts.pop(key, None)
+		if metadata is not None and metadata.get("previous") is not None:
+			contexts[key] = metadata["previous"]
 
 
 def tool_context(ctx: ExecutionContext, runtime: ToolCallRuntime) -> ToolContext:

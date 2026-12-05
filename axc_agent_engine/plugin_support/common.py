@@ -1,6 +1,4 @@
-"""Shared helpers for builtin plugins. Keep this module small and only
-place logic here when multiple plugins already use the same behavior.
-内置插件公共 helper。"""
+"""Share only behavior already used by multiple plugins. 仅复用多个插件已有的共同逻辑。"""
 
 from __future__ import annotations
 
@@ -25,8 +23,7 @@ def bounded_int(value: Any, minimum: int, maximum: int) -> int:
 
 
 def strict_bounded_int(value: Any, minimum: int, maximum: int, field_name: str) -> int:
-	"""Parse config integer and fail on invalid range.
-	中文：解析配置整数，类型或范围错误直接失败。"""
+	"""Parse config integer and fail on invalid range. 解析配置整数，类型或范围错误直接失败。"""
 	if type(value) is not int:
 		raise ConfigError(f"{field_name} must be an integer")
 	if not minimum <= value <= maximum:
@@ -35,14 +32,12 @@ def strict_bounded_int(value: Any, minimum: int, maximum: int, field_name: str) 
 
 
 def exec_ctx_from_tool_context(context: dict) -> Any:
-	"""Extract ExecutionContext from a tool context dictionary.
-	从工具上下文字典中提取 ExecutionContext。"""
+	"""Extract ExecutionContext from a tool context dictionary. 从工具上下文字典中提取 ExecutionContext。"""
 	return context.get("exec_ctx")
 
 
 def artifact_store_from_context(context: dict, plugin_ctx: Any = None) -> Any:
-	"""Resolve ArtifactStore from tool context first, then PluginContext.
-	优先从工具上下文获取 ArtifactStore，否则回退到 PluginContext。"""
+	"""Resolve artifacts from tool context, then plugin context. 优先使用工具上下文的产物存储，再查插件上下文。"""
 	if (store := context.get("artifact_store")) is not None:
 		return store
 	return plugin_ctx.artifact_store if plugin_ctx is not None else None
@@ -64,8 +59,7 @@ async def command_log_artifact(path: str, store: Any, metadata: dict):
 async def externalize_text(
 	content: Any, artifact_store: Any, threshold_bytes: int, metadata: dict[str, Any]
 ) -> tuple[Any, Any]:
-	"""Externalize oversized text into ArtifactStore and return (payload, artifact_ref).
-	把超阈值文本外置到 ArtifactStore。"""
+	"""Externalize oversized text into ArtifactStore and return (payload, artifact_ref). 把超阈值文本外置到 ArtifactStore。"""
 	text = str(content)
 	size = len(text.encode("utf-8"))
 	if artifact_store is None or size <= threshold_bytes:

@@ -42,8 +42,7 @@ if TYPE_CHECKING:
 
 @dataclass
 class EvalCase:
-	"""Evaluation case.
-	评估用例。"""
+	"""Evaluation case. 评估用例。"""
 
 	input: str
 	expected_output: str | None = None
@@ -54,8 +53,7 @@ class EvalCase:
 
 @dataclass
 class EvalResult:
-	"""Evaluation result.
-	评估结果。"""
+	"""Evaluation result. 评估结果。"""
 
 	case_id: str
 	input: str
@@ -71,8 +69,7 @@ class EvalResult:
 
 @dataclass
 class EvalDataset:
-	"""Named collection of evaluation cases.
-	带名称的评测用例集合。"""
+	"""Named collection of evaluation cases. 带名称的评测用例集合。"""
 
 	suite_id: str
 	cases: list[EvalCase] = field(default_factory=list)
@@ -80,8 +77,7 @@ class EvalDataset:
 
 
 class EvalCaseExecutor:
-	"""Runs one eval case and records output, tools, usage, and error.
-	运行一个评测用例，并记录输出、工具、usage 和错误。"""
+	"""Runs one eval case and records output, tools, usage, and error. 运行一个评测用例，并记录输出、工具、usage 和错误。"""
 
 	async def run(
 		self,
@@ -130,8 +126,7 @@ class EvalCaseExecutor:
 
 
 class EvalScorer:
-	"""Scores eval results with custom, LLM, or deterministic matching.
-	使用自定义、LLM 或确定性匹配为评测结果打分。"""
+	"""Scores eval results with custom, LLM, or deterministic matching. 使用自定义、LLM 或确定性匹配为评测结果打分。"""
 
 	async def score(
 		self,
@@ -190,8 +185,7 @@ class EvalCaseContext:
 
 
 class EvalRunner:
-	"""Evaluation runner.
-	评估执行器。"""
+	"""Evaluation runner. 评估执行器。"""
 
 	def __init__(
 		self,
@@ -216,8 +210,7 @@ class EvalRunner:
 		*,
 		context: EvalRunContext | None = None,
 	) -> list[EvalResult]:
-		"""Run evaluation cases.
-		执行评估用例。"""
+		"""Run evaluation cases. 执行评估用例。"""
 		context = context if context is not None else EvalRunContext()
 		agent = self._engine.get_agent(self._agent_name)
 		if not agent:
@@ -305,14 +298,12 @@ class EvalRunner:
 		run_options: dict,
 		metadata: dict,
 	) -> EvalResult:
-		"""Run one evaluation case.
-		执行单个用例。"""
+		"""Run one evaluation case. 执行单个用例。"""
 		return await self._case_executor.run(agent, case, case_id, run_options=run_options, metadata=metadata)
 
 	@staticmethod
 	def _auto_score(case: EvalCase, result: EvalResult) -> float:
-		"""Automatic scoring: exact match plus tool match.
-		自动评分：精确匹配 + 工具匹配。"""
+		"""Automatic scoring: exact match plus tool match. 自动评分：精确匹配 + 工具匹配。"""
 		return EvalScorer().auto_score(case, result)
 
 	async def _apply_annotation(self, case: EvalCase, case_id: str) -> EvalCase:

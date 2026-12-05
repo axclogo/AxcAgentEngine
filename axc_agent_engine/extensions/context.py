@@ -46,8 +46,7 @@ class AgentInfo:
 
 @dataclass
 class PluginContext:
-	"""Engine resources available during plugin initialization.
-	插件初始化阶段可访问的 Engine 上下文。"""
+	"""Engine resources available during plugin initialization. 插件初始化阶段可访问的 Engine 上下文。"""
 
 	default_model: LLMProvider | None = None
 	fallback_model: LLMProvider | None = None
@@ -86,15 +85,13 @@ class PluginContext:
 		return agent
 
 	def find_agent(self, name: str) -> Agent | None:
-		"""Look up a loaded agent by name.
-		按名称获取 Agent。"""
+		"""Look up a loaded agent by name. 按名称获取 Agent。"""
 		if self.agent_getter is not None:
 			return self.agent_getter(name)
 		return None
 
 	def list_agents(self) -> list[Agent]:
-		"""List agents loaded in the engine.
-		列出 engine 中所有已加载 Agent。"""
+		"""List agents loaded in the engine. 列出 engine 中所有已加载 Agent。"""
 		if self.agent_lister is not None:
 			return self.agent_lister()
 		return []

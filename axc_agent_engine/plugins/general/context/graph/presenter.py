@@ -1,13 +1,10 @@
 """Graph ToolOutput presentation. 图工具结果的展示格式。"""
 
 import json
-import logging
 
 from axc_agent_engine.plugin_support.common import artifact_store_from_context, externalize_text
 
 from ._config import GraphConfig
-
-logger = logging.getLogger(__name__)
 
 
 class GraphPresenter:
@@ -28,46 +25,16 @@ class GraphPresenter:
 				content=payload,
 				content_type="json",
 				summary=summary,
-				llm_view=_graph_llm_view(payload, kind, summary),
+				llm_view=encoded,
 			)
 		return ToolOutput(
 			content=content,
 			content_type="json",
 			summary=summary,
-			llm_view=_graph_llm_view(payload, kind, summary),
+			llm_view=(
+				f"{summary}。完整结果已外部化；artifact_id={ref.id}，size={ref.size} bytes。"
+				"请使用 artifact_read/artifact_page 读取完整记录。"
+			),
 			artifacts=[ref],
 			metadata={"namespace": self._config.namespace, "kind": kind},
 		)
-
-
-def _graph_llm_view(payload: dict, kind: str, summary: str) -> str:
-	lines = [f"Graph result: {kind}", summary]
-	entities = payload.get("entities")
-	relations = payload.get("relations")
-	if isinstance(entities, list):
-		lines.append(f"Entities: {len(entities)}")
-		for index, entity in enumerate(entities, start=1):
-			if not isinstance(entity, dict):
-				continue
-			name = entity.get("name", entity.get("id", ""))
-			entity_type = entity.get("entity_type", entity.get("type", ""))
-			description = str(entity.get("description", "")).strip()
-			header = f"{index}. {name}"
-			if entity_type:
-				header += f" ({entity_type})"
-			lines.append(header)
-			if description:
-				lines.append(f"   {description}")
-	if isinstance(relations, list):
-		lines.append(f"Relations: {len(relations)}")
-		for index, relation in enumerate(relations, start=1):
-			if not isinstance(relation, dict):
-				continue
-			source = relation.get("source", relation.get("source_id", ""))
-			target = relation.get("target", relation.get("target_id", ""))
-			relation_type = relation.get("relation_type", relation.get("type", "RELATED_TO"))
-			description = str(relation.get("description", "")).strip()
-			lines.append(f"{index}. {source} -[{relation_type}]-> {target}")
-			if description:
-				lines.append(f"   {description}")
-	return "\n".join(str(line) for line in lines if line != "")

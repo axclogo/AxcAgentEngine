@@ -1,5 +1,8 @@
 """Typed Agent tools with explicit mutation semantics. 带明确变更语义的类型化 Agent 工具。"""
 
+from collections.abc import Callable
+from typing import Any
+
 from pydantic import BaseModel, ConfigDict
 
 from axc_agent_engine.extensions.declarations import CapabilityDeclaration, ToolDeclaration
@@ -78,28 +81,28 @@ def tools(service):
 	async def probe(arguments, context):
 		request = ProbeRequest.model_validate(arguments)
 		result = await service.probe(request.path)
-		payload = result.model_dump(mode="json") if isinstance(result, BaseModel) else list(result)
+		payload = result.model_dump(mode="json")
 		return ToolOutput(content=payload, content_type="json")
 
 	async def render(arguments, context):
 		request = RenderRequest.model_validate(arguments)
 		result = await service.render(request.spec)
-		payload = result.model_dump(mode="json") if isinstance(result, BaseModel) else list(result)
+		payload = result.model_dump(mode="json")
 		return ToolOutput(content=payload, content_type="json")
 
 	async def thumbnail(arguments, context):
 		request = ThumbnailRequest.model_validate(arguments)
 		result = await service.thumbnail(request.path, request.output, request.at)
-		payload = result.model_dump(mode="json") if isinstance(result, BaseModel) else list(result)
+		payload = result.model_dump(mode="json")
 		return ToolOutput(content=payload, content_type="json")
 
 	async def extract_audio(arguments, context):
 		request = ExtractAudioRequest.model_validate(arguments)
 		result = await service.extract_audio(request.path, request.output)
-		payload = result.model_dump(mode="json") if isinstance(result, BaseModel) else list(result)
+		payload = result.model_dump(mode="json")
 		return ToolOutput(content=payload, content_type="json")
 
-	bindings = (
+	bindings: tuple[tuple[Callable[..., Any], type[BaseModel], bool], ...] = (
 		(probe, ProbeRequest, True),
 		(render, RenderRequest, False),
 		(thumbnail, ThumbnailRequest, False),

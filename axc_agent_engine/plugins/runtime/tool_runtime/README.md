@@ -36,3 +36,5 @@ Top-level property schemas may be boolean: `true` permits any JSON value and `fa
 ## Host entry point
 
 Import ordinary host construction, resource contracts and run operations only from `axc_agent_engine.host`; no extra plugin-specific host interface is required. Runtime factories and service composition in this directory belong to plugin development, not a second ordinary host API. Access tasks through `host.tasks`, without constructing the domain runtime directly.
+
+A failed `ToolOutput` keeps its original artifacts, protected records and duration. Post-tool hooks run before those records enter model or resume context; a rejected record ends the run, while the write remains marked for reconciliation. Failure messages derived from output follow the post-processed content. Nested program tool calls restore the parent invocation context after returning, including when `step_timeout: 0` disables the orchestration deadline.

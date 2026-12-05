@@ -59,7 +59,7 @@ class SessionsPlugin(BasePlugin):
 		self._wait_timeout = _config_int(config, "wait_timeout", 30, 1, 120)
 		self._read_limit = _config_int(config, "read_limit", 50, 1, 200)
 		self._read_max_chars = _config_int(config, "read_max_chars", 20000, 1000, 200000)
-		self._max_wakeups = _config_int(config, "max_wakeups", 100, 0, 100000)
+		_config_int(config, "max_wakeups", 100, 0, 100000)
 		self._service = plugin_ctx.resources.get(_SERVICE_RESOURCE, SessionService) if plugin_ctx else None
 
 	def get_tools(self) -> list[ToolDefinition]:
@@ -114,7 +114,7 @@ class SessionsPlugin(BasePlugin):
 					"limit": {
 						"type": "integer",
 						"description": "最多读取条数",
-						"default": 20,
+						"default": min(20, self._read_limit),
 						"minimum": 1,
 						"maximum": self._read_limit,
 					},
@@ -267,7 +267,7 @@ class SessionsPlugin(BasePlugin):
 		since = args.get("since")
 		if since is not None and not isinstance(since, str):
 			raise TypeError("since must be a string")
-		limit = _int_arg(args, "limit", 20, 1, self._read_limit)
+		limit = _int_arg(args, "limit", min(20, self._read_limit), 1, self._read_limit)
 		messages = await self._service.read(caller.to_dict(), target, since or None, limit)
 		if not all(isinstance(message, SessionMessage) for message in messages):
 			raise TypeError("SessionService.read must return SessionMessage items")
@@ -621,8 +621,7 @@ def _list_view(items: list[dict[str, Any]]) -> str:
 
 
 def _run_state(exec_ctx: ExecutionContext) -> dict[str, Any]:
-	"""Return run-local grants, denials and the authorization lock.
-	返回运行内的授权缓存、拒绝缓存和授权锁。"""
+	"""Keep authorization caches and locking local to the run. 授权缓存及锁仅在本次运行内共享。"""
 	return exec_ctx.get_plugin_state(
 		"sessions",
 		lambda: {"granted": set(), "denied": set(), "lock": asyncio.Lock()},

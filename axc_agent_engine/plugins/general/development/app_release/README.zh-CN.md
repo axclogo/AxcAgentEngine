@@ -7,3 +7,7 @@
 完整装配与可执行示例： [Game Studio](../../../game/game_studio/README.zh-CN.md). 回归及公开宿主验收： `tests/game_studio/`.
 
 `list_releases` 供代码与 UI 调用方发现记录；游标分页按 ID 排序。
+
+DirectoryPublisher 只复制清单中的文件，在原子发布前验证暂存内容哈希。非法发布 ID 在写文件前报错；准备目录中额外出现的文件不会交付。
+
+准备交付时，文件与记录先写入同一暂存目录，再整体移入正式目录；记录写入失败不会留下无记录的交付目录。

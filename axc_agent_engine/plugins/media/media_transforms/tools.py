@@ -1,5 +1,8 @@
 """Optional deterministic-transform tools. 可选确定性加工工具。"""
 
+from collections.abc import Callable
+from typing import Any
+
 from pydantic import BaseModel, ConfigDict
 
 from axc_agent_engine.extensions.declarations import ToolDeclaration
@@ -60,6 +63,13 @@ def tools(service):
 		result = await service.caption_file(CaptionFileRequest.model_validate(arguments))
 		return ToolOutput(content=result.model_dump(mode="json"), content_type="json")
 
+	bindings: tuple[tuple[type[BaseModel], Callable[..., Any]], ...] = (
+		(ImageRequest, image),
+		(PreviewRequest, preview),
+		(ContactSheetRequest, sheet),
+		(ExportBundleRequest, export),
+		(CaptionFileRequest, captions),
+	)
 	return [
 		ToolDefinition(
 			name=item.name,
@@ -74,13 +84,7 @@ def tools(service):
 		)
 		for item, (model, execute) in zip(
 			DECLARATIONS,
-			(
-				(ImageRequest, image),
-				(PreviewRequest, preview),
-				(ContactSheetRequest, sheet),
-				(ExportBundleRequest, export),
-				(CaptionFileRequest, captions),
-			),
+			bindings,
 			strict=True,
 		)
 	]

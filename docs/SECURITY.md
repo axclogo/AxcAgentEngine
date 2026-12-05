@@ -92,7 +92,7 @@ This checkout does not contain a GitHub Actions security-audit workflow. Run
 dependency and secret audits explicitly before release, as described in the
 [development guide](CONTRIBUTING.md#提交与发布). Hosts must also audit their actual
 deployment dependencies, including the `api`, `mcp`, and `workflow` extras and
-external sandbox/provider integrations. Knowledge has no separate install extra.
+external sandbox/provider integrations. The `knowledge`, `media`, `video-editing` and `interaction` extras must be included when enabled.
 
 
 Audit the exact third-party dependencies installed in the production environment, including enabled extras.

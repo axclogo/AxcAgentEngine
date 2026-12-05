@@ -1,5 +1,4 @@
-"""Input message normalization helpers.
-中文：输入消息归一化辅助函数。"""
+"""Input message normalization helpers. 输入消息归一化辅助函数。"""
 
 from __future__ import annotations
 
@@ -16,8 +15,7 @@ def extract_last_user_message(messages: list[dict]) -> str:
 
 
 def content_to_text(content: Any) -> str:
-	"""Extract textual goal from string or OpenAI-compatible multimodal content.
-	中文：从字符串或 OpenAI 兼容多模态内容中提取文本目标。"""
+	"""Extract textual goal from string or OpenAI-compatible multimodal content. 从字符串或 OpenAI 兼容多模态内容中提取文本目标。"""
 	if isinstance(content, str):
 		return content
 	if isinstance(content, list):

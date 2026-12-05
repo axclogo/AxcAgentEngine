@@ -124,3 +124,7 @@ JSONL 每个非空行必须是对象；JSON 语法错误、非对象值和未知
 
 该服务是宿主显式操作层。能力授权和 `allow_writes`/`allow_deletes` 工具限制归 Agent 工具层执行；
 宿主直接调用服务不等于经过工具授权检查。回归入口：`tests/acceptance/test_graph_sessions_host.py`、`tests/plugins/test_graph_store.py`。
+
+图谱搜索及列表、导出工具的内联结果向模型提供完整 JSON 记录，包括 ID 和关系。名称、别名、类型及描述长度限制在写入前生效；超长文本抛出 `GraphWriteRejected`，不会截断写入。描述长度上限为零时不保存描述。重新加载已配置来源时，IO 和供应方错误直接传播；`clear_existing: true` 被拒绝，因为挂载存储归宿主所有。
+
+小结果向模型提供完整 JSON 记录；大结果外置后只提供制品 ID、大小与读取方式，不重复内联完整 JSON，制品内仍保留全部记录。

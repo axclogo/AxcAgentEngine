@@ -1,5 +1,4 @@
-"""Builtin plugin registry.
-中文：内置插件注册表。"""
+"""Builtin plugin registry. 内置插件注册表。"""
 
 from axc_agent_engine.plugins.general.context.compress.plugin import CompressPlugin
 from axc_agent_engine.plugins.general.context.graph.plugin import GraphPlugin

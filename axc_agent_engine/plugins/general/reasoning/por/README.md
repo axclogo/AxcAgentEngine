@@ -61,3 +61,5 @@ Register `PORPlugin` from `axc_agent_engine.host`. This plugin requires no addit
 ## Mode selection and focus
 
 Select `runtime.strategy: por`; the official default host registers this strategy. Focus on decomposition, dependencies and replanning for complex projects and staged delivery, rather than ReAct local actions or EO candidate evaluation. See [five modes](../../../../../docs/SDK.md#五种循环模式).
+
+Planning uses the declared ReAct step service and the active run's checkpoint callback. Final synthesis must return non-empty text; an empty model response raises an error instead of manufacturing a completion from step summaries.

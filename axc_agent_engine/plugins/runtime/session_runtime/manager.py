@@ -23,10 +23,7 @@ def _session_scope_id(identity_seed: str) -> str:
 
 
 class SessionManager:
-	"""Creates, retrieves, evicts, and persists sessions within an internal scope.
-
-	中文：在内部作用域中创建、获取、淘汰和持久化会话。
-	"""
+	"""Creates, retrieves, evicts, and persists sessions within an internal scope. 在内部作用域中创建、获取、淘汰和持久化会话。"""
 
 	def __init__(
 		self,
@@ -43,8 +40,7 @@ class SessionManager:
 		self._persistence = persistence
 
 	async def get_or_create(self, session_id: str) -> Session:
-		"""Load a session on a cache miss or create it.
-		获取或创建 Session；缓存未命中时从持久化存储加载。"""
+		"""Load a session on a cache miss or create it. 获取或创建 Session；缓存未命中时从持久化存储加载。"""
 		async with self._lock:
 			self._evict_expired()
 			if session_id in self._sessions:
@@ -63,10 +59,7 @@ class SessionManager:
 			return session
 
 	def restore_context(self, session: Session, message_store: Any) -> None:
-		"""Insert session history into the run message store.
-		把 Session 上下文恢复到 MessageStore。
-
-		                会把会话历史插入 system prompt 后、用户消息前，保持消息顺序正确。"""
+		"""Insert session history after system prompts and before user input. 在系统提示之后、用户输入之前插入会话历史。"""
 		if session.messages:
 			existing = message_store.get_all()
 			# Insert history after the system messages. 中文：查找插入点：system 消息之后、user/assistant 消息之前
@@ -81,8 +74,7 @@ class SessionManager:
 			message_store.set_all(new_messages)
 
 	async def get(self, session_id: str) -> Session | None:
-		"""Return the session if present.
-		获取 Session，不存在返回 None"""
+		"""Return the session if present. 获取 Session，不存在返回 None"""
 		async with self._lock:
 			entry = self._sessions.get(session_id)
 			if entry:
@@ -99,8 +91,7 @@ class SessionManager:
 			return None
 
 	async def save(self, session_id: str) -> None:
-		"""Persist the named session.
-		持久化指定 Session"""
+		"""Persist the named session. 持久化指定 Session"""
 		if self._persistence is None:
 			return
 		async with self._lock:
@@ -109,11 +100,7 @@ class SessionManager:
 				await self._persistence.save(self._scope_id, session_id, entry.session.messages)
 
 	async def replace_history(self, session_id: str, messages: list[dict[str, Any]]) -> int:
-		"""Replace a session history in cache and persistence. 同时替换缓存与持久化中的会话历史。
-
-		Returns the previous message count. The persistence write completes before the
-		cache changes, so a storage failure leaves the old history intact.
-		返回旧消息数；持久化成功后才更新缓存，存储失败时旧历史保持不变。"""
+		"""Persist before replacing cached history; return the old count. 持久化成功后替换缓存历史，返回旧消息数。"""
 		if not isinstance(session_id, str) or not session_id.strip():
 			raise ValueError("session_id must be a nonempty string")
 		if not isinstance(messages, list) or not all(isinstance(message, dict) for message in messages):
@@ -140,16 +127,14 @@ class SessionManager:
 			return len(previous)
 
 	async def remove(self, session_id: str) -> None:
-		"""Remove the named session.
-		移除指定 Session"""
+		"""Remove the named session. 移除指定 Session"""
 		async with self._lock:
 			if self._persistence is not None:
 				await self._persistence.delete(self._scope_id, session_id)
 			self._sessions.pop(session_id, None)
 
 	async def clear(self) -> None:
-		"""Clear all sessions.
-		清空所有 Session"""
+		"""Clear all sessions. 清空所有 Session"""
 		async with self._lock:
 			if self._persistence is not None:
 				await self._persistence.clear(self._scope_id)
@@ -160,8 +145,7 @@ class SessionManager:
 		return len(self._sessions)
 
 	def _evict_expired(self) -> None:
-		"""Evict expired entries while holding the cache lock.
-		淘汰过期 Session（在锁内调用）。持久化由 get_or_create 的调用方保证。"""
+		"""Evict expired entries while holding the cache lock. 淘汰过期 Session（在锁内调用）。持久化由 get_or_create 的调用方保证。"""
 		if self._ttl <= 0:
 			return
 		now = time.time()
