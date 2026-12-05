@@ -13,6 +13,10 @@ pre-commit install
 
 `all` 包含 HTTP API、MCP、可选 Burr、文索知识库、视频编辑、Pillow 媒体加工和 Playwright 交互集成，便于完整回归；文索依赖使用 PyPI 正式发行包，不以跳过可选用例代替验收。不需要的部署环境按[快速上手](GETTING_STARTED.md)选择依赖。
 
+真实知识库验收还需显式准备 BGE 模型：运行 `ws --root examples/03_rag_agent models download`，
+并将 `AXC_WENSUO_MODELS_DIR` 设为模型根目录（默认 `~/.cache/wensuo/models`）。CI 执行相同准备，
+模型下载或加载失败直接阻断；不通过跳过示例或替换伪向量绕过资源缺失。
+
 遵守 [AGENTS.md](../AGENTS.md) 的模块边界、代码规模、明确失败和资源归属规则。代码改动应覆盖实际行为与复现路径；文档调整遵守[文档规范](README.md#写什么删什么)，不生成过程报告；公开破坏性变更必须更新 CHANGELOG 和 MIGRATION。
 
 ## 按改动选择验证

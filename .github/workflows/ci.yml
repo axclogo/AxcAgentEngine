@@ -20,6 +20,16 @@ jobs:
           python-version: ${{ matrix.python }}
           cache: pip
       - run: python -m pip install '.[all,dev]'
+      - name: Prepare real WenSuo BGE model
+        shell: bash
+        run: |
+          ws --root examples/03_rag_agent models download
+          python - <<'PYMODEL'
+          import os
+          from pathlib import Path
+          with open(os.environ['GITHUB_ENV'], 'a') as env:
+              env.write(f'AXC_WENSUO_MODELS_DIR={Path.home() / ".cache/wensuo/models"}\n')
+          PYMODEL
       - name: Install media and display resources
         run: |
           sudo apt-get update
