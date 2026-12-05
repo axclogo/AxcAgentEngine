@@ -72,4 +72,10 @@ Memory extraction returns a JSON array. Each item requires nonblank string `cont
 
 ## Host boundary
 
-Register `MemoryPlugin` from `axc_agent_engine.host` and inject the host's `KVStore` through `HostServices(kv_store=...)`. There is no separate memory host facade or injectable `MemoryService`: the scoped service, retrieval index, graph helpers and extraction prompt are private implementation details. Examples provide responses using the extraction format above or disable automatic extraction; they do not import the prompt text. For host-owned persistence lifecycle and deletion, use the store's public API.
+Register `MemoryPlugin` from `axc_agent_engine.host` and inject the host's `KVStore` through `HostServices(kv_store=...)`. There is no separate memory host facade or injectable `MemoryService`: the scoped service, retrieval index and extraction prompt are private implementation details. Examples provide responses using the extraction format above or disable automatic extraction; they do not import the prompt text. For host-owned persistence lifecycle and deletion, use the store's public API.
+
+Malformed persisted memory creation timestamps raise during loading; the plugin never treats them as newly created or silently exempts them from expiry. Correct the stored record before retrying.
+
+Automatic extraction requires a utility model and fails if none is available; it never stores the raw conversation as a substitute. Manual importance values must be finite numbers in `0..1`. The plugin maintains only its scoped memory/BM25 index; it has no separate private graph backend or alternate memory-store injection path. Failed persistent writes invalidate the local cache before a later run reloads the authoritative store. A failed delete retains the local record. Capacity/expiry changes rebuild retrieval indexes, and importance/decay weighting affects ranking before layer fusion.
+
+Stored records require their original `id`, `layer`, nonblank `content`, and valid `created_at`; missing or corrupt values fail without inventing identity or creation time. `decay_half_life` must be positive; budgets, minimum content length, capacity, and TTL must be non-negative; `dedup_threshold` must be finite and within `0..1`. Invalid configuration fails during initialization.

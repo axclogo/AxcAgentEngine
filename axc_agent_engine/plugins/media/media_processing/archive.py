@@ -7,7 +7,8 @@ from tempfile import TemporaryDirectory
 from xml.etree.ElementTree import fromstring, tostring
 from zipfile import ZIP_STORED, ZipFile
 
-from .contracts import ExportBundleRequest
+from ._processor import ProcessorContext
+from .contracts import ExportBundleRequest, MediaInfo
 from .fcpxml import _export, export_captions, export_document, interchange_notes
 from .image_processing import _cpu
 from .subtitles import format_captions
@@ -51,7 +52,7 @@ def _write_archive(output, contents, files):
 
 
 class ArchiveProcessing:
-	async def export_bundle(self, request: ExportBundleRequest):
+	async def export_bundle(self: ProcessorContext, request: ExportBundleRequest):
 		request = ExportBundleRequest.model_validate(request.model_dump())
 		async with self._gate:
 			if self._closed:
@@ -63,13 +64,14 @@ class ArchiveProcessing:
 			contents, files = await _contents(probe, request)
 			with TemporaryDirectory(prefix=".export-", dir=self.root) as temporary:
 				output = Path(temporary) / "export.zip"
-				await _cpu(_write_archive, output, contents, files)
+				await _cpu(self, _write_archive, output, contents, files)
 				return self._publish(output, target, await self._probe(output))
 
 
 async def _contents(probe, request):
 	spec = request.spec
-	paths, files, uris = {}, {}, {}
+	paths, uris = {}, {}
+	files: dict[str, MediaInfo] = {}
 	for source in _paths(spec):
 		info = await probe(source)
 		name = f"media/{len(files):04d}{Path(info.path).suffix.lower()}"

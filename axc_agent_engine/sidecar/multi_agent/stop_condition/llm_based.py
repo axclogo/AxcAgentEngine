@@ -11,8 +11,7 @@ if TYPE_CHECKING:
 
 
 class LLMBasedStop:
-	"""Base class for model-based stopping criteria.
-	基于 LLM 判断的终止条件基类，子类只需定义 prompt 和判断逻辑"""
+	"""Base class for model-based stopping criteria. 基于 LLM 判断的终止条件基类，子类只需定义 prompt 和判断逻辑"""
 
 	prompt_template: str = ""
 	success_keyword: str = ""
@@ -37,8 +36,7 @@ class LLMBasedStop:
 		return self._evaluate(answer.strip(), ctx, round_num)
 
 	def _evaluate(self, answer: str, ctx: SharedContext, round_num: int) -> tuple[bool, str]:
-		"""Evaluate the model reply against the stop condition.
-		评估 LLM 回复，子类可覆盖"""
+		"""Evaluate the model reply against the stop condition. 评估 LLM 回复，子类可覆盖"""
 		first_line = answer.split("\n")[0].strip().upper()
 		if first_line == self.success_keyword:
 			return True, self.success_reason

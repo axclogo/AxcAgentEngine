@@ -60,7 +60,8 @@ class MediaRecipe(RecipeModel):
 		return self
 
 	def ordered_steps(self):
-		remaining, completed, ordered = list(self.steps), set(), []
+		remaining, ordered = list(self.steps), []
+		completed: set[str] = set()
 		while remaining:
 			ready = [step for step in remaining if self.dependencies(step) <= completed]
 			if not ready:

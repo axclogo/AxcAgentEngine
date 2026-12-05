@@ -17,10 +17,10 @@ def _seconds(value: str) -> float:
 def parse_captions(content: str, format: str = "srt") -> tuple[Caption, ...]:
 	if format == "json":
 		payload = json.loads(content)
-		result = tuple(Caption.model_validate(item) for item in payload["segments"])
-		if not result:
+		parsed = tuple(Caption.model_validate(item) for item in payload["segments"])
+		if not parsed:
 			raise ValueError("Subtitle input contains no cues")
-		return result
+		return parsed
 	if format not in ("srt", "vtt"):
 		raise ValueError("Caption format must be srt, vtt or json segments")
 	blocks = re.split(r"\n\s*\n", content.lstrip("\ufeff").replace("\r\n", "\n").strip())

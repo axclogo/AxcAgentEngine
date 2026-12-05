@@ -11,8 +11,6 @@ from axc_agent_engine.plugin_support.common import bounded_int
 
 BLOCKED_HTTP_HOSTS = frozenset({"localhost", "metadata.google.internal"})
 MAX_TOOL_TIMEOUT = 600
-DEFAULT_HTTP_MAX_BYTES = 2000
-MAX_HTTP_BYTES = 5 * 1024 * 1024
 HTTP_RESULT_EXTERNALIZE_BYTES = 10 * 1024 * 1024
 
 
@@ -83,32 +81,32 @@ class BuiltinHttpTools:
 					args.get("method", "GET").upper(),
 					url,
 					headers=args.get("headers", {}),
-					json=args.get("body") if args.get("body") else None,
+					json=args.get("body"),
 				)
-				body = resp.text
-				artifacts = []
-				artifact_store = context.get("artifact_store")
-				artifact_id = ""
-				if artifact_store is not None and len(body.encode()) > HTTP_RESULT_EXTERNALIZE_BYTES:
-					ref = await artifact_store.write_text(body, {"url": url}, kind="text")
-					artifacts.append(ref)
-					artifact_id = ref.id
-				content_data: dict[str, Any] = {
-					"status": resp.status_code,
-					"headers": dict(resp.headers),
-					"content_type": resp.headers.get("content-type", ""),
-					"body": "" if artifact_id else body,
-					"externalized": bool(artifact_id),
-				}
-				if artifact_id:
-					content_data["body_artifact_id"] = artifact_id
-				summary = f"HTTP {resp.status_code} 来自 {url}（{len(body)} 字节）"
-				llm_view = _http_llm_view(url, content_data, artifacts[0] if artifacts else None)
-				return ToolOutput(
-					content=content_data, content_type="json", summary=summary, llm_view=llm_view, artifacts=artifacts
-				)
-		except (self._httpx.HTTPError, OSError, ValueError) as e:
-			return ToolOutput.error(str(e))
+		except self._httpx.HTTPError as error:
+			return ToolOutput.error(str(error))
+		body = resp.text
+		artifacts = []
+		artifact_store = context.get("artifact_store")
+		artifact_id = ""
+		if artifact_store is not None and len(body.encode()) > HTTP_RESULT_EXTERNALIZE_BYTES:
+			ref = await artifact_store.write_text(body, {"url": url}, kind="text")
+			artifacts.append(ref)
+			artifact_id = ref.id
+		content_data: dict[str, Any] = {
+			"status": resp.status_code,
+			"headers": dict(resp.headers),
+			"content_type": resp.headers.get("content-type", ""),
+			"body": "" if artifact_id else body,
+			"externalized": bool(artifact_id),
+		}
+		if artifact_id:
+			content_data["body_artifact_id"] = artifact_id
+		summary = f"HTTP {resp.status_code} 来自 {url}（{len(body.encode())} 字节）"
+		llm_view = _http_llm_view(url, content_data, artifacts[0] if artifacts else None)
+		return ToolOutput(
+			content=content_data, content_type="json", summary=summary, llm_view=llm_view, artifacts=artifacts
+		)
 
 
 def _http_llm_view(url: str, content: dict[str, Any], artifact: ToolArtifactRef | None) -> str:

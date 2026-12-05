@@ -71,8 +71,10 @@ See the [kernel contract](../axc_agent_engine/kernel/README.md) and
 The official tree groups foundational implementations under `plugins/runtime/` and other capabilities under
 `plugins/general/` by responsibility. Categories may nest to any depth. A directory containing a plugin's
 `manifest.json` is the plugin boundary; its ancestors are organizational namespaces, not plugins. They do not
-need dummy manifests or plugin entrypoints, and importing a category does not load its children. Optional media/video
-plugins live under `plugins/media/` and `plugins/video/`; hosts explicitly compose them and own external media resources.
+need dummy manifests or plugin entrypoints, and importing a category does not load its children. Optional media, video and game
+plugins live under `plugins/media/`, `plugins/video/` and `plugins/game/`; hosts explicitly compose them and own external resources.
+Game composition reuses the generic app project/runtime/release and interaction testing services; Godot is an explicit
+engine adapter. Media providers, browsers, platform SDKs, credentials and publishing accounts remain host-owned.
 
 Video processing transforms files and renders outputs. Video projects own the canonical editing document and atomic
 project/command persistence; `video_editing` adds Agent tools over the public editing service. UI adapters submit the
@@ -196,11 +198,10 @@ ownership in the host:
 - Missing required resources and resource call failures are explicit errors, not
   silent fallback paths.
 
-Knowledge uses plugin-owned retrieval strategy over local `sources` plus mounted
-resources such as `knowledge.embedding`, `knowledge.vector_store`,
-`knowledge.documents`, `knowledge.index`, and `knowledge.reranker`. The plugin
-decides how to combine BM25, vector search, fusion, filtering, tracing, and
-reranking; the host owns any external client lifecycle.
+Knowledge selects one host-owned `knowledge.index`: default `WenSuo-BGE` uses WenSuo's
+persistent BGE/fused retrieval, while `External-Embedding` uses the host's selected embedding model.
+The plugin exposes typed search and optional version-bound reading. Index construction,
+model clients, credentials and persistence belong to the host; configuration and mode mismatches fail.
 
 ## Ordinary Conversation POR (Plan-Observe-Replan)
 

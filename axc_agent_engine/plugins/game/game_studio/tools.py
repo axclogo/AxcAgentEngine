@@ -2,12 +2,14 @@
 
 import inspect
 from dataclasses import asdict, is_dataclass
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, create_model
 
 from axc_agent_engine.extensions.declarations import CapabilityDeclaration, ToolDeclaration
 from axc_agent_engine.extensions.schema import ToolDefinition
 from axc_agent_engine.extensions.tool_output import ToolOutput
+from axc_agent_engine.kernel import ServiceKey
 from axc_agent_engine.plugins.game.godot.contracts import GODOT, GodotExport, GodotRun, GodotTest
 from axc_agent_engine.plugins.general.development.app_project.contracts import PROJECTS, CommitRequest
 from axc_agent_engine.plugins.general.development.app_release.contracts import RELEASES, ReleaseRequest
@@ -35,7 +37,9 @@ DIRECTORY = params("Directory", directory=(str, ...))
 RELEASE_ID = params("ReleaseIdentity", release_id=(str, ...))
 PAGE = params("Page", after=(str, ""), limit=(int, 100))
 
-BINDINGS = (
+BINDINGS: tuple[
+	tuple[str, ServiceKey, str, type[BaseModel], bool, Literal["safe", "moderate", "dangerous"], str], ...
+] = (
 	("source_list", PROJECTS, "list_projects", PAGE, False, "safe", "按项目 ID 游标分页读取项目最新版本"),
 	("app_list", RUNTIME, "list_processes", PAGE, False, "safe", "按进程 ID 游标分页读取持久运行记录"),
 	("release_list", RELEASES, "list_releases", PAGE, False, "safe", "按交付 ID 游标分页读取持久交付记录"),
@@ -170,7 +174,7 @@ DECLARATIONS = tuple(
 def serializable(value):
 	if isinstance(value, BaseModel):
 		return value.model_dump(mode="json")
-	if is_dataclass(value):
+	if is_dataclass(value) and not isinstance(value, type):
 		return asdict(value)
 	if isinstance(value, dict):
 		return {key: serializable(item) for key, item in value.items()}

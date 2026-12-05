@@ -7,7 +7,6 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from axc_agent_engine.extensions.checkpoint import CheckpointStatus
-from axc_agent_engine.extensions.runtime_services import ReActStepFactory
 
 if TYPE_CHECKING:
 	from axc_agent_engine.extensions.agent_ports import HookManagerPort
@@ -27,6 +26,5 @@ class PlanRuntime:
 	registry: ToolRegistryPort
 	plugin_manager: HookManagerPort
 	ctx: ExecutionContext
-	step_factory: ReActStepFactory | None = None
 	checkpoint: Callable[[str, CheckpointStatus, dict | None], Awaitable[None]] | None = None
 	max_parallel_steps: int = DEFAULT_PARALLEL_STEPS

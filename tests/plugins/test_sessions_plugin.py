@@ -479,12 +479,10 @@ async def test_list_hides_self_and_ancestors() -> None:
 
 def test_session_defaults_and_validation() -> None:
 	plugin = make_plugin(FakeSessionService())
-	assert plugin._max_wakeups == 100
 	assert plugin._max_active == 16
 	assert plugin._max_depth == 3
-	assert make_plugin(FakeSessionService(), max_wakeups=0)._max_wakeups == 0
+	make_plugin(FakeSessionService(), max_wakeups=0)
 	bounds = make_plugin(FakeSessionService(), max_wakeups=100000, max_active=256, max_depth=20)
-	assert bounds._max_wakeups == 100000
 	assert bounds._max_active == 256
 	assert bounds._max_depth == 20
 	for config in (

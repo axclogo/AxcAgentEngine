@@ -53,3 +53,16 @@ The official host pre-registers five execution modes; other behavior plugins and
 | `tool_runtime` | Runtime service / 运行时服务 | [English](../axc_agent_engine/plugins/runtime/tool_runtime/README.md) · [中文](../axc_agent_engine/plugins/runtime/tool_runtime/README.zh-CN.md) |
 | `tracing` | Agent behavior / Agent 行为 | [English](../axc_agent_engine/plugins/general/observability/tracing/README.md) · [中文](../axc_agent_engine/plugins/general/observability/tracing/README.zh-CN.md) |
 | `workflow_runtime` | Runtime service / 运行时服务 | [English](../axc_agent_engine/plugins/runtime/workflow_runtime/README.md) · [中文](../axc_agent_engine/plugins/runtime/workflow_runtime/README.zh-CN.md) |
+| `game_services` | Runtime service / 房间、存档与排行榜 | [English](../axc_agent_engine/plugins/game/game_services/README.md) · [中文](../axc_agent_engine/plugins/game/game_services/README.zh-CN.md) |
+| `game_studio` | Agent tools / 游戏制作工具组合 | [English](../axc_agent_engine/plugins/game/game_studio/README.md) · [中文](../axc_agent_engine/plugins/game/game_studio/README.zh-CN.md) |
+| `godot` | Runtime adapter / 原生工程与试玩 | [English](../axc_agent_engine/plugins/game/godot/README.md) · [中文](../axc_agent_engine/plugins/game/godot/README.zh-CN.md) |
+| `app_project` | Runtime service / 源码版本与归档 | [English](../axc_agent_engine/plugins/general/development/app_project/README.md) · [中文](../axc_agent_engine/plugins/general/development/app_project/README.zh-CN.md) |
+| `app_release` | Runtime service / 固定交付与发布回执 | [English](../axc_agent_engine/plugins/general/development/app_release/README.md) · [中文](../axc_agent_engine/plugins/general/development/app_release/README.zh-CN.md) |
+| `app_runtime` | Runtime service / 构建与进程生命周期 | [English](../axc_agent_engine/plugins/general/development/app_runtime/README.md) · [中文](../axc_agent_engine/plugins/general/development/app_runtime/README.zh-CN.md) |
+| `interaction_test` | Runtime service / 浏览器交互与独立验收 | [English](../axc_agent_engine/plugins/general/testing/interaction_test/README.md) · [中文](../axc_agent_engine/plugins/general/testing/interaction_test/README.zh-CN.md) |
+| `media_assets` | Runtime + Agent tools / 素材库与引用保护 | [English](../axc_agent_engine/plugins/media/media_assets/README.md) · [中文](../axc_agent_engine/plugins/media/media_assets/README.zh-CN.md) |
+| `media_review` | Runtime + Agent tools / 技术与语义审查 | [English](../axc_agent_engine/plugins/media/media_review/README.md) · [中文](../axc_agent_engine/plugins/media/media_review/README.zh-CN.md) |
+| `media_transforms` | Agent tools / 图片、字幕、预览与归档 | [English](../axc_agent_engine/plugins/media/media_transforms/README.md) · [中文](../axc_agent_engine/plugins/media/media_transforms/README.zh-CN.md) |
+| `media_workflow` | Runtime + Agent tools / 持久媒体配方 | [English](../axc_agent_engine/plugins/media/media_workflow/README.md) · [中文](../axc_agent_engine/plugins/media/media_workflow/README.zh-CN.md) |
+| `video_creative` | Agent tools / 创作草稿 | [English](../axc_agent_engine/plugins/video/video_creative/README.md) · [中文](../axc_agent_engine/plugins/video/video_creative/README.zh-CN.md) |
+| `video_production` | Runtime + Agent tools / 固定版本制作与验收 | [English](../axc_agent_engine/plugins/video/video_production/README.md) · [中文](../axc_agent_engine/plugins/video/video_production/README.zh-CN.md) |

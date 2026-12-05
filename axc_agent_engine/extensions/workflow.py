@@ -1,9 +1,4 @@
-"""Workflow runtime contracts.
-
-The engine keeps ReAct and POR independent from workflow persistence. Pause and
-resume entry points pass through this small protocol so Apache Burr can be used
-as an adapter without becoming a core execution dependency.
-工作流运行时接口。"""
+"""Workflow persistence ports independent of execution strategies. 独立于执行策略的工作流持久化契约。"""
 
 from __future__ import annotations
 

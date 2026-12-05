@@ -54,8 +54,7 @@ class SessionConfig:
 
 
 class MultiAgentEventSink:
-	"""Builds public multi-agent events and non-stream result text.
-	构建公开多 Agent 事件和非流式结果文本。"""
+	"""Builds public multi-agent events and non-stream result text. 构建公开多 Agent 事件和非流式结果文本。"""
 
 	def round_start(self, round_num: int) -> MultiAgentEvent:
 		return MultiAgentEvent(type=E.ROUND_START, round_num=round_num)
@@ -71,8 +70,7 @@ class MultiAgentEventSink:
 
 
 class SocialFeedBuilder:
-	"""Maintains the social-mode feed artifact from round messages.
-	根据轮次消息维护 social 模式 feed artifact。"""
+	"""Maintains the social-mode feed artifact from round messages. 根据轮次消息维护 social 模式 feed artifact。"""
 
 	def update(self, shared: SharedContext, round_num: int) -> None:
 		if "feed" not in shared.artifacts:
@@ -176,8 +174,7 @@ class MultiAgentSession:
 		return self._events.message(agent.name, content, round_num)
 
 	def _build_prompt(self, agent: Any) -> str:
-		"""Build a speaker prompt from shared context and persona.
-		基于共享上下文和角色设定构建 Agent prompt。"""
+		"""Build a speaker prompt from shared context and persona. 基于共享上下文和角色设定构建 Agent prompt。"""
 		parts: list[str] = [f"讨论主题：{self._shared.topic}"]
 		if agent.name in self._persona:
 			persona_text = build_persona_prompt(self._persona[agent.name])

@@ -2,9 +2,11 @@
 
 import asyncio
 import math
+import multiprocessing
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from ._processor import ProcessorContext
 from .contracts import Caption, CaptionFileRequest, ContactSheetRequest, ImageRequest, RenderClip, RenderSpec
 from .subtitles import format_captions, parse_captions, resegment_captions
 
@@ -56,17 +58,53 @@ def _image_files(source, request, targets):
 		cell.save(target)
 
 
-async def _cpu(operation, *args):
-	worker = asyncio.create_task(asyncio.to_thread(operation, *args))
+def _run_worker(connection, operation, args):
 	try:
-		return await asyncio.shield(worker)
-	except asyncio.CancelledError:
-		await worker
-		raise
+		operation(*args)
+	except (OSError, ValueError, RuntimeError, ImportError, TypeError) as error:
+		connection.send(error)
+	else:
+		connection.send(None)
+	finally:
+		connection.close()
+
+
+async def _cpu(processor, operation, *args):
+	if processor._closed:
+		raise RuntimeError("Media processor is closed")
+	context = multiprocessing.get_context("spawn")
+	receiver, sender = context.Pipe(duplex=False)
+	worker = context.Process(target=_run_worker, args=(sender, operation, args), daemon=True)
+	try:
+		worker.start()
+		sender.close()
+		processor._workers.add(worker)
+		async with asyncio.timeout(processor._timeout):
+			while not receiver.poll():
+				await asyncio.sleep(0.01)
+			try:
+				error = receiver.recv()
+			except EOFError as error:
+				raise RuntimeError("Media worker exited without a result") from error
+			while worker.is_alive():
+				await asyncio.sleep(0.01)
+		if worker.exitcode != 0:
+			raise RuntimeError(f"Media worker terminated ({worker.exitcode})")
+		if error is not None:
+			raise error
+	finally:
+		if worker.pid is not None:
+			if worker.is_alive():
+				worker.kill()
+			worker.join()
+		processor._workers.discard(worker)
+		worker.close()
+		receiver.close()
+		sender.close()
 
 
 class ImageProcessing:
-	async def caption_file(self, request: CaptionFileRequest):
+	async def caption_file(self: ProcessorContext, request: CaptionFileRequest):
 		request = CaptionFileRequest.model_validate(request.model_dump())
 		async with self._gate:
 			source, target = self._path(request.path), self._path(request.output, output=True)
@@ -90,7 +128,7 @@ class ImageProcessing:
 				output.write_text(format_captions(cues, request.output_format), encoding="utf-8")
 				return self._publish(output, target, await self._probe(output))
 
-	async def process_image(self, request: ImageRequest):
+	async def process_image(self: ProcessorContext, request: ImageRequest):
 		request = ImageRequest.model_validate(request.model_dump())
 		async with self._gate:
 			if self._closed:
@@ -109,13 +147,13 @@ class ImageProcessing:
 			)
 			with TemporaryDirectory(prefix=".image-", dir=self.root) as temporary:
 				files = [Path(temporary) / target.name for target in targets]
-				await _cpu(_image_files, source, request, files)
+				await _cpu(self, _image_files, source, request, files)
 				infos = [await self._probe(path) for path in files]
 				return tuple(
 					self._publish(path, target, info) for path, target, info in zip(files, targets, infos, strict=True)
 				)
 
-	async def preview(self, path: str, output: str):
+	async def preview(self: ProcessorContext, path: str, output: str):
 		info = await self.probe(path)
 		if not info.has_video or info.duration <= 0:
 			raise ValueError("Preview requires a timed video")
@@ -131,7 +169,7 @@ class ImageProcessing:
 			)
 		)
 
-	async def contact_sheet(self, request: ContactSheetRequest):
+	async def contact_sheet(self: ProcessorContext, request: ContactSheetRequest):
 		request = ContactSheetRequest.model_validate(request.model_dump())
 		async with self._gate:
 			source, target = self._path(request.path), self._path(request.output, output=True)
@@ -163,7 +201,7 @@ class ImageProcessing:
 					)
 					frames.append(frame)
 				output = work / "sheet.png"
-				await _cpu(_sheet, frames, request, output)
+				await _cpu(self, _sheet, frames, request, output)
 				return self._publish(output, target, await self._probe(output))
 
 

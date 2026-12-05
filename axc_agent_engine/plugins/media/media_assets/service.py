@@ -24,13 +24,8 @@ class AssetLibrary:
 				raise ValueError("Import source must be a workspace file")
 			identifier = uuid4().hex
 			target = self._store.files / f"{identifier}{path.suffix.lower()}"
-			worker = asyncio.create_task(asyncio.to_thread(_copy, path, target))
 			try:
-				try:
-					digest, size = await asyncio.shield(worker)
-				except asyncio.CancelledError:
-					await worker
-					raise
+				digest, size = await self._copy(path, target)
 				media = (
 					await self._processing.probe(str(target)) if request.kind in ("image", "video", "audio") else None
 				)
@@ -88,14 +83,18 @@ class AssetLibrary:
 		async with self._gate:
 			pass
 
-
-def _copy(source, target):
-	digest, size = hashlib.sha256(), 0
-	with source.open("rb") as reader, target.open("xb") as writer:
-		while chunk := reader.read(1024 * 1024):
-			writer.write(chunk)
-			digest.update(chunk)
-			size += len(chunk)
-		writer.flush()
-		os.fsync(writer.fileno())
-	return digest.hexdigest(), size
+	async def _copy(self, source, target):
+		digest, size = hashlib.sha256(), 0
+		with source.open("rb") as reader, target.open("xb") as writer:
+			while chunk := reader.read(1024 * 1024):
+				if self._closed:
+					raise RuntimeError("Asset library is closed")
+				writer.write(chunk)
+				digest.update(chunk)
+				size += len(chunk)
+				await asyncio.sleep(0)
+			if self._closed:
+				raise RuntimeError("Asset library is closed")
+			writer.flush()
+			os.fsync(writer.fileno())
+		return digest.hexdigest(), size

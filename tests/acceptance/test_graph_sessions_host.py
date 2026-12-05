@@ -201,3 +201,10 @@ def test_replaced_plugin_modules_are_removed(module):
 	root = Path(__file__).resolve().parents[2] / "axc_agent_engine/plugins"
 	packages = {package.entries[0].package_id: package for package in discover_plugins(root)}
 	assert importlib.util.find_spec(f"{packages[plugin].module}.{internal}") is None
+
+
+def test_host_graph_context_preserves_incoming_relation_direction():
+	store = InMemoryGraphStore()
+	store.upsert_relation("Alice", "Acme", "WORKS_AT")
+	service = GraphService(GraphConfig(), store)
+	assert "Alice --[WORKS_AT]--> Acme" in service.inject_context("Acme")

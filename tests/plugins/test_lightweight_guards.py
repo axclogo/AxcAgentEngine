@@ -1,3 +1,5 @@
+import asyncio
+
 import pytest
 
 from axc_agent_engine.adapters.storage.artifact_store import InMemoryArtifactStore
@@ -145,7 +147,7 @@ async def test_risk_guard_sets_runtime_risk_and_blocks():
 			]
 		}
 	)
-	decision = await plugin.pre_tool_call(ctx, "danger", {"path": "secret.txt"})
+	decision = await _risk_call(plugin, ctx, "danger", {"path": "secret.txt"})
 	assert not decision.allowed
 	assert classify_risk("x", {}, static_risk="safe") == RiskLevel.SAFE
 
@@ -154,12 +156,12 @@ async def test_risk_guard_marks_non_safe_and_allows_missing_arguments():
 	ctx = ExecutionContext()
 	plugin = RiskGuardPlugin()
 	plugin.initialize({})
-	allowed, args = await plugin.pre_tool_call(ctx, "shell", {})
+	allowed, args = await _risk_call(plugin, ctx, "shell", {})
 	assert allowed is True
 	assert args == {}
-	allowed, _ = await plugin.pre_tool_call(ctx, "shell", {"command": "custom_cmd --flag"})
+	allowed, _ = await _risk_call(plugin, ctx, "shell", {"command": "custom_cmd --flag"})
 	assert allowed is True
-	assert ctx.runtime.risk_level == "moderate"
+	assert ctx.runtime.plugin_states["_tool_runtime_contexts"][id(asyncio.current_task())]["risk_level"] == "moderate"
 
 
 async def test_safety_sanitizes_detects_and_masks_pii():
@@ -234,3 +236,12 @@ async def test_repetition_limits_are_typed_and_per_tool():
 	assert await plugin.pre_tool_call(ctx, "read", {}) == (True, {})
 	assert await plugin.pre_tool_call(ctx, "write", {}) == (True, {})
 	assert not (await plugin.pre_tool_call(ctx, "write", {})).allowed
+
+
+async def _risk_call(plugin, ctx, name, arguments):
+	from axc_agent_engine.extensions.schema import ToolDefinition
+	from axc_agent_engine.extensions.tool_call import ToolCallRuntime
+
+	runtime = ToolCallRuntime(name, arguments, "call", "agent", "session", tool_def=ToolDefinition(name))
+	ctx.runtime.plugin_states["_tool_runtime_contexts"] = {id(asyncio.current_task()): {"runtime": runtime}}
+	return await plugin.pre_tool_call(ctx, name, arguments)

@@ -2,6 +2,7 @@
 
 import pytest
 
+from axc_agent_engine.extensions.errors import ExecutionCancelledError
 from axc_agent_engine.plugins.runtime.task_runtime.domain.binding import TaskBinding
 from axc_agent_engine.plugins.runtime.task_runtime.errors import TaskError
 from axc_agent_engine.plugins.runtime.task_runtime.models import ExecutionPolicy, TaskStatus
@@ -30,10 +31,11 @@ async def test_cancellation_revokes_write_authority_before_worker_acknowledges(s
 	binding = TaskBinding(contract(), lease, service, "original")
 	record = await service.get("task")
 	await service.cancel("task", record.state_version, "stop")
-	with pytest.raises(TaskError, match="no longer permits"):
+	with pytest.raises(ExecutionCancelledError, match="stop"):
 		await binding.begin_write("external_write", {})
-	with pytest.raises(TaskError, match="no longer permits"):
+	with pytest.raises(ExecutionCancelledError, match="stop"):
 		await binding.guard()
+	assert (await service.get("task")).attempts[-1].effects == ()
 
 
 async def test_rejected_result_with_known_writes_needs_host_reconciliation(service):

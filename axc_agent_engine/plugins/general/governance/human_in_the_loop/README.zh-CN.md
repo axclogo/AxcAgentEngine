@@ -53,3 +53,5 @@ plugins:
 从 `axc_agent_engine.host` 导入并注册 `HumanInTheLoopPlugin`。本插件无需宿主实现额外的插件专属接口，也没有第二个 `host.py` 导入入口。按上文配置声明参数并注入主门面已有资源；不要导入实现或提示词。资源所有权与 Agent/Task 公共操作仍归主宿主入口。
 
 每个 ApprovalRequest 必带 risk_level：safe、moderate、dangerous 或 blocked。插件以工具声明风险为基线，通过 RISK_CLASSIFIER 按实际工具名和参数分类；官方分类器依据参数及 shell 规则提升等级。阈值与 auto_approve 决定是否发出请求。审批不授予能力、不解除其他策略禁止。InteractionChannel 在发布前拒绝缺失/非法等级，分类器非法等级也直接报错。
+
+同时启用 `risk_guard` 时，审批使用自定义规则提升后的本次调用有效风险，仍遵循已配置的自动批准名单和阈值。其他并发调用保留各自的风险与审批状态。

@@ -7,3 +7,7 @@ Package identity, entrypoint and interface declarations live in [manifest.json](
 Full composition and executable examples: [Game Studio](../../../game/game_studio/README.md). Regression and public host acceptance: `tests/game_studio/`.
 
 `list_releases` exposes discoverable records for code and UI callers; cursor pages are ordered by ID.
+
+DirectoryPublisher copies only manifest-listed files and verifies their staged hashes before the atomic publication. Invalid publication IDs fail before any files are written; extra files in the prepared directory are not delivered.
+
+Preparation writes its files and record in one staging directory before making the release visible. A failed record write leaves no orphan release directory.

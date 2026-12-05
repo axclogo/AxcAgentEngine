@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from axc_agent_engine.extensions.tool_output import ToolOutput
-from axc_agent_engine.plugins.general.context.compress.context.normalizer import estimate_tokens
+from axc_agent_engine.plugin_support.context_budget import estimate_tokens
 
 
 async def externalize_large_tool_output(
@@ -29,9 +29,10 @@ async def externalize_large_tool_output(
 		}
 	)
 	return ToolOutput(
-		content=content,
+		content=output.content,
 		content_type=output.content_type,
 		summary=output.summary,
+		llm_view=output.llm_view,
 		artifacts=[*output.artifacts, artifact],
 		metadata=metadata,
 	)

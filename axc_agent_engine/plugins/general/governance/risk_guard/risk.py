@@ -129,8 +129,8 @@ class RiskRuleEngine:
 		self, tool_name: str, arguments: dict[str, Any], static_risk: str | RiskLevel = RiskLevel.SAFE
 	) -> RiskAssessment:
 		static_value = static_risk.value if isinstance(static_risk, RiskLevel) else str(static_risk)
-		static = RiskLevel(static_value) if static_value in {level.value for level in RISK_LEVELS} else RiskLevel.SAFE
-		current_level = RISK_LEVELS.get(static, 0)
+		static = RiskLevel(static_value)
+		current_level = RISK_LEVELS[static]
 		reason = ""
 		matched_rule = ""
 		if re.search(r"(shell|bash|command|terminal|exec)", tool_name, re.IGNORECASE):

@@ -1,5 +1,4 @@
-"""Plugin public exports.
-中文：插件公开导出。"""
+"""Plugin public exports. 插件公开导出。"""
 
 from axc_agent_engine.extensions.config_schema import PluginConfigField, PluginConfigSchema
 from axc_agent_engine.extensions.context import (

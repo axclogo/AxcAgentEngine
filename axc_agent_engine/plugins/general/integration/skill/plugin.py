@@ -238,8 +238,6 @@ class SkillPlugin(BasePlugin):
 		return "\n".join(lines)
 
 	def get_tools(self) -> list[ToolDefinition]:
-		"""Expose skill discovery, reload and execution tools.
-		提供 skill 查询、加载、状态、重载和脚本执行工具。"""
 		return [
 			self._list_skills_definition(),
 			self._load_skill_definition(),
@@ -445,13 +443,7 @@ class SkillPlugin(BasePlugin):
 		if skill_name not in self._skills:
 			return await self._missing_skill(skill_name, exec_ctx, started)
 		skill = self._skills[skill_name]
-		content, artifact = await _maybe_externalize_text(
-			skill["content"],
-			artifact_store_from_context(context, self._plugin_ctx),
-			self._max_skill_content_chars,
-			"skill_content",
-			{"skill_name": skill_name, "content_hash": skill.get("content_hash", "")},
-		)
+		content, artifact = await self._skill_content(skill, context)
 		payload = {
 			"name": skill["name"],
 			"description": skill["description"],
@@ -482,6 +474,17 @@ class SkillPlugin(BasePlugin):
 			summary=f"已加载 skill：{skill_name}",
 			artifacts=artifacts,
 			metadata={"skill_name": skill_name, "capability": "skill_read", "risk_level": "safe"},
+		)
+
+	async def _skill_content(self, skill: dict, context: dict):
+		if len(skill["content"]) <= self._max_skill_content_chars:
+			return skill["content"], None
+		return await _maybe_externalize_text(
+			skill["content"],
+			artifact_store_from_context(context, self._plugin_ctx),
+			0,
+			"skill_content",
+			{"skill_name": skill["name"], "content_hash": skill["content_hash"]},
 		)
 
 	async def _missing_skill(self, skill_name: str, exec_ctx: Any, started: float):
@@ -574,6 +577,7 @@ class SkillPlugin(BasePlugin):
 			content=payload,
 			content_type="json",
 			summary=f"脚本 {request.script_name}：exit_code={result.exit_code}",
+			is_error=error is not None,
 			artifacts=artifacts,
 			metadata={
 				"skill_name": request.skill_name,
@@ -710,8 +714,6 @@ def _find_skill_markdown(skill_dir: str) -> str:
 
 
 def _parse_frontmatter(content: str) -> tuple[dict, str]:
-	"""Read YAML front matter from Markdown.
-	解析 Markdown frontmatter（YAML 格式）"""
 	if not content.startswith("---"):
 		return {}, content
 	parts = content.split("---", 2)

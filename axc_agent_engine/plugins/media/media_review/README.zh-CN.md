@@ -12,7 +12,7 @@
 
 可执行装配与本地验证见 [工作站验收](../../../../tests/video_workstation/test_host.py)。串行执行 `.venv/bin/python -m pytest tests/video_workstation -q`。测试使用确定性供应商及小型单线程媒体素材，不代表真实生成供应商已经验收。
 
-Agent 工具还需显式配置 `runtime.allowed_capabilities`，只授予所需的 `media_review_read` / `media_review_write`（审查插件只有 `_read`）。注册或启用插件不等于授予权限。运行时工厂不接管注入资源，不同应用使用独立工作区及数据库。
+Agent 工具还需显式配置 `runtime.allowed_capabilities`，只授予所需的 `media_review_read`（审查插件只有 `_read`）。注册或启用插件不等于授予权限。运行时工厂不接管注入资源，不同应用使用独立工作区及数据库。
 
 ## 独立媒体使用
 
@@ -26,4 +26,4 @@ Agent 工具还需显式配置 `runtime.allowed_capabilities`，只授予所需�
 
 见 [独立媒体验证](../../../../tests/video_workstation/test_reusable_media.py)。
 
-`FindingLocation.region` 可把问题定位到帧内矩形。media_processing 的联系表、音频及帧提取工具可先补齐证据再修正，语义审查器必须实际读取证据。现有辅助文本模型接口本身不编码图片/音频输入；公共多模态适配需走[单独接入评估](../../video/video_production/INTEGRATION_REVIEW.txt)。
+`FindingLocation.region` 可把问题定位到帧内矩形。media_processing 的联系表、音频及帧提取工具可先补齐证据再修正，语义审查器必须实际读取证据。现有辅助文本模型接口本身不编码图片/音频输入；宿主须提供能实际读取这些媒体输入的审查器。

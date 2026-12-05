@@ -24,7 +24,6 @@ from axc_agent_engine.plugins.general.context.compress.context.boundary import (
 	KVCompressionBoundaryStore,
 )
 from axc_agent_engine.plugins.general.context.compress.context.file_cache import FileReadCache
-from axc_agent_engine.plugins.general.context.compress.context.models import ContextSummary
 from axc_agent_engine.plugins.general.context.compress.context.normalizer import normalize_messages
 from axc_agent_engine.plugins.general.context.compress.context.packer import pack_context
 from axc_agent_engine.plugins.general.context.compress.context.recall import (
@@ -197,13 +196,11 @@ class CompressionRun:
 	def capture_session(self, ctx: ExecutionContext) -> dict:
 		return {
 			"boundary": self._boundary(ctx).to_dict(),
-			"summarizer": asdict(self._summarizer.state),
 			"pending": [asdict(item) for item in self._pending_tool_observations],
 		}
 
 	async def restore_session(self, ctx: ExecutionContext, state: dict) -> None:
 		self._apply_boundary(CompressionBoundary.from_dict(state["boundary"]))
-		self._summarizer.state = ContextSummary(**state["summarizer"])
 		self._pending_tool_observations = [ToolObservation(**item) for item in state["pending"]]
 		await self._save_boundary(ctx)
 
@@ -330,7 +327,6 @@ class CompressionRun:
 			)
 			raise
 		self._summary, self._rounds_covered = summary, self._round_count
-		self._summarizer.state.content = summary
 		self._conversation_buffer.clear()
 		emit_compaction(
 			ctx,
@@ -391,7 +387,6 @@ class CompressionRun:
 
 	def _apply_boundary(self, boundary: CompressionBoundary) -> None:
 		self._summary = boundary.summary
-		self._summarizer.state.content = boundary.summary
 		self._rounds_covered = boundary.rounds_covered
 		self._round_count = max(self._round_count, boundary.round_count)
 		self._conversation_buffer = list(boundary.buffer)
@@ -471,7 +466,7 @@ def _format_recall_item(item, full_threshold: float, compressed_threshold: float
 	if item.score >= full_threshold:
 		return f"- {item.text}"
 	if item.score >= compressed_threshold:
-		return f"- {item.text} [压缩召回]"
+		return f"- {item.text} [低相关度召回]"
 	return ""
 
 

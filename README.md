@@ -50,6 +50,8 @@ AxcAgentEngine 关注这些执行过程。你可以让 Agent 调用工具推进�
 
 ## 从一个可运行的例子开始
 
+4.0.0 统一宿主入口、插件边界与资源挂载；已有 3.3.x 应用应先阅读[升级指南](docs/MIGRATION.md)，再替换依赖。
+
 先用[30 行快速开始](docs/GETTING_STARTED.md)完成对话与任务提交，再按[循序示例](examples/README.md)加入工具、审批、记忆和独立验收。已有应用可以直接查阅 [SDK 接入](docs/SDK.md)或 [HTTP API](docs/API.md)；扩展能力从[插件开发指南](docs/PLUGIN_DEVELOPMENT.md)和[插件目录](docs/PLUGINS.md)开始。
 
 [工作方式](docs/HOW_IT_WORKS.md) · [升级指南](docs/MIGRATION.md) · [接口覆盖](docs/API_COVERAGE.md)

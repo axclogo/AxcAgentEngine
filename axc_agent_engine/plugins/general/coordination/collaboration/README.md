@@ -48,3 +48,5 @@ Entry: [plugin.py](plugin.py). The configuration schema and public declarations 
 ## Host entry point
 
 Register `CollaborationPlugin` from `axc_agent_engine.host`. This plugin requires no additional plugin-specific host interface or separate `host.py` import. Configure its declared options and inject the existing main-host resources as described above; do not import its implementation or prompts. Resource ownership and public Agent/Task operations remain with the main host.
+
+Invalid model-supplied `wait_task.timeout_seconds` values produce a correctable tool error before waiting. Host configuration and task service failures still propagate directly.

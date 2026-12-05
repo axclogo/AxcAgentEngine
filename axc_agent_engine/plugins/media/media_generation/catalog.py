@@ -9,7 +9,7 @@ class ModelCapability(BaseModel):
 	id: str = Field(min_length=1)
 	kinds: tuple[str, ...] = Field(min_length=1)
 	operations: tuple[str, ...] = ("generate",)
-	parameter_schema: dict[str, JsonValue] = Field(default_factory=lambda: {"type": "object"})
+	parameter_schema: dict[str, JsonValue] = Field(default={"type": "object"})
 	required_roles: tuple[str, ...] = ()
 	maximum_references: int = Field(default=16, ge=0)
 

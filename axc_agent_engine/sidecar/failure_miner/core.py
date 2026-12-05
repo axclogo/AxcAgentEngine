@@ -1,5 +1,4 @@
-"""Mine recurring Agent failure patterns from traces and events.
-从轨迹和事件中挖掘重复出现的 Agent 失败模式。"""
+"""Mine recurring Agent failure patterns from traces and events. 从轨迹和事件中挖掘重复出现的 Agent 失败模式。"""
 
 from __future__ import annotations
 
@@ -10,8 +9,7 @@ from typing import Any
 
 @dataclass(frozen=True)
 class FailureRecord:
-	"""One failure observation from logs, events, traces, or eval results.
-	一条来自日志、事件、轨迹或评测结果的失败观测。"""
+	"""One failure observation from logs, events, traces, or eval results. 一条来自日志、事件、轨迹或评测结果的失败观测。"""
 
 	record_id: str
 	agent_name: str = ""
@@ -25,8 +23,7 @@ class FailureRecord:
 
 @dataclass(frozen=True)
 class FailureCluster:
-	"""Clustered failure pattern.
-	聚类后的失败模式。"""
+	"""Clustered failure pattern. 聚类后的失败模式。"""
 
 	key: str
 	category: str
@@ -39,8 +36,7 @@ class FailureCluster:
 
 @dataclass(frozen=True)
 class FailureMiningReport:
-	"""Summary of mined failure clusters.
-	挖掘出的失败聚类摘要。"""
+	"""Summary of mined failure clusters. 挖掘出的失败聚类摘要。"""
 
 	clusters: list[FailureCluster] = field(default_factory=list)
 	category_counts: dict[str, int] = field(default_factory=dict)
@@ -48,8 +44,7 @@ class FailureMiningReport:
 
 
 class FailureReportBuilder:
-	"""Groups failure records into deterministic clusters and report metadata.
-	把失败记录分组成确定性聚类和报告元数据。"""
+	"""Groups failure records into deterministic clusters and report metadata. 把失败记录分组成确定性聚类和报告元数据。"""
 
 	def build(self, records: list[FailureRecord], min_count: int = 1) -> FailureMiningReport:
 		grouped: dict[tuple[str, str, str], list[FailureRecord]] = defaultdict(list)

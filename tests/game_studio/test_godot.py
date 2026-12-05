@@ -4,11 +4,19 @@ from pathlib import Path
 
 import pytest
 
-from axc_agent_engine.plugins.game.godot.host import GodotExport, GodotRun, GodotStep, GodotTest
+from axc_agent_engine.plugins.game.godot.host import (
+	GodotEvidence,
+	GodotExport,
+	GodotPort,
+	GodotRun,
+	GodotStep,
+	GodotTest,
+)
 
 
 async def test_native_full_flow(godot, godot_project, tmp_path):
 	host, service = godot
+	assert isinstance(service, GodotPort)
 	info = await service.inspect(str(godot_project))
 	assert info["name"] == "Fixture" and "Pack" in info["export_presets"]
 	assert (await service.import_project(str(godot_project)))["imported"]
@@ -16,7 +24,7 @@ async def test_native_full_flow(godot, godot_project, tmp_path):
 		directory=str(godot_project),
 		steps=(GodotStep(kind="action", name="ui_accept"), GodotStep(kind="assert", property="score", value=1)),
 	)
-	evidence = await service.test(plan)
+	evidence: GodotEvidence = await service.test(plan)
 	assert evidence.passed and evidence.checks[0]["actual"] == 1
 	assert service.evidence(evidence.id) == evidence
 	failed = await service.test(

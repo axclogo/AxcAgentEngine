@@ -24,7 +24,18 @@ async def test_time_tool_example():
 
 async def test_knowledge_example():
 	model = ScriptedModel([[tool("knowledge_search", {"query": "引擎"})], "retrieved answer"])
-	assert await import_module("examples.03_rag_agent.run").main(AgentModels(default=model)) == "retrieved answer"
+	from axc_agent_engine.plugins.general.context.knowledge.host import (
+		ExternalEmbeddingKnowledgeIndex,
+		KnowledgeDocument,
+	)
+	from tests.knowledge import KeywordEmbedding
+
+	index = ExternalEmbeddingKnowledgeIndex(KeywordEmbedding())
+	await index.add_documents([KnowledgeDocument("faq", "AxcAgentEngine 支持 OpenAI 兼容模型")])
+	assert (
+		await import_module("examples.03_rag_agent.run").main(AgentModels(default=model), index=index)
+		== "retrieved answer"
+	)
 	response = next(message["content"] for message in model.requests[-1][0] if message["role"] == "tool")
 	assert "[错误]" not in response and "AxcAgentEngine" in response
 

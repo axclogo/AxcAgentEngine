@@ -30,7 +30,7 @@ class GodotService:
 		self.executable = str(Path(executable).resolve(strict=True))
 		self.root = evidence_root.resolve()
 		self.root.mkdir(parents=True, exist_ok=True)
-		self._version = None
+		self._version: str | None = None
 
 	def _project(self, directory):
 		root = Path(directory).resolve(strict=True)
@@ -55,8 +55,9 @@ class GodotService:
 	async def _check_version(self):
 		if self._version is None:
 			result = await self._command(self.root, ("--version",))
-			self._version = result.stdout.strip()
-			match = re.match(r"4\.(\d+)\.", self._version)
+			version: str = result.stdout.strip()
+			self._version = version
+			match = re.match(r"4\.(\d+)\.", version)
 			if match is None or int(match[1]) < 5:
 				self._version = None
 				raise ValueError("This adapter requires Godot 4.5 or newer within major version 4")

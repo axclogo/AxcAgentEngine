@@ -1,5 +1,4 @@
-"""Host-side Agent selection utilities.
-宿主侧 Agent 选择工具。"""
+"""Host-side Agent selection utilities. 宿主侧 Agent 选择工具。"""
 
 from __future__ import annotations
 
@@ -13,8 +12,7 @@ _WORD_RE = re.compile(r"[A-Za-z0-9_\-\u4e00-\u9fff]+")
 
 @dataclass(frozen=True)
 class AgentProfile:
-	"""Static host-side profile used for routing tasks to Agents.
-	用于把任务路由到 Agent 的宿主侧静态画像。"""
+	"""Static host-side profile used for routing tasks to Agents. 用于把任务路由到 Agent 的宿主侧静态画像。"""
 
 	name: str
 	description: str = ""
@@ -43,8 +41,7 @@ class AgentProfile:
 
 @dataclass(frozen=True)
 class SelectionRequest:
-	"""One host-side routing decision request.
-	一次宿主侧路由决策请求。"""
+	"""One host-side routing decision request. 一次宿主侧路由决策请求。"""
 
 	task: str
 	required_capabilities: set[str] = field(default_factory=set)
@@ -58,8 +55,7 @@ class SelectionRequest:
 
 @dataclass(frozen=True)
 class AgentSelection:
-	"""Scored Agent candidate.
-	带评分的 Agent 候选项。"""
+	"""Scored Agent candidate. 带评分的 Agent 候选项。"""
 
 	agent: AgentProfile
 	score: float
@@ -68,8 +64,7 @@ class AgentSelection:
 
 
 class AgentSelector:
-	"""Deterministic host-side Agent selector.
-	确定性的宿主侧 Agent 选择器。"""
+	"""Deterministic host-side Agent selector. 确定性的宿主侧 Agent 选择器。"""
 
 	def __init__(self, profiles: list[AgentProfile] | None = None) -> None:
 		self._profiles: dict[str, AgentProfile] = {profile.name: profile for profile in profiles or []}

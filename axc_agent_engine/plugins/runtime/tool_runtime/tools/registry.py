@@ -1,5 +1,4 @@
-"""Per-agent tool registry.
-工具注册表 — Agent 级"""
+"""Per-agent tool registry. 工具注册表 — Agent 级"""
 
 import threading
 import time
@@ -74,8 +73,7 @@ class ToolRegistry:
 		self._registration_log: list[dict[str, Any]] = []
 
 	def freeze(self) -> None:
-		"""Freeze registration while permitting explicit late registration.
-		初始化后锁定注册表；仍允许通过 register_late() 后注册。"""
+		"""Freeze registration while permitting explicit late registration. 初始化后锁定注册表；仍允许通过 register_late() 后注册。"""
 		self._frozen = True
 
 	def register(self, tool: ToolDefinition) -> None:
@@ -90,10 +88,7 @@ class ToolRegistry:
 		plugin_name: str = "",
 		reason: str = "late_registration",
 	) -> None:
-		"""freeze 后注册工具，用于 MCP 这类异步初始化插件。
-
-		动态注册会更新 schema_version 并记录来源，便于审计和 checkpoint 排查。
-		"""
+		"""Register late tools with provenance and a new schema version. 后注册工具并记录来源、更新 schema 版本。"""
 		self._do_register(tool, source=plugin_name or "unknown", reason=reason)
 
 	def register_late_many(
@@ -184,9 +179,7 @@ class ToolRegistry:
 		return list(self._visible_tools().values())
 
 	def get_openai_schemas(self) -> list[dict[str, Any]]:
-		"""Return function schemas ordered by name.
-		返回 OpenAI function calling 格式（按 name 排序，利于 prompt cache）
-		                deferred 工具不包含在初始 schema 中，由 DeferredToolNode 动态注入"""
+		"""Return name-sorted schemas, excluding deferred tools. 返回按名称排序的工具 schema，排除延迟注入工具。"""
 		return self._schema_presenter.openai_schemas(self._visible_tools())
 
 	def has(self, name: str) -> bool:
@@ -202,6 +195,8 @@ class ToolRegistry:
 
 	def close(self) -> None:
 		"""Revoke tools and reject later registration. 撤销工具并拒绝后续注册。"""
+		if self._closed:
+			return
 		self.clear()
 		self._parent = None
 		self._closed = True

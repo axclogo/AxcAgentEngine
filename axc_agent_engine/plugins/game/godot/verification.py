@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+from typing import Any
 
 from axc_agent_engine.plugins.runtime.task_runtime.models import VerificationRecord
 from axc_agent_engine.plugins.runtime.task_runtime.verification import result_hash
@@ -9,7 +10,7 @@ from axc_agent_engine.plugins.runtime.task_runtime.verification import result_ha
 from .contracts import GodotTest
 from .service import source_hashes
 
-GODOT_RULE_SCHEMA = {
+GODOT_RULE_SCHEMA: dict[str, Any] = {
 	"type": "object",
 	"properties": {
 		"project_id": {"type": "string", "minLength": 1},

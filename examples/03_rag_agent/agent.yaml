@@ -5,4 +5,4 @@ plugins:
   react: {enabled: true}
   knowledge:
     enabled: true
-    sources: [./docs/]
+    mode: WenSuo-BGE

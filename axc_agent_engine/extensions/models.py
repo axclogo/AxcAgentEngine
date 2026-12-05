@@ -10,8 +10,7 @@ from axc_agent_engine.extensions.model_provider import LLMProvider
 
 @dataclass(frozen=True)
 class AgentModels:
-	"""Model objects bound to one Agent instance.
-	中文：绑定到单个 Agent 实例的模型对象。"""
+	"""Model objects bound to one Agent instance. 绑定到单个 Agent 实例的模型对象。"""
 
 	default: LLMProvider
 	utility: LLMProvider | None = None

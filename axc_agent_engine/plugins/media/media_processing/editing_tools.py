@@ -1,6 +1,7 @@
 """Editing and interchange tools without additional engine services. 无额外引擎服务的编辑及交换工具。"""
 
-from typing import Literal
+from collections.abc import Callable
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -76,6 +77,11 @@ def tools(service):
 		request = ExportRequest.model_validate(arguments)
 		return ToolOutput(content=await export_fcpxml(service, request.spec, request.title), content_type="text")
 
+	bindings: tuple[tuple[type[BaseModel], Callable[..., Any]], ...] = (
+		(EditRequest, edit),
+		(CaptionRequest, captions),
+		(ExportRequest, export),
+	)
 	return [
 		ToolDefinition(
 			name=declaration.name,
@@ -88,7 +94,5 @@ def tools(service):
 			risk_level=declaration.risk_level,
 			timeout=360,
 		)
-		for declaration, (model, execute) in zip(
-			DECLARATIONS, ((EditRequest, edit), (CaptionRequest, captions), (ExportRequest, export)), strict=True
-		)
+		for declaration, (model, execute) in zip(DECLARATIONS, bindings, strict=True)
 	]

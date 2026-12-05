@@ -72,7 +72,7 @@ async def _export(probe, spec, title):
 		height=str(spec.height),
 		colorSpace="1-1-1 (Rec. 709)",
 	)
-	assets = {}
+	assets: dict[str, str] = {}
 	for clip in document.visible_clips:
 		if clip.source is None or clip.source in assets:
 			continue

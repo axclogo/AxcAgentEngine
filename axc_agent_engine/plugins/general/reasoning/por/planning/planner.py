@@ -32,8 +32,7 @@ class Plan:
 
 
 def create_plan(goal: str, steps_raw: list[dict]) -> Plan:
-	"""Build a plan from structured data.
-	从结构化规划数据创建 Plan。"""
+	"""Build a plan from structured data. 从结构化规划数据创建 Plan。"""
 	steps = []
 	for s in steps_raw:
 		if not isinstance(s, dict):
@@ -50,8 +49,7 @@ def create_plan(goal: str, steps_raw: list[dict]) -> Plan:
 
 
 def validate_plan(plan: Plan) -> None:
-	"""Check that the plan is a schedulable DAG.
-	校验计划是否为可调度 DAG。"""
+	"""Check that the plan is a schedulable DAG. 校验计划是否为可调度 DAG。"""
 	if not isinstance(plan.goal, str) or not plan.goal.strip():
 		raise SchemaError("Plan goal cannot be empty")
 	seen: set[int] = set()

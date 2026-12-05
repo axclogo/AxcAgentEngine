@@ -51,7 +51,7 @@
 
 ## 分类目录与实际插件
 
-插件可以位于任意深度的分类路径；当前官方代码使用 `plugins/runtime/` 与 `plugins/general/` 下的职责分类。分类目录仅组织代码，只有拥有 `manifest.json` 的实际插件目录需要两份 README、`plugin.py` 和 `__init__.py`。不要给分类目录制造空插件，也不要把尚不存在的媒体或视频能力写成已实现。
+插件可以位于任意深度的分类路径；当前官方代码使用 `plugins/runtime/`、`plugins/general/`、`plugins/media/`、`plugins/video/` 和 `plugins/game/` 下的职责分类。分类目录仅组织代码，只有拥有 `manifest.json` 的实际插件目录需要两份 README、`plugin.py` 和 `__init__.py`。不要给分类目录制造空插件，也不要把尚不存在的媒体或视频能力写成已实现。
 
 插件身份以清单的包/入口 ID 为准，与目录名和深度无关。开发工具递归查找清单用于检查、文档和打包，运行时仍由宿主或官方 bundle 显式 import、注册和装配，不按目录自动启用插件。移动文档时从新位置重新解析相对链接；模块路径更新不能改写仍使用原入口 ID 的 YAML 配置键。
 

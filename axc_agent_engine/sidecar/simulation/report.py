@@ -1,5 +1,4 @@
-"""Simulation report generation helpers.
-仿真报告生成辅助。"""
+"""Simulation report generation helpers. 仿真报告生成辅助。"""
 
 from __future__ import annotations
 
@@ -13,8 +12,7 @@ from axc_agent_engine.sidecar.simulation.models import SimulationReport
 
 @dataclass
 class GeneratedSimulationReport:
-	"""LLM-generated narrative attached to a structured simulation report.
-	附加到结构化仿真报告上的 LLM 叙述内容。"""
+	"""LLM-generated narrative attached to a structured simulation report. 附加到结构化仿真报告上的 LLM 叙述内容。"""
 
 	summary: str = ""
 	key_findings: list[str] = field(default_factory=list)
@@ -24,15 +22,13 @@ class GeneratedSimulationReport:
 
 @runtime_checkable
 class SimulationReportGenerator(Protocol):
-	"""Simulation report generator protocol.
-	仿真报告生成器协议。"""
+	"""Simulation report generator protocol. 仿真报告生成器协议。"""
 
 	async def generate(self, report: SimulationReport) -> GeneratedSimulationReport: ...
 
 
 class LLMSimulationReportGenerator:
-	"""Generate structured narrative report fields with a utility LLM.
-	使用 utility LLM 生成结构化叙述报告字段。"""
+	"""Generate structured narrative report fields with a utility LLM. 使用 utility LLM 生成结构化叙述报告字段。"""
 
 	def __init__(self, utility_model: LLMProvider, max_timeline_steps: int = 20) -> None:
 		if utility_model is None:
@@ -47,8 +43,7 @@ class LLMSimulationReportGenerator:
 
 
 def apply_generated_report(report: SimulationReport, generated: GeneratedSimulationReport) -> SimulationReport:
-	"""Attach generated narrative fields to the existing structured report.
-	把生成的叙述字段附加到现有结构化报告。"""
+	"""Attach generated narrative fields to the existing structured report. 把生成的叙述字段附加到现有结构化报告。"""
 	if generated.summary:
 		report.summary = generated.summary
 	report.metrics = {

@@ -1,7 +1,4 @@
-"""CLI 入口。
-
-English: Command-line entry point for local chat and API serving.
-"""
+"""CLI 入口。 Command-line entry point for local chat and API serving."""
 
 import argparse
 import asyncio
@@ -49,8 +46,7 @@ def main() -> None:
 
 
 async def _chat(agent_path: str) -> None:
-	"""Run an interactive terminal chat loop.
-	交互式对话循环。"""
+	"""Run an interactive terminal chat loop. 交互式对话循环。"""
 	provider = _provider_from_env()
 	host = create_host(plugin_registry=_cli_plugin_registry())
 	try:
@@ -88,8 +84,7 @@ async def _chat(agent_path: str) -> None:
 
 
 def _serve(agent_path: str, port: int, agents_dir: str = "", *, host: str = "0.0.0.0") -> None:
-	"""Start the REST API server.
-	启动 REST API 服务。"""
+	"""Start the REST API server. 启动 REST API 服务。"""
 	try:
 		asyncio.run(_serve_app(agent_path, port, agents_dir, bind_host=host))
 	except ImportError:
@@ -141,9 +136,7 @@ def _provider_from_env(require_credentials: bool = True):
 
 
 def _cli_plugin_registry() -> PluginRegistry:
-	"""CLI 宿主显式允许全部内置插件，Agent YAML 再选择启用项。
-	CLI host explicitly allows all builtin plugins; Agent YAML then chooses enabled ones.
-	"""
+	"""Allow builtin plugins; Agent YAML selects active ones. CLI 允许内置插件，再由 Agent YAML 选择启用项。"""
 	registry = PluginRegistry()
 	registry.register_plugins(BUILTIN_PLUGINS.values())
 	return registry

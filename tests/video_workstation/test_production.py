@@ -4,8 +4,8 @@ import pytest
 
 from axc_agent_engine.extensions.errors import StateConflictError
 from axc_agent_engine.plugins.media.media_generation.host import GenerationRequest
-from axc_agent_engine.plugins.media.media_review.host import Finding
-from axc_agent_engine.plugins.video.video_production.host import ProductionSpec
+from axc_agent_engine.plugins.media.media_review.host import Finding, SemanticReviewer
+from axc_agent_engine.plugins.video.video_production.host import ProductionPort, ProductionRecord, ProductionSpec
 from axc_agent_engine.plugins.video.video_project.host import Asset, Clip, Project, Scene, Shot
 from tests.video_workstation.conftest import FixtureProvider, open_workstation
 
@@ -45,7 +45,8 @@ async def test_unknown_generation_resumes_in_fresh_host_without_duplicate_write(
 		job = await work.generation.authorize(
 			GenerationRequest(provider="fixture", model="test", kind="video", prompt="blue")
 		)
-		record = work.production.prepare(specification(jobs={"shot": job.id}))
+		assert isinstance(work.production, ProductionPort)
+		record: ProductionRecord = work.production.prepare(specification(jobs={"shot": job.id}))
 		with pytest.raises(TimeoutError):
 			await work.production.advance(record.id)
 		assert work.production.read(record.id).status == "generating"
@@ -63,7 +64,8 @@ async def test_cancel_running_generation_is_durable(media_root):
 		job = await work.generation.authorize(
 			GenerationRequest(provider="fixture", model="test", kind="video", prompt="blue")
 		)
-		record = work.production.prepare(specification(jobs={"shot": job.id}))
+		assert isinstance(work.production, ProductionPort)
+		record: ProductionRecord = work.production.prepare(specification(jobs={"shot": job.id}))
 		assert (await work.production.advance(record.id)).status == "generating"
 		assert (await work.production.cancel(record.id)).status == "cancelled"
 		assert work.generation.read(job.id).status == "cancelled"
@@ -124,6 +126,7 @@ async def test_rejected_review_is_not_claimed_as_success(media_root):
 			assert '"timeline"' in brief and '"asset_id": "source"' in brief
 			return (Finding(code="visual.brief", message="Fixture deliberately rejects the candidate"),)
 
+	assert isinstance(Reviewer(), SemanticReviewer)
 	async with open_workstation(media_root, reviewer=Reviewer()) as work:
 		work.projects.save(await asset_project(work), 0)
 		record = work.production.prepare(specification(semantic_review=True))
@@ -145,7 +148,8 @@ async def test_known_generation_failure_is_persisted_as_terminal(media_root):
 		job = await work.generation.authorize(
 			GenerationRequest(provider="fixture", model="test", kind="video", prompt="blue")
 		)
-		record = work.production.prepare(specification(jobs={"shot": job.id}))
+		assert isinstance(work.production, ProductionPort)
+		record: ProductionRecord = work.production.prepare(specification(jobs={"shot": job.id}))
 		with pytest.raises(StateConflictError, match="failed"):
 			await work.production.advance(record.id)
 		assert work.production.read(record.id).status == "failed"

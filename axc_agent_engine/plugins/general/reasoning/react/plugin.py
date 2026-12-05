@@ -1,5 +1,6 @@
 """Official ReAct strategy. 官方 ReAct 执行策略。"""
 
+import asyncio
 from collections.abc import AsyncGenerator, AsyncIterator, Callable
 from pathlib import Path
 
@@ -42,6 +43,8 @@ class ReActLoop:
 						else:
 							yield item
 				except (LLMError, RuntimeError) as exc:
+					if (task := asyncio.current_task()) is not None and task.cancelling():
+						raise  # Preserve failures raised during cancellation cleanup. 保留取消清理期间抛出的错误。
 					await runtime.report_error(exc)
 					yield Event.error(str(exc))
 					return

@@ -130,3 +130,7 @@ same service methods. A rejected relation creates no endpoints; source import as
 The service is an explicit host operation layer: capability authorization and `allow_writes`/`allow_deletes`
 tool availability checks belong to the Agent tool layer. Direct host service calls do not impersonate tool
 permission checks. Regression: `tests/acceptance/test_graph_sessions_host.py` and `tests/plugins/test_graph_store.py`.
+
+Inline graph search and list/export results expose complete JSON records to the model, including IDs and relations. Name/alias/type and description length limits are enforced before writes; overlong text raises `GraphWriteRejected` instead of being truncated. A zero description limit omits descriptions. Reloading configured sources propagates IO and provider failures; `clear_existing: true` is rejected because the mounted store belongs to the host.
+
+Small results expose complete JSON records. Externalized results expose their artifact ID, size and read instructions instead of re-inlining the full JSON; the artifact retains all records.

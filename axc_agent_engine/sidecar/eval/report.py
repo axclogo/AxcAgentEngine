@@ -1,5 +1,4 @@
-"""Evaluation report generation.
-评估报告生成。"""
+"""Evaluation report generation. 评估报告生成。"""
 
 from __future__ import annotations
 
@@ -12,8 +11,7 @@ if TYPE_CHECKING:
 
 @dataclass
 class EvalReport:
-	"""Evaluation report.
-	评估报告。"""
+	"""Evaluation report. 评估报告。"""
 
 	total_cases: int = 0
 	passed: int = 0
@@ -36,8 +34,7 @@ class EvalReport:
 
 
 def generate_report(results: list[EvalResult], pass_threshold: float = 0.6) -> EvalReport:
-	"""Generate a report from evaluation results.
-	从评估结果生成报告。"""
+	"""Generate a report from evaluation results. 从评估结果生成报告。"""
 	if not results:
 		return EvalReport()
 	total = len(results)

@@ -63,7 +63,7 @@ class SQLiteTaskStore:
 			raise InvalidArgumentError(f"Cannot resolve task database path: {path}") from exc
 
 	async def initialize(self) -> None:
-		await asyncio.to_thread(self._initialize)
+		await self._run(self._initialize)
 
 	def _initialize(self) -> None:
 		try:
@@ -81,10 +81,24 @@ class SQLiteTaskStore:
 			raise HostActionRequiredError(f"Cannot initialize task database {self.path}: {exc}") from exc
 
 	async def transact(self, scope_id: str, operation: Callable[[TaskTransaction], T]) -> T:
-		return await asyncio.to_thread(self._transact, scope_id, operation)
+		return await self._run(self._transact, scope_id, operation)
 
 	async def read(self, scope_id: str, operation: Callable[[TaskTransaction], T]) -> T:
-		return await asyncio.to_thread(self._transact, scope_id, operation, True)
+		return await self._run(self._transact, scope_id, operation, True)
+
+	async def _run(self, operation: Callable[..., T], *args) -> T:
+		"""Join the owned thread before acknowledging cancellation. 确认取消前等待自有线程完成，保留存储错误。"""
+		pending = asyncio.create_task(asyncio.to_thread(operation, *args))
+		cancelled = None
+		while not pending.done():
+			try:
+				await asyncio.shield(pending)
+			except asyncio.CancelledError as exc:
+				cancelled = exc
+		result = pending.result()
+		if cancelled is not None:
+			raise cancelled
+		return result
 
 	def _transact(self, scope_id: str, operation: Callable[[TaskTransaction], T], readonly: bool = False) -> T:
 		try:

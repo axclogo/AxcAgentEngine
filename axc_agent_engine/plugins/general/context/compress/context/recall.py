@@ -18,20 +18,24 @@ def local_recall(messages: list[dict[str, Any]], query: str, top_k: int, token_l
 	"""Keyword and recency recall over local history. 按关键词和新近程度召回本地历史。"""
 	items: list[RecallItem] = []
 	total = len(messages)
-	used_tokens = 0
 	for index, message in enumerate(messages):
-		if message.get("role") == "system":
+		if message.get("role") in {"system", "developer"}:
 			continue
 		text = str(message.get("content", ""))
 		score = _combined_score(query, text, message, index, total)
 		if score <= 0:
 			continue
-		cost = int(message.get("token_estimate", max(1, len(text) // 4)))
-		if used_tokens + cost > token_limit:
-			continue
-		used_tokens += cost
 		items.append(RecallItem(text=text, score=score, message=message))
-	return sorted(items, key=lambda item: item.score, reverse=True)[:top_k]
+	selected: list[RecallItem] = []
+	used_tokens = 0
+	for item in sorted(items, key=lambda item: item.score, reverse=True):
+		if len(selected) >= top_k:
+			break
+		cost = int(item.message.get("token_estimate", max(1, len(item.text) // 4)))
+		if used_tokens + cost <= token_limit:
+			selected.append(item)
+			used_tokens += cost
+	return selected
 
 
 async def read_recall_resource(resource: RecallResource, query: str, top_k: int) -> list[RecallItem]:

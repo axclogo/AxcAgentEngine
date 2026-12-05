@@ -1,10 +1,4 @@
-"""Coordinate tool execution.
-工具执行编排器。
-
-把工具调用划分为批次：连续只读工具并发执行，写工具串行执行。
-每次调用流程：pre_hooks → execute → post_hooks。
-
-ToolOutput.context_view() 负责上下文安全序列化。"""
+"""Run hooked calls: parallel reads, serial writes, safe context. 编排 hook 调用：并行读、串行写、安全上下文。"""
 
 import asyncio
 import math
@@ -90,7 +84,11 @@ async def _execute_single_with_timeout(
 	"""Bound the complete invocation including hooks. 约束包含 hook 的完整调用期限。"""
 	runtime = tool_runtime(tc, ctx, registry)
 	invocation = _ToolInvocation(runtime, plugin_manager, ctx)
-	timeout = _effective_orchestration_timeout(ctx, runtime)
+	try:
+		timeout = _effective_orchestration_timeout(ctx, runtime)
+	except (CorrectableToolError, ValidationError) as exc:
+		runtime.argument_error = str(exc)
+		timeout = step_timeout(ctx)
 	if timeout <= 0:
 		return await invocation.run()
 	deadline = asyncio.timeout(timeout)
@@ -219,7 +217,7 @@ class _ToolInvocation:
 			if ctx.runtime.after_write and not runtime.tool_def.is_read_only and runtime.tool_def.tracks_effects:
 				ctx.runtime.after_write(runtime.tool_call_id)
 			ctx.check_cancelled()
-			remember_receipts(ctx, runtime.name, result.output.context_records)
+			output_error = result.output.is_error and result.error == result.output._content_as_str()
 			required = deepcopy(result.output.context_records)
 			result.output = await self.plugins.apply_post_tool_call(
 				ctx,
@@ -230,12 +228,15 @@ class _ToolInvocation:
 			)
 			if result.output.context_records != required:
 				raise ValueError("A post-tool hook changed required context records")
+			remember_receipts(ctx, runtime.name, required)
+			if output_error:
+				result.error = result.output._content_as_str()
 		if result.success:
 			await audit_runtime(
 				ctx, runtime, AuditEvent(type=AuditEventType.TOOL_CALL_COMPLETED, duration_ms=result.duration_ms)
 			)
 			return result
-		return await self.fail(
+		await self.fail(
 			ErrorEnvelope(
 				code="tool.execution_failed",
 				message=result.error,
@@ -244,6 +245,7 @@ class _ToolInvocation:
 			),
 			duration_ms=result.duration_ms,
 		)
+		return result
 
 	async def fail(
 		self, error: ErrorEnvelope, audit_type: AuditEventType = AuditEventType.TOOL_CALL_FAILED, duration_ms: int = 0

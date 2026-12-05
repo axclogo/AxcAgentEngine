@@ -66,3 +66,5 @@ Repair-provider errors, including its own `TimeoutError` and cancellation-cleanu
 ## Host API
 
 Register `OutputFormatPlugin` from the main host; catch `OutputContractError` from `axc_agent_engine.plugins.general.output.output_format.host`. Strict final-output validation raises this `PluginError` subtype when validation/allowed repair cannot satisfy the contract; `errors` lists the violations and `envelope` carries the contract error. This does not undo tool side effects. The error can also be constructed from errors/details without I/O. Invalid configured JSON Schema raises `SchemaError` during initialization; repair provider failures propagate. Validation/repair helpers and prompts are implementation details, not standalone host services.
+
+`constraints` is a string for text output: the final text must contain it literally. Markdown validates headings derived from `template`; JSON uses `schema`. Unknown format names fail configuration validation. `constraints` does not accept object-style rules.

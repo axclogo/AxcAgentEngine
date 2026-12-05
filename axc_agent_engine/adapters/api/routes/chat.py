@@ -198,8 +198,7 @@ def _error_response(
 	error_type: str = "invalid_request_error",
 	code: str | None = None,
 ) -> JSONResponse:
-	"""Return an OpenAI-style error object.
-	返回 OpenAI-style error object。"""
+	"""Return an OpenAI-style error object. 返回 OpenAI-style error object。"""
 	body: dict[str, Any] = {"error": {"message": message, "type": error_type, "param": None}}
 	if code:
 		body["error"]["code"] = code
@@ -220,8 +219,7 @@ def _unsupported_parameter_response(param: str, detail: str = "") -> JSONRespons
 
 
 def _capabilities() -> dict[str, Any]:
-	"""Report supported API capabilities.
-	返回当前 API 兼容子集，便于 SDK/调用方做能力探测。"""
+	"""Report supported API capabilities. 返回当前 API 兼容子集，便于 SDK/调用方做能力探测。"""
 	return {
 		"object": "axc.api_capabilities",
 		"openai_compatibility": {
@@ -290,8 +288,7 @@ async def _sync_response(
 	request: ChatRequest,
 	llm_options: dict,
 ) -> dict | JSONResponse:
-	"""Collect usage and combine stream events into one response.
-	非流式响应：消费事件流并收集 usage。"""
+	"""Collect usage and combine stream events into one response. 非流式响应：消费事件流并收集 usage。"""
 	content = ""
 	usage = _usage({})
 	finish_reason = "stop"

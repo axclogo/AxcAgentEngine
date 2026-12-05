@@ -1,7 +1,4 @@
-"""@tool 装饰器 — 生成带自动参数校验的类型化工具定义。
-
-所有被装饰的工具都必须返回 ToolOutput。返回其他类型的函数会在注册时被拒绝。
-"""
+"""Typed tool decorator requiring ToolOutput returns. 类型化工具装饰器；必须返回 ToolOutput。"""
 
 import functools
 import inspect
@@ -34,15 +31,7 @@ class ToolOptions:
 def tool(
 	name: str = "", description: str = "", *, display_name: str = "", options: ToolOptions | None = None
 ) -> Callable:
-	"""Build a tool definition from an annotated async function.
-	从带类型标注的 async 函数创建 ToolDefinition。
-
-	        用法：
-	                @tool(name="my_tool", display_name="我的工具", description="执行某个操作")
-	                async def my_tool(path: str, content: str = "") -> ToolOutput:
-	                        return ToolOutput.text("结果")
-
-	        被装饰函数必须返回 ToolOutput；其他返回类型会在装饰阶段抛 TypeError。"""
+	"""Build an async tool; reject non-ToolOutput return annotations. 从异步函数创建工具；拒绝其他返回类型标注。"""
 	options = options if options is not None else ToolOptions()
 
 	def decorator(fn: Callable[..., Coroutine]) -> Callable:
@@ -79,8 +68,7 @@ def tool(
 
 
 def _build_parameters_schema(fn: Callable) -> dict[str, Any]:
-	"""Derive parameter types from function annotations.
-	根据函数类型标注构建 JSON Schema。"""
+	"""Derive parameter types from function annotations. 根据函数类型标注构建 JSON Schema。"""
 	hints = get_type_hints(fn)
 	sig = inspect.signature(fn)
 	properties: dict[str, Any] = {}

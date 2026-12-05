@@ -48,3 +48,5 @@ Entry: [plugin.py](plugin.py). The configuration schema and public declarations 
 ## Host entry point
 
 Register `SafetyPlugin` from `axc_agent_engine.host`. This plugin requires no additional plugin-specific host interface or separate `host.py` import. Configure its declared options and inject the existing main-host resources as described above; do not import its implementation or prompts. Resource ownership and public Agent/Task operations remain with the main host.
+
+With `pii_masking: true`, masking runs before observation hooks and covers string values recursively in tool content, summary, `llm_view` and `durable_summary`. It returns a detached output and leaves the provider object unchanged. Protected context receipts cannot be rewritten: if their content or records contain matching PII, the plugin raises `ProviderContractError` and requires redaction at the source. Dictionary keys, binary files and pre-existing artifact bytes are outside this text policy; producers own their redaction. Pattern detection is heuristic, not a complete prompt-injection or data-loss prevention boundary.

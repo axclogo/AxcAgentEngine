@@ -1,5 +1,4 @@
-"""Evaluation framework.
-评估框架。"""
+"""Evaluation framework. 评估框架。"""
 
 from axc_agent_engine.extensions.model_provider import EmbeddingProvider
 from axc_agent_engine.sidecar.eval.judge import LLMJudge

@@ -9,21 +9,10 @@ test-cov:
 	$(PYTHON) -m pytest tests/ -v --cov=axc_agent_engine --cov-report=html
 
 test-core-cov:
-	$(PYTHON) -m pytest tests/ \
-		--cov=axc_agent_engine.kernel \
-		--cov=axc_agent_engine.bundles \
-		--cov=axc_agent_engine.extensions \
-		--cov=axc_agent_engine.plugins.runtime.agent_runtime \
-		--cov=axc_agent_engine.plugins.runtime.model_runtime \
-		--cov=axc_agent_engine.plugins.runtime.tool_runtime \
-		--cov=axc_agent_engine.plugins.runtime.session_runtime \
-		--cov=axc_agent_engine.plugins.runtime.workflow_runtime \
-		--cov=axc_agent_engine.plugins.runtime.task_runtime \
-		--cov=axc_agent_engine.plugins.general.reasoning.react \
-		--cov=axc_agent_engine.plugins.general.reasoning.por \
-		--cov=axc_agent_engine.adapters.storage \
-		--cov-report=term-missing:skip-covered \
-		--cov-fail-under=98 --cov-precision=2 -q
+	$(PYTHON) -m pytest tests/ --cov=axc_agent_engine --cov-report= --cov-fail-under=95 -q
+	$(PYTHON) -m coverage report \
+		--include="axc_agent_engine/kernel/*,axc_agent_engine/bundles/*,axc_agent_engine/extensions/*,axc_agent_engine/plugins/runtime/agent_runtime/*,axc_agent_engine/plugins/runtime/model_runtime/*,axc_agent_engine/plugins/runtime/tool_runtime/*,axc_agent_engine/plugins/runtime/session_runtime/*,axc_agent_engine/plugins/runtime/workflow_runtime/*,axc_agent_engine/plugins/runtime/task_runtime/*,axc_agent_engine/plugins/general/reasoning/react/*,axc_agent_engine/plugins/general/reasoning/por/*,axc_agent_engine/adapters/storage/*" \
+		--skip-covered --fail-under=98 --precision=2
 
 lint:
 	$(PYTHON) -m ruff check axc_agent_engine tests examples

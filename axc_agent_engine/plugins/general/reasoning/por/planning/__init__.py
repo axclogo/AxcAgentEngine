@@ -3,7 +3,6 @@
 from axc_agent_engine.plugins.general.reasoning.por.planning.checkpointing import (
 	plan_from_state,
 	plan_to_state,
-	save_plan_checkpoint,
 )
 from axc_agent_engine.plugins.general.reasoning.por.planning.observer import StepObservation, observe_step
 from axc_agent_engine.plugins.general.reasoning.por.planning.planner import Plan, PlanStep, create_plan
@@ -28,6 +27,5 @@ __all__ = [
 	"plan_from_state",
 	"plan_to_state",
 	"replan",
-	"save_plan_checkpoint",
 	"should_replan",
 ]

@@ -540,7 +540,7 @@ class TestPythonExec:
 		result = await _python_exec(
 			{"code": "raise ValueError('boom')"}, command_context({"allow_unsafe_workspace": True})
 		)
-		assert not result.is_error  # exit_code != 0 but not ToolOutput.error
+		assert result.is_error
 		assert result.content["exit_code"] != 0
 
 	@pytest.mark.asyncio
@@ -803,11 +803,11 @@ class TestPipInstall:
 
 		assert (await _pip_install({"package": ""}, command_context({"workspace": str(tmp_path)}))).is_error
 		assert (await _pip_install({"package": "bad;rm"}, command_context({"workspace": str(tmp_path)}))).is_error
-		result = await _pip_install(
-			{"package": "pkg"},
-			command_context({"workspace": str(tmp_path), "command_executor": FailingExecutor()}),
-		)
-		assert result.is_error
+		with pytest.raises(RuntimeError, match="pip down"):
+			await _pip_install(
+				{"package": "pkg"},
+				command_context({"workspace": str(tmp_path), "command_executor": FailingExecutor()}),
+			)
 
 
 class TestResultRead:
@@ -1036,13 +1036,12 @@ class TestBuiltinCommandHelpers:
 		no_workspace = await BuiltinCommandTools(path_policy=Policy()).shell({"command": "echo x"}, {})
 		with pytest.raises(ValueError, match="integer"):
 			await _shell({"command": "echo x", "timeout": "bad"}, command_context({"allow_unsafe_workspace": True}))
-		failing = await _shell(
-			{"command": "echo x", "shell_type": "powershell", "timeout": 1},
-			command_context({"allow_unsafe_workspace": True, "command_executor": FailingExecutor()}),
-		)
-
+		with pytest.raises(RuntimeError, match="shell down"):
+			await _shell(
+				{"command": "echo x", "shell_type": "powershell", "timeout": 1},
+				command_context({"allow_unsafe_workspace": True, "command_executor": FailingExecutor()}),
+			)
 		assert no_workspace.is_error
-		assert failing.is_error
 
 	@pytest.mark.asyncio
 	async def test_ensure_venv_existing_failure_and_helpers(self, tmp_path):
@@ -1180,10 +1179,11 @@ async def test_file_grep_runtime_scope_and_output(tmp_path, artifact_store, monk
 	(ref,) = result.artifacts
 	assert ref.id in result.context_view() and "artifact_read" in result.context_view()
 	assert (await artifact_store.read_artifact(ref.id)).content == "./source.txt:2:-needle\n"
-	missing_store = await tool.execute({"pattern": "-needle"}, command_context({"workspace": str(workspace)}))
-	assert missing_store.is_error and "ArtifactStore" in missing_store.content
+	with pytest.raises(RuntimeError, match="ArtifactStore"):
+		await tool.execute({"pattern": "-needle"}, command_context({"workspace": str(workspace)}))
 	monkeypatch.setenv("PATH", str(tmp_path))
-	assert (await tool.execute({"pattern": "x"}, ctx)).is_error
+	with pytest.raises(FileNotFoundError):
+		await tool.execute({"pattern": "x"}, ctx)
 
 
 from axc_agent_engine.extensions.errors import NotFoundError

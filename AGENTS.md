@@ -98,7 +98,7 @@ Every engine module must have a clear responsibility boundary. Do not mix host, 
 
 `kernel/` owns plugin lifecycle, declared dependencies, service injection, events and scoped cleanup only. It must not depend on Agent, task, model, tool, planning or persistence implementations. Plugins provide runtime capabilities; `bundles/` selects default compositions. Explicit custom kernels must fail on missing services.
 
-`plugins/` 允许任意层级分类，一插件一个实际插件目录，以该目录的 `manifest.json` 为边界。只有实际插件目录必须包含 `manifest.json`、`plugin.py`、`__init__.py`、英文 `README.md` 和中文 `README.zh-CN.md`；分类目录只是组织代码的命名空间，不要求伪造清单、入口或插件说明，也不自动加载子目录。当前官方实现分布在 `plugins/runtime/` 和 `plugins/general/` 的各职责分类中，不为尚不存在的媒体或视频插件创建占位目录。
+`plugins/` 允许任意层级分类，一插件一个实际插件目录，以该目录的 `manifest.json` 为边界。只有实际插件目录必须包含 `manifest.json`、`plugin.py`、`__init__.py`、英文 `README.md` 和中文 `README.zh-CN.md`；分类目录只是组织代码的命名空间，不要求伪造清单、入口或插件说明，也不自动加载子目录。当前官方实现分布在 `plugins/runtime/`、`plugins/general/`、`plugins/media/`、`plugins/video/` 和 `plugins/game/` 的各职责分类中；不为未实现的能力创建占位插件。
 
 `plugins/` permits arbitrary category depth. A real plugin is the directory owning its `manifest.json`; that directory must include `plugin.py`, `__init__.py` and bilingual READMEs. Category directories are namespaces, not plugins or automatic child loaders. Keep configuration schemas and static declarations with the owning plugin, shared contracts in `extensions/`, and pure shared helpers in `plugin_support/`.
 
@@ -140,6 +140,6 @@ Official built-in plugins must stay lightweight with clear boundaries. They must
 
 ## 宿主公开接口
 
-引擎日常使用接口从 `axc_agent_engine.host` 导入；插件专属宿主能力从 `plugins/<分类路径>/<插件目录>/host.py` 显式 `__all__` 导入，sidecar 从各应用包 `__init__` 导入，完整冻结范围见 `docs/API_COVERAGE.md`。主门面已有导出不得在插件 host 重复公开；提示词文本不属于宿主接口。插件 host 的 `__all__` 只声明宿主使用边界，不自动授权其他插件直连其实现；跨插件仍使用独立声明的公共契约与清单服务依赖。内核与插件开发契约单独说明。公开名称、签名、返回类型、默认值和异常约定已冻结；冻结期间仅可修改保持这些契约的内部实现。只有用户明确解除冻结后才能改动对外接口，并须逐条修订 `docs/MIGRATION.md` 和 `CHANGELOG.md`，删除旧接口而不保留别名或兼容路径。本次版本号不变。
+引擎日常使用接口从 `axc_agent_engine.host` 导入；插件专属宿主能力从 `plugins/<分类路径>/<插件目录>/host.py` 显式 `__all__` 导入，sidecar 从各应用包 `__init__` 导入，完整冻结范围见 `docs/API_COVERAGE.md`。主门面已有导出不得在插件 host 重复公开；提示词文本不属于宿主接口。插件 host 的 `__all__` 只声明宿主使用边界，不自动授权其他插件直连其实现；跨插件仍使用独立声明的公共契约与清单服务依赖。内核与插件开发契约单独说明。公开名称、签名、返回类型、默认值和异常约定已冻结；冻结期间仅可修改保持这些契约的内部实现。只有用户明确解除冻结后才能改动对外接口，并须逐条修订 `docs/MIGRATION.md` 和 `CHANGELOG.md`，删除旧接口而不保留别名或兼容路径。本次正式版本为 4.0.0；版本调整不构成对其余冻结接口的修改授权。
 
-Hosts import ordinary usage APIs from `axc_agent_engine.host`. Document plugin/kernel contracts separately. Public names, signatures, return types, defaults and exceptions are frozen. Internal changes must preserve these contracts. Only an explicit user decision to reopen the API permits external changes; record them in MIGRATION and CHANGELOG and remove old APIs without aliases. This revision leaves the version unchanged.
+Hosts import ordinary usage APIs from `axc_agent_engine.host`. Document plugin/kernel contracts separately. Public names, signatures, return types, defaults and exceptions are frozen. Internal changes must preserve these contracts. Only an explicit user decision to reopen the API permits external changes; record them in MIGRATION and CHANGELOG and remove old APIs without aliases. This release is 4.0.0; changing its version does not reopen other frozen APIs.

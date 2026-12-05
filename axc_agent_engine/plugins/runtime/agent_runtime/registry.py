@@ -1,5 +1,4 @@
-"""Plugin registry.
-插件注册表。"""
+"""Plugin registry. 插件注册表。"""
 
 from __future__ import annotations
 
@@ -17,24 +16,20 @@ PluginFactory = Callable[[], BasePlugin]
 
 
 class PluginRegistry:
-	"""Engine 级插件注册表。
-	Engine-scoped plugin registry.
-	"""
+	"""Engine 级插件注册表。 Engine-scoped plugin registry."""
 
 	def __init__(self) -> None:
 		self._factories: dict[str, PluginFactory] = {}
 		self._classes: dict[str, type[BasePlugin]] = {}
 
 	def register_plugin(self, plugin_cls: type[BasePlugin]) -> None:
-		"""Register a plugin class.
-		注册插件类。"""
+		"""Register a plugin class. 注册插件类。"""
 		if not isinstance(plugin_cls, type) or not issubclass(plugin_cls, BasePlugin):
 			raise PluginInitError("Plugin class must inherit BasePlugin")
 		self.register_factory(validate_behavior_manifest(plugin_cls).id, plugin_cls)
 
 	def register_plugins(self, plugin_classes: Iterable[type[BasePlugin]]) -> None:
-		"""Register multiple plugin classes.
-		批量注册插件类。"""
+		"""Register multiple plugin classes. 批量注册插件类。"""
 		for plugin_cls in plugin_classes:
 			self.register_plugin(plugin_cls)
 
@@ -61,8 +56,7 @@ class PluginRegistry:
 		self._classes[name] = plugin_cls
 
 	def create_plugin(self, name: str) -> BasePlugin:
-		"""Create a registered plugin instance.
-		创建已注册插件实例。"""
+		"""Create a registered plugin instance. 创建已注册插件实例。"""
 		factory = self.get_factory(name)
 		plugin = factory()
 		self._validate_instance(name, plugin)
@@ -73,8 +67,7 @@ class PluginRegistry:
 		return plugin
 
 	def get_factory(self, name: str) -> PluginFactory:
-		"""Return a plugin factory.
-		返回插件工厂。"""
+		"""Return a plugin factory. 返回插件工厂。"""
 		require_identifier(name, "plugin name")
 		if name not in self._factories:
 			raise NotFoundError(f"Plugin {name!r} is not registered")
@@ -86,8 +79,7 @@ class PluginRegistry:
 		return self._factories.get(name)
 
 	def list_plugin_ids(self) -> list[str]:
-		"""Return registered plugin names.
-		返回已注册插件名。"""
+		"""Return registered plugin names. 返回已注册插件名。"""
 		return sorted(self._factories)
 
 	def get_plugin_config_schema(self, plugin_name: str) -> PluginConfigSchema:
@@ -103,8 +95,7 @@ class PluginRegistry:
 		return self._declaration_from_class(self._registered_class(plugin_name))
 
 	def get_plugin_dependencies(self, plugin_name: str) -> list[str]:
-		"""Return transitive prerequisites in loader order, excluding self.
-		复用加载器校验，返回不包含自身的完整前置插件加载顺序；同阶段同优先级按依赖发现顺序。"""
+		"""List transitive prerequisites in stable loader order, excluding self. 按稳定加载顺序列出全部前置插件，不含自身；同阶段同优先级按发现顺序。"""
 		from axc_agent_engine.plugins.runtime.agent_runtime.loader import _validate_dependencies
 
 		self._registered_class(plugin_name)

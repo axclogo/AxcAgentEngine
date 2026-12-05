@@ -7,3 +7,5 @@
 完整装配与可执行示例： [Game Studio](../../../game/game_studio/README.zh-CN.md). 回归及公开宿主验收： `tests/game_studio/`.
 
 `active()` 列出活跃会话 ID；其他测试后端可注入 `InteractionDriver`。
+
+会话关闭不等待操作锁，使驱动能终止阻塞的浏览器求值。并发 end 共用一次关闭；取消关闭等待者不会放弃资源释放。驱动关闭时必须终止自己会话内的操作。本地浏览器停止验收要求五秒内释放 context，并保持宿主 browser 连接。

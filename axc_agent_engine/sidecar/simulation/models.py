@@ -1,12 +1,4 @@
-"""Core simulation data models.
-仿真核心数据模型。
-
-simulation package 刻意独立于 Engine/Agent/Executor。
-The simulation package is intentionally independent from Engine/Agent/Executor.
-
-Agent 可以通过适配器作为 policy 使用，但仿真内核拥有场景状态、动作、delta 和时间线记录。
-Agents may be used as policies by adapters, but the simulation kernel owns
-scenario state, actions, deltas, and timeline records."""
+"""Agent-independent world, action, delta and timeline models. 独立于 Agent 的世界、动作、增量与时间线模型。"""
 
 from __future__ import annotations
 
@@ -17,8 +9,7 @@ from typing import Any
 
 
 class ActionType(StrEnum):
-	"""Common simulation action categories.
-	常见仿真动作类别。"""
+	"""Common simulation action categories. 常见仿真动作类别。"""
 
 	COMMUNICATE = "communicate"
 	INVESTIGATE = "investigate"
@@ -34,9 +25,7 @@ class ActionType(StrEnum):
 
 
 class SimulationEventType(StrEnum):
-	"""SimulationRunner.stream() 发出的事件类别。
-	Event categories emitted by SimulationRunner.stream().
-	"""
+	"""SimulationRunner.stream() 发出的事件类别。 Event categories emitted by SimulationRunner.stream()."""
 
 	START = "start"
 	ACTOR_SELECTED = "actor_selected"
@@ -48,8 +37,7 @@ class SimulationEventType(StrEnum):
 
 @dataclass
 class AgentProfile:
-	"""Static description of an actor participating in a scenario.
-	参与场景的 actor 静态描述。"""
+	"""Static description of an actor participating in a scenario. 参与场景的 actor 静态描述。"""
 
 	name: str
 	role: str = ""
@@ -60,8 +48,7 @@ class AgentProfile:
 
 @dataclass
 class WorldState:
-	"""Structured state of the simulated world.
-	仿真世界的结构化状态。"""
+	"""Structured state of the simulated world. 仿真世界的结构化状态。"""
 
 	step: int = 0
 	variables: dict[str, Any] = field(default_factory=dict)
@@ -76,15 +63,13 @@ class WorldState:
 	metadata: dict[str, Any] = field(default_factory=dict)
 
 	def clone(self) -> WorldState:
-		"""Return a detached copy suitable for branch snapshots.
-		返回适合分支快照使用的独立副本。"""
+		"""Return a detached copy suitable for branch snapshots. 返回适合分支快照使用的独立副本。"""
 		import copy
 
 		return copy.deepcopy(self)
 
 	def apply_delta(self, delta: StateDelta) -> WorldState:
-		"""Apply a state delta in place and return self for fluent use.
-		原地应用状态 delta，并返回 self 以支持链式调用。"""
+		"""Apply a state delta in place and return self for fluent use. 原地应用状态 delta，并返回 self 以支持链式调用。"""
 		for fact in delta.facts_removed:
 			if fact in self.facts:
 				self.facts.remove(fact)
@@ -103,8 +88,7 @@ class WorldState:
 
 @dataclass
 class Scenario:
-	"""Input specification for a simulation run.
-	一次仿真运行的输入规格。"""
+	"""Input specification for a simulation run. 一次仿真运行的输入规格。"""
 
 	id: str
 	title: str
@@ -121,8 +105,7 @@ class Scenario:
 
 @dataclass
 class Observation:
-	"""Agent-specific view of the world.
-	面向某个 Agent 的世界视图。"""
+	"""Agent-specific view of the world. 面向某个 Agent 的世界视图。"""
 
 	agent: str
 	visible_state: WorldState
@@ -134,9 +117,7 @@ class Observation:
 
 @dataclass
 class AgentAction:
-	"""Agent policy 提出的结构化动作。
-	Structured action proposed by an agent policy.
-	"""
+	"""Agent policy 提出的结构化动作。 Structured action proposed by an agent policy."""
 
 	actor: str
 	type: str = ActionType.CUSTOM
@@ -150,8 +131,7 @@ class AgentAction:
 
 @dataclass
 class StateDelta:
-	"""All world mutations produced by applying one action.
-	应用一个动作后产生的所有世界状态变更。"""
+	"""All world mutations produced by applying one action. 应用一个动作后产生的所有世界状态变更。"""
 
 	facts_added: list[str] = field(default_factory=list)
 	facts_removed: list[str] = field(default_factory=list)
@@ -166,8 +146,7 @@ class StateDelta:
 
 @dataclass
 class Scorecard:
-	"""Evaluation of one simulation step.
-	一个仿真步骤的评估结果。"""
+	"""Evaluation of one simulation step. 一个仿真步骤的评估结果。"""
 
 	goal_progress: float = 0.0
 	risk_level: float = 0.0
@@ -182,8 +161,7 @@ class Scorecard:
 
 @dataclass
 class SimulationStep:
-	"""Replayable record of one applied action.
-	一个已应用动作的可回放记录。"""
+	"""Replayable record of one applied action. 一个已应用动作的可回放记录。"""
 
 	step_id: int
 	branch_id: str
@@ -196,8 +174,7 @@ class SimulationStep:
 
 @dataclass
 class SimulationReport:
-	"""Final summary of a simulation run.
-	一次仿真运行的最终摘要。"""
+	"""Final summary of a simulation run. 一次仿真运行的最终摘要。"""
 
 	scenario_id: str
 	title: str
@@ -211,8 +188,7 @@ class SimulationReport:
 
 @dataclass
 class SimulationEvent:
-	"""Structured event emitted during simulation execution.
-	仿真执行期间发出的结构化事件。"""
+	"""Structured event emitted during simulation execution. 仿真执行期间发出的结构化事件。"""
 
 	type: SimulationEventType
 	content: str = ""

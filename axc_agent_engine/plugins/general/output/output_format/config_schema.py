@@ -8,7 +8,13 @@ OUTPUT_FORMAT_CONFIG_SCHEMA = config_schema(
 	"结果结构化、约束校验和自动修复配置。",
 	[
 		PluginConfigField(
-			key="type", label="类型", type="string", description="输出格式类型。", label_en="Type", default=""
+			key="type",
+			label="类型",
+			type="string",
+			description="输出格式类型。",
+			label_en="Type",
+			default="",
+			enum=["", "json_schema", "markdown", "text"],
 		),
 		PluginConfigField(
 			key="schema",

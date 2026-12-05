@@ -2,14 +2,21 @@
 
 [中文](README.zh-CN.md)
 
-## Purpose
+## Purpose and modes
 
-Retrieve host-mounted knowledge using filtering, hybrid search and optional reranking.
+The plugin exposes two explicit retrieval modes through one host-owned `knowledge.index` resource:
+
+| `mode` | Backend | Model selection |
+| --- | --- | --- |
+| `WenSuo-BGE` (default) | `WenSuoKnowledgeIndex`: persistent directory indexing, lexical + BGE fusion, citations and version-bound reading | WenSuo's built-in BGE; `dense.enabled` must be true |
+| `External-Embedding` | `ExternalEmbeddingKnowledgeIndex`: in-memory BM25 + vector fusion, metadata filters and optional host callbacks | The host supplies its chosen async `EmbeddingClient`; local or remote models are supported |
+
+External models are used by the external index for both document and query embeddings. They are not passed into WenSuo's internal BGE engine. The plugin never creates network clients or manages credentials. The mode must match the mounted index's `mode`; missing resources, mismatches, unknown configuration and obsolete mounts fail explicitly. No implicit lexical-only or hash-vector fallback exists.
 
 ## Registration and configuration
 
 ```python
-from axc_agent_engine.host import PluginRegistry, KnowledgePlugin
+from axc_agent_engine.host import KnowledgePlugin, PluginRegistry
 
 registry = PluginRegistry()
 registry.register_plugin(KnowledgePlugin)
@@ -19,136 +26,80 @@ registry.register_plugin(KnowledgePlugin)
 plugins:
   knowledge:
     enabled: true
+    mode: WenSuo-BGE
+    candidate_k: 30
+    include_trace: false
 ```
 
-Register the class in the host plugin registry before enabling it in Agent YAML. Runtime resources belong to the host and must be injected explicitly; YAML contains configuration values only.
-
-## Configuration
-
-| Option | Default | Description |
+| Option | Default | Meaning |
 | --- | --- | --- |
-| `sources` | `[]` | Sources |
-| `chunk_size` | `512` | Chunk size |
-| `chunk_overlap` | `50` | Chunk overlap |
-| `namespace` | `""` | Namespace |
-| `filters` | `{}` | Filters |
-| `candidate_k` | `30` | Candidate K |
-| `include_trace` | `false` | Include trace |
-| `metadata` | `{}` | Metadata |
-| `rerank` | `{}` | Rerank |
-| `query_rewrite` | `{}` | Query rewrite |
+| `mode` | `WenSuo-BGE` | One of the two modes above |
+| `namespace` | `""` | Default search scope |
+| `filters` | `{}` | Default source/metadata filters, subject to backend support |
+| `candidate_k` | `30` | Candidate count, positive integer |
+| `include_trace` | `false` | Include retrieval trace and display scores |
 
-## Tools and dependencies
+The [manifest.json](manifest.json) declares no plugin or runtime service dependencies. Register an execution strategy separately. `knowledge_search` and optional `knowledge_read` use capability `knowledge_read`. Only `knowledge.index` is mounted; ingestion, embedding clients and optional callbacks are configured when constructing that index. The plugin does not inject unsolicited search context.
 
-Declared tools: `knowledge_search`, plus `knowledge_read` when the mounted index supports reading
+## External embedding integration
 
-The `behavior` entrypoint declares no hard plugin dependencies. Required runtime interfaces, if any, come from [manifest.json](manifest.json) and are checked before Agent initialization; host resources are injected separately.
-
-Provide configured local `sources` or mount a retrieval source through `await template.instantiate(models=..., mounts=...)`: `knowledge.index`, `knowledge.documents`, or `knowledge.vector_store`. A vector store also requires `knowledge.embedding`; `knowledge.reranker` is an optional host reranker. Empty configuration without a source fails. Local document indexing is the explicitly selected local path, not a replacement for a failed mounted resource; host resource failures propagate.
-
-Configured query rewriting and LLM reranking use `AgentModels.utility` (or its explicit default-model selection). Models and retrieval callbacks with empty caches remain valid injected objects; only `None` means absent.
-
-## Source and validation
-
-Entry: [plugin.py](plugin.py). The configuration schema and public declarations are authoritative; optional features may require additional host resources. See the [plugin development guide](../../../../../docs/PLUGIN_DEVELOPMENT.md) and [declaration catalog](../../../../../docs/PLUGIN_DECLARATIONS.md).
-
-## Manifest and registration
-
-[manifest.json](manifest.json) is the registration metadata source. It declares package identity, version, description, and separate service/plugin dependencies for each entrypoint. The host explicitly selects an entrypoint; registration validates the manifest before initialization. A manifest does not install dependencies or construct host resources.
-
-The behavior entrypoint requires `runtime.auxiliary_model` (`AUXILIARY_MODEL`), including configurations that currently use only local data. The host must mount a model service provider before initializing the Agent behavior; the manifest does not choose a model or provider.
-
-## Host ingestion and query API
-
-Import knowledge-specific host capabilities from `axc_agent_engine.plugins.general.context.knowledge.host`. Register `KnowledgePlugin` through the main `axc_agent_engine.host` facade. `_support` is implementation code, not a host import path.
-
-| Host capability | Public types |
-| --- | --- |
-| Local ingestion | `LocalFileIngestionPipeline`, `SemanticChunker`, `Chunk`, `SourceDocument`, `IngestionResult`, `DocumentParser`, `TextDocumentParser`, `PdfDocumentParser` |
-| Index and query | `InMemoryKnowledgeIndexStore`, `KnowledgeIndexStore`, `KnowledgeDocument`, `KnowledgeFilter`, `KnowledgeSearchRequest`, `KnowledgeSearchResponse`, `RetrievalResult`, `RetrievalTrace` |
-| Injected retrieval resources | `EmbeddingClient`, `HashEmbeddingClient`, `Reranker`, `QueryRewriter` |
-| WenSuo directory knowledge base | `WenSuoKnowledgeIndex` |
-
-Use the shared `VectorStore` and `VectorSearchMatch` contracts from the main `axc_agent_engine.host` facade for `knowledge.vector_store`.
+Import public contracts from `axc_agent_engine.plugins.general.context.knowledge.host`; `_support` is private.
 
 ```python
 from axc_agent_engine.plugins.general.context.knowledge.host import (
-	HashEmbeddingClient,
-	InMemoryKnowledgeIndexStore,
-	KnowledgeSearchRequest,
+	ExternalEmbeddingKnowledgeIndex,
 	LocalFileIngestionPipeline,
-	SemanticChunker,
 )
 
-pipeline = LocalFileIngestionPipeline(chunker=SemanticChunker(), workspace="./knowledge")
-result = pipeline.ingest(["guide.md"])
-if result.errors:
-	raise RuntimeError("; ".join(result.errors))
-index = InMemoryKnowledgeIndexStore(embedding_client=HashEmbeddingClient())
-await index.add_documents(result.documents)
-response = await index.search_with_trace(KnowledgeSearchRequest("installation", include_trace=True))
-agent = await template.instantiate(models=models, mounts={"knowledge.index": index})
+# embedding_client is the host's adapter implementing async embed(texts).
+# embedding_client 是宿主实现 async embed(texts) 的模型适配器。
+index = ExternalEmbeddingKnowledgeIndex(embedding_client)
+ingested = LocalFileIngestionPipeline(workspace="/data/docs").ingest(["."])
+if ingested.errors:
+	raise RuntimeError("; ".join(ingested.errors))
+await index.add_documents(ingested.documents)
+agent = await template.instantiate(
+	models=models,
+	mounts={"knowledge.index": index},
+	overrides={"plugins.knowledge.mode": "External-Embedding"},
+)
 ```
 
-`ingest` returns documents, loaded source paths and per-source errors; empty files are omitted. Explicit files without a matching parser produce errors; directory scans select supported file extensions. The optional PDF parser requires the separately installed `PyMuPDF` package and raises an installation error when it is unavailable. The pipeline records this error, and Agent initialization rejects any source errors. `SemanticChunker.chunk_document` preserves heading context. `HashEmbeddingClient` is deterministic local hashing, not a semantic model or an implicit fallback.
+The host owns model/API-key configuration, adapters and persistence. `EmbeddingClient.embed(texts)` returns one finite, nonempty, equal-dimensional vector per input. Document vectors and query vectors must use the same model and dimension. Changing models requires rebuilding document vectors. Precomputed vectors can be supplied explicitly. The reference index is in memory with linear vector search; it is not a persistent vector database. A host needing its own store can implement `KnowledgeIndex`: declare `mode="External-Embedding"` and async `search_with_trace(request) -> KnowledgeSearchResponse`. Dictionary responses and method-name compatibility are not supported.
 
-The in-memory index supports `add_documents`/`upsert_documents`, `delete_documents`/`delete_by_filter`, `list_documents`, `bm25_search`, `vector_search`, `search` and `search_with_trace`. Searches return empty results when nothing matches; embedding, reranker and query-rewriter errors propagate. The host owns mounted resources and any external clients. Host shutdown does not close them. Directly managing an index does not require an Agent or a model; LLM-backed policies remain internal plugin behavior, not another host API.
+`ExternalEmbeddingKnowledgeIndex(embedding_client, reranker=None, query_rewriter=None)` borrows all callbacks. Optional `QueryRewriter.rewrite(query, max_queries=4)` returns query strings; the original query remains included. Optional `Reranker.rerank(query, results, top_k)` returns the final result list, including an intentional empty list. Callback errors and invalid return types propagate. Both BM25 and vectors apply filters before limiting; reciprocal-rank fusion merges candidates. `min_score` filters fusion scores before optional reranking, not semantic probabilities. Source/namespace/ACL-tag filters are retrieval controls, not authorization.
 
-### Method contracts
+| Index method | Contract |
+| --- | --- |
+| `set_documents(documents, embeddings)` | Replace the complete index with aligned vectors; count mismatch raises `InvalidArgumentError` |
+| `set_document_embedding(doc_id, embedding)` | Replace an existing vector; unknown ID raises `KeyError` |
+| `await add_documents(documents, embeddings=None)` / `upsert_documents(...)` | Embed when vectors are omitted; incorrect model response count raises `ProviderContractError` |
+| `await delete_documents(ids)` / `delete_by_filter(filters)` | Return number removed; rebuild BM25 |
+| `await list_documents()` | Return a new list of stored `KnowledgeDocument` objects |
+| `await bm25_search(query, top_k=30, filters=None)` / `vector_search(...)` | Return `list[RetrievalResult]`; vector search calls the selected model unless the index is empty |
+| `await search(request, top_k=5, candidate_k=30)` / `search_with_trace(...)` | Return result list / typed response; a `KnowledgeSearchRequest` takes precedence over separate count arguments |
 
-These are local building blocks. The host selects sources, authorization filters, persistence and external clients; the plugin decides retrieval behavior. Dataclasses hold typed data without a general runtime validation layer. Protocols describe host implementations; their failures propagate.
+Invalid vector dimensions/nonfinite values raise `ProviderContractError`. Replacement, upsert and deletion publish complete index states. Each search retains one document/vector/BM25 snapshot across model awaits; concurrent host updates become visible to the next search. Failed updates preserve the previous index. Host shutdown does not close mounted indexes or borrowed models. An empty object/cache remains a valid resource.
 
-| Construction or method | Return / failure | Effect |
-| --- | --- | --- |
-| `SemanticChunker(max_chunk_size=2000, chunk_overlap=200)` | Chunker; arguments use `int`, then clamp size to at least 128 and overlap to at least 0; invalid conversions propagate | Stores splitting settings |
-| `chunk_document(content, source="", title="")` | `list[Chunk]`, empty for blank text | Computes chunks and content hashes; no IO |
-| `TextDocumentParser()` / `PdfDocumentParser()` | Parser instance; no files opened | None |
-| `supports(path)` on either parser or `DocumentParser` | `bool` based on extension in built-in parsers | No file reads |
-| `TextDocumentParser.parse(path)` | `SourceDocument`; file/UTF-8 errors propagate | Reads UTF-8 text and file metadata |
-| `PdfDocumentParser.parse(path)` | `SourceDocument`; missing PyMuPDF: `RuntimeError` with `ImportError` cause; parser/file errors propagate | Reads pages and always closes the opened PDF |
-| `DocumentParser.parse(path)` | Host protocol: `SourceDocument` or `None` when no document is produced | Host-defined source reads |
-| `LocalFileIngestionPipeline(chunker=None, parsers=None, workspace="", namespace="", default_metadata=None)` | Pipeline; `None` chooses built-in chunker/parsers, an explicit empty parser list stays empty | Retains injected parser/chunker references, copies default metadata |
-| `ingest(sources)` | `IngestionResult`; missing/outside-workspace sources, unmatched explicit files and parser `OSError`/`ValueError`/`RuntimeError` become `errors`; other errors propagate | Traverses files, parses and hashes; does not write an index |
-| `HashEmbeddingClient(dimensions=256)` / `await embed(texts)` | Client / `list[list[float]]`; minimum dimension is 8; callers supply integer dimensions and string texts | Local deterministic computation only |
-| `EmbeddingClient.embed(texts)` | Host async protocol returning vectors | May invoke the host's external embedding service |
-| `Reranker.rerank(query, results, top_k)` | Host async protocol returning `list[RetrievalResult]` | Host-defined ranking |
-| `QueryRewriter.rewrite(query, max_queries=4)` | Host async protocol returning `list[str]` | Host-defined query generation |
+## Ingestion and data contracts
 
-`InMemoryKnowledgeIndexStore(embedding_client=None, reranker=None, query_rewriter=None)` constructs an empty local index without IO. It implements `KnowledgeIndexStore`; injected callbacks are borrowed. The following index operations share the same host protocols where declared.
+`LocalFileIngestionPipeline(chunker=None, parsers=None, workspace="", namespace="", default_metadata=None)` uses `SemanticChunker` and text/PDF parsers when omitted; an explicit empty parser list stays empty. `ingest(sources)` returns `IngestionResult(documents, sources, errors)` without writing an index. The host must inspect errors before publishing. Missing/outside-workspace files, unsupported explicit sources and parser `OSError`/`ValueError`/`RuntimeError` are reported per source. Directory traversal errors are reported per source. Scanning selects supported extensions and checks each resolved file against the workspace, including symlinks. Source metadata errors are reported rather than replaced with invented timestamps. Empty text is omitted. Other errors propagate.
 
-| Method | Return / failure | Effect |
-| --- | --- | --- |
-| `set_documents(documents, embeddings=None)` | `None`; mismatched vector count: `InvalidArgumentError` | Replaces documents/vectors and rebuilds BM25; publishes only after successful construction, no embedding call |
-| `set_document_embedding(doc_id, embedding)` | `None`; unknown ID leaves state unchanged | Replaces an existing document's vector |
-| `await add_documents(documents, embeddings=None)` / `upsert_documents(...)` | `None`; supplied vector count mismatch: `InvalidArgumentError`; embedding result count mismatch: `ProviderContractError`; callback errors propagate | Builds updated documents/vectors/BM25 before publishing; failure preserves the previous index |
-| `await delete_documents(ids)` / `delete_by_filter(filters)` | Number removed; malformed filters raise `TypeError` | Deletes matching documents/vectors and rebuilds BM25 |
-| `await list_documents()` | `list[KnowledgeDocument]` | Returns a new list containing stored document objects; no deep copy |
-| `await bm25_search(query, top_k=30, filters=None)` | `list[RetrievalResult]`; invalid filters/tags raise `TypeError` | Local ranking; no mutation |
-| `await vector_search(query, top_k=30, filters=None)` | `list[RetrievalResult]`; empty index returns []; otherwise missing embedding client: `MissingServiceError`; wrong response count: `ProviderContractError`; callback errors propagate | Calls the explicitly injected embedding client; no hash substitution or document mutation |
-| `await search(request, top_k=5, candidate_k=30)` / `search_with_trace(...)` | Result list / `KnowledgeSearchResponse`; callbacks/filter errors and vector-search failures propagate | May call embedding, rewriter and reranker; no document writes |
+`DocumentParser` implements `supports(path)` and `parse(path) -> SourceDocument | None`. `TextDocumentParser` reads UTF-8 and metadata; `PdfDocumentParser` requires PyMuPDF, reads page text and always closes the PDF. Missing PyMuPDF raises `RuntimeError` caused by `ImportError`. `SemanticChunker(max_chunk_size=2000, chunk_overlap=200)` converts sizes to integers and clamps to at least 128/0; `chunk_document(content, source="", title="")` preserves heading context, source punctuation and word separators, and returns `list[Chunk]`. Overlap retains the original source characters without inserting line breaks. None of these helpers creates an embedding model.
 
-Pass `KnowledgeSearchRequest` to specify filters, score cutoff or tracing; its fields take precedence over the separate top_k/candidate_k arguments. Supplied document/vector lists must align; a mismatch fails before publication, as does an embedding response with the wrong count. This does not add dimension/value schema validation. Replacement and upsert build their complete next index before publishing; failures leave documents, vectors and BM25 consistent with the last successful update. Updating a document without a new vector removes its previous vector. Ordinary BM25 search needs no embedding client, while vector search requires one explicitly; use `HashEmbeddingClient` only when the host intentionally chooses local hashing.
+| Public data type | Fields / behavior |
+| --- | --- |
+| `Chunk` | content, content_with_context, source, heading_path, chunk_index, content_hash, metadata; `to_dict()` |
+| `SourceDocument` / `IngestionResult` | id/text/source/metadata; documents/sources/errors |
+| `KnowledgeDocument` | id, text, source, metadata |
+| `KnowledgeFilter` | namespace, metadata, source, source_prefix, allowed_acl_tags; `matches(document)`; invalid ACL lists raise `TypeError` |
+| `KnowledgeSearchRequest` | query, top_k=5, candidate_k=30, filters=None, min_score=None, include_trace=False |
+| `RetrievalResult` | id/text/score/retrieval, source/metadata/citation/highlights; `to_dict()` rounds displayed scores to four decimals |
+| `RetrievalTrace` | query, rewritten_queries, candidate_count, returned_count, filtered, reranked; `to_dict()` |
+| `KnowledgeSearchResponse` | results, trace=None, ranked=False, metadata={}; `to_dict()` |
+| `KnowledgeIndex` | `mode` plus async `search_with_trace(request)`; both official indexes implement this contract |
 
-| Data object | Fields and public methods | Effect / failure |
-| --- | --- | --- |
-| `Chunk` | content, content_with_context, source, heading_path, chunk_index, content_hash, metadata; `to_dict()` returns a dictionary | Serialization only; copies metadata |
-| `SourceDocument` / `IngestionResult` | id/text/source/metadata; documents/sources/errors respectively | Data containers; no reads or writes |
-| `KnowledgeDocument` | id, text, source, metadata | Searchable data; no storage ownership |
-| `KnowledgeFilter` | namespace, metadata, source, source_prefix, allowed_acl_tags; `matches(document) -> bool` | Constructor/matching validate tag lists as strings (`TypeError`); metadata/namespace/source filtering does not authorize access |
-| `KnowledgeSearchRequest` | query, top_k=5, candidate_k=30, filters=None, min_score=None, include_trace=False | None means no explicit cutoff; request only, no automatic search |
-| `RetrievalResult` | id/text/score/retrieval, optional source/metadata/citation/highlights; `to_dict()` | Returns a dictionary, rounds displayed score to four decimal places |
-| `RetrievalTrace` | query, rewritten_queries, candidate_count, returned_count, filtered, reranked; `to_dict()` | Returns trace data; does not trigger retrieval |
-| `KnowledgeSearchResponse` | results, trace=None, ranked=False, metadata={}; `to_dict()` | Serializes results, optional trace, ranked and metadata |
-
-## Resource selection and responsibilities
-
-| Input | Resource | Configuration owner |
-| --- | --- | --- |
-| Persistent, changing document directory | WenSuo mounted as `knowledge.index` | WenSuo owns paths, parsing, chunking, indexing, retrieval and internal reranking; the Agent selects candidate_k, search filters and include_trace |
-| Host-provided in-memory documents or business index | `knowledge.documents` or a custom `knowledge.index` | Existing resource contracts; no WenSuo dependency required |
-| Documents imported directly by the plugin | `sources` | Plugin chunk_size, chunk_overlap and metadata control ingestion; query_rewrite and rerank control its own index |
-
-Choose one ingestion path per document collection. Do not duplicate WenSuo documents through sources or mounted documents. Configure WenSuo models and ranking in its own configuration, rather than duplicating them in Agent YAML. Existing in-memory index and host vector-resource APIs retain their separate uses and remain available.
+A ranked response retains backend order and threshold semantics; an unranked response is sorted/filtered by score. The tool returns `mode`, `results`, optional `trace`, and response metadata in `sources`. There is no multi-index fusion in the plugin. Backend exceptions propagate.
 
 ## Persistent WenSuo directory backend
 
@@ -166,7 +117,7 @@ async with WenSuoKnowledgeIndex(lambda: KnowledgeBase("/data/authorized-docs")) 
 		await host.close()
 ```
 
-Here host, template and models are already assembled. Enable knowledge and an execution strategy, and authorize `knowledge_read`. Do not also configure sources for the same documents. See the runnable [example](../../../../../examples/03_rag_agent/run_wensuo.py). The factory must create a new KnowledgeBase when invoked, not return an instance created on another thread. The adapter owns the returned resource; the host owns and closes the adapter.
+Here host, template and models are already assembled. Enable knowledge and an execution strategy, and authorize `knowledge_read`. See the runnable [example](../../../../../examples/03_rag_agent/run.py). The factory must create a new KnowledgeBase when invoked, not return an instance created on another thread. The adapter owns the returned resource; the host owns and closes the adapter.
 
 | API | Return and failure | Effects and ownership |
 | --- | --- | --- |
@@ -176,17 +127,36 @@ Here host, template and models are already assembled. Enable knowledge and an ex
 | `await aclose()` / async context exit | Reports background query/cleanup failures as an exception group | Rejects new queries, joins submitted work, closes the resource on its thread, then joins the executor. Cancelling a close waiter does not cancel cleanup. A resource close failure retains its thread for an aclose retry |
 | Async context entry / subsequent operations | RuntimeError on a different event loop or after close | Host/Agent shutdown does not close the mounted index; close the Host before the index |
 
-Cancelling while waiting for capacity submits no query. Cancelling after submission only ends the wait; background synchronization/retrieval may continue and write the derived index. Await aclose before ending the event loop; detached failures are reported there. Thread computation is not forcibly interrupted. This file-backed resource offers search and reading methods, not the document CRUD KnowledgeIndexStore protocol. Search and reading share the same capacity, cancellation handling and shutdown queue. Use WenSuo's public SDK for synchronization and rebuild management.
+Cancelling while waiting for capacity submits no query. Cancelling after submission only ends the wait; background synchronization/retrieval may continue and write the derived index. Await aclose before ending the event loop; detached failures are reported there. Thread computation is not forcibly interrupted. This file-backed resource offers search and reading methods, implements KnowledgeIndex with search/read operations instead of document CRUD. Search and reading share the same capacity, cancellation handling and shutdown queue. Use WenSuo's public SDK for synchronization and rebuild management.
 
 Every query uses strict=True, record_gaps=False and missing_scope="filtered". Parse failures and lock conflicts raise instead of returning partial or stale success. Strict queries hold the writer lock through synchronization and retrieval. This adapter serializes one instance's requests; conflicts with other writers still fail. The knowledge_search read-only declaration means source documents are not modified; derived index/cache writes remain possible.
 
 Filter mapping: namespace → WenSuo scope, source → exact doc_id, source_prefix → path prefix. Sources are relative to the knowledge root. Nonempty arbitrary metadata or allowed_acl_tags raise ValueError: they have no equivalent contract and are never silently ignored or treated as ordinary tags. Bind the factory to an authorized document directory; model-supplied filters are not authorization. Hosts needing richer access control supply their own conforming retrieval resource.
 
-candidate_k maps to request-level candidates; include_trace enables diagnostics. Omitted min_score passes None, allowing WenSuo's configured rerank cutoff. Explicit zero remains a probability threshold and fails without reranking. Fusion scores are not probabilities. Plugin query_rewrite/rerank/knowledge.embedding options apply to plugin-built indexes; WenSuo uses its host configuration without a second plugin rerank.
+candidate_k controls the requested candidate count; include_trace enables diagnostics. Omitting min_score retains WenSuo’s reranking threshold. Explicit zero is still a probability threshold and requires reranking. Fusion scores are not probabilities. WenSuo configuration owns its models and ranking.
 
-WenSuo returns ranked=True: a sole source preserves backend order, and the backend owns threshold application. Multiple sources use RRF over their rankings; final score is the fusion score. Per-hit metadata retains backend_rank and backend_score. Ordinary ranked=False responses still use score sorting and filtering.
+WenSuo returns ranked=True: backend order and thresholds remain intact. Per-hit metadata retains backend_rank and backend_score. The plugin uses only this mounted index.
 
 Response metadata retains backend, stale, sync_status, score_kind, missing_identifiers, query, schema_version and optional diagnostics, including on empty results. The tool's sources array carries this metadata independently of optional trace. Model-visible text includes synchronization state, missing identifiers, score kind and citations. Citations retain document/chunk IDs, heading paths, location and doc_sha256. Truncation is explicit; locations describe the full source span. Use the version-bound reading interface below for subsequent source checks. The model sees document titles and compact synchronization state; full diagnostics stay in the structured sources payload. Numeric hit scores are displayed only with include_trace.
+
+## Real vector retrieval evaluation
+
+The source repository includes `tests/benchmarks/knowledge_retrieval.py` and the fixed `knowledge_queries.json` query set. Install the knowledge extra, pytest and pytest-asyncio, then run from the repository root:
+
+```bash
+python -m tests.benchmarks.knowledge_retrieval --out /tmp/knowledge-bge-run --threads 2 --rounds 3
+AXC_WENSUO_MODELS_DIR="$HOME/.cache/wensuo/models" python -m pytest tests/acceptance/test_wensuo_dense.py tests/benchmarks/test_knowledge_metrics.py -q
+```
+
+The output directory must not exist. Prepare model assets explicitly beforehand (WenSuo provides `ws models download`). The default model directory is `~/.cache/wensuo/models/bge-small-zh-v1.5`; override its parent with `--models-dir`. The harness verifies official model checksums and runs real ONNX CPU inference without downloading assets or substituting hash embeddings.
+
+The harness snapshots current docs and Chinese plugin guides with hashes. Fixed identifier, paraphrase, English and no-answer queries run in separate processes for external BGE, WenSuo-BGE fusion and dense-only diagnosis. All use top_k=5, candidate_k=30, no rewriting/reranking and fixed query-order seeds. Backend chunking differs; this compares integration paths, not algorithms on identical chunks.
+
+results.json retains per-query passages, sources, ranks and timings. Metrics include single-passage evidence Hit@1/5, MRR@5, document Hit@5, evidence coverage within a fixed 2000-character text budget, returned text length and no-answer return rate. Predetermined phrase groups within a passage provide an auditable retrieval proxy, not generated-answer accuracy. Paraphrases of one topic are not independent business samples. The character budget checks chunk-length effects but does not equalize token counts.
+
+Performance includes process-cold indexing plus first query, warm P50/P95, peak process RSS, WenSuo index size, and actual add/update/delete/read/reopen operations. Query timing includes strict synchronization; model downloading is excluded. Peak RSS includes loading and indexing rather than steady-state residency. Results depend on the document snapshot, machine and settings, and are not production SLAs. Evaluate default fusion on your own corpus; the plugin supports the two modes documented above.
+
+The real-model acceptance test exercises public Host/Agent search, version-bound reading, shutdown and reopening, verifying that dense candidates are present. It explicitly skips without the model-directory environment variable; a skip is not acceptance. Its generation provider supplies deterministic tool requests, so it does not evaluate LLM answer quality.
 
 ## Source reading and pagination
 
@@ -201,7 +171,7 @@ A mounted `knowledge.index` may expose async `read_document(document_id, *, expe
 | None result | Indexed document, source file or section is missing; the tool returns an explicit error asking for a new search |
 | Exceptions | WenSuo adapter rejects invalid parameters with ValueError and wrong-loop/closed operations with RuntimeError; version, parsing, factory and SDK errors propagate without substituting updated content |
 
-Search hits from a readable backend with document ID/hash receive `metadata.readable=true` and a continuation hint; unrelated mixed-source hits are not advertised as readable. With index constructed as above:
+Search hits from a readable backend with document ID/hash receive `metadata.readable=true` and a continuation hint; hits without these fields are not advertised as readable. With index constructed as above:
 
 ```python
 hit = (await index.search("deployment steps"))[0]

@@ -49,3 +49,5 @@ Entry: [plugin.py](plugin.py). The configuration schema and public declarations 
 ## Host entry point
 
 Register `RepetitionGuardPlugin` from `axc_agent_engine.host`. This plugin requires no additional plugin-specific host interface or separate `host.py` import. Configure its declared options and inject the existing main-host resources as described above; do not import its implementation or prompts. Resource ownership and public Agent/Task operations remain with the main host.
+
+Each rule requires a supported `type`; explicit `limit` values and tool overrides must be non-negative integers. `same_call` and `same_tool` count consecutive calls, while `total_tool` counts that tool throughout the current run; a zero limit rejects its tool call immediately. Text patterns count consecutive matches and reset on a non-match.

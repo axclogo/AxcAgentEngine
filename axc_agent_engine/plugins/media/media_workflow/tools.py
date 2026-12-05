@@ -1,5 +1,8 @@
 """Recipe tools never authorize generation or reconcile unknown writes. 配方工具不授予生成权限或核对未知写入。"""
 
+from collections.abc import Callable
+from typing import Any
+
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
 from axc_agent_engine.extensions.declarations import CapabilityDeclaration, ToolDeclaration
@@ -72,7 +75,7 @@ def tools(service):
 	def start(recipe_id, revision, inputs):
 		return service.start(service.read_recipe(recipe_id, revision), inputs)
 
-	bindings = (
+	bindings: tuple[tuple[Callable[..., Any], type[BaseModel], bool], ...] = (
 		(save, SaveRecipe, False),
 		(service.read_recipe, RecipeIdentity, False),
 		(start, StartRecipe, False),

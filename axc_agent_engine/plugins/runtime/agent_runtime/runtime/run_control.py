@@ -1,5 +1,4 @@
-"""Run cancellation control primitives.
-中文：运行取消控制基础组件。"""
+"""Run cancellation control primitives. 运行取消控制基础组件。"""
 
 from __future__ import annotations
 
@@ -15,8 +14,7 @@ from axc_agent_engine.extensions.run_control import RunTokenPort
 
 @dataclass
 class RunControlToken:
-	"""Tracks one run and propagates cancellation.
-	中文：跟踪一次运行并传播取消。"""
+	"""Tracks one run and propagates cancellation. 跟踪一次运行并传播取消。"""
 
 	run_id: str
 	cancelled: bool = False
@@ -44,8 +42,7 @@ class RunControlToken:
 
 
 class RunControlRegistry:
-	"""Process-local run cancellation registry.
-	中文：进程内运行取消注册表。"""
+	"""Process-local run cancellation registry. 进程内运行取消注册表。"""
 
 	def __init__(self) -> None:
 		self._tokens: dict[str, RunControlToken] = {}

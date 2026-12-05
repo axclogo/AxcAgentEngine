@@ -7,3 +7,5 @@
 完整装配与可执行示例： [Game Studio](../game_studio/README.zh-CN.md). 回归及公开宿主验收： `tests/game_studio/`.
 
 先导入工程，再把生成的 UID 等源码文件一并保存到固定版本。截图保留独立哈希，`evidence` 重新校验；大日志通过 stdout_path/stderr_path 保留引用。`godot_verifier`/`GODOT_RULE_SCHEMA` 的接入方式见游戏工作台文档。
+
+[Godot 示例](../../../../examples/18_godot/README.md)

@@ -96,7 +96,7 @@ class MediaWorkflow:
 			GenerationRequest.model_validate(args)
 			return self._change(record, status="awaiting_authorization", current_step=step.id)
 		hashes = await self._hashes(input_paths(step.operation, args))
-		if record.status == "running" and hashes != record.input_hashes:
+		if record.input_hashes and hashes != record.input_hashes:
 			raise StateConflictError("Workflow inputs changed during an unresolved operation")
 		record = self._change(record, status="running", current_step=step.id, input_hashes=hashes)
 		if step.operation == "generate":
@@ -130,7 +130,7 @@ class MediaWorkflow:
 		if record.status != "running":
 			raise StateConflictError("Only an uncertain local operation accepts a host receipt")
 		step = self._step(record)
-		if record.status != "running" or step.operation == "generate":
+		if step.operation == "generate":
 			raise StateConflictError("Only an uncertain local operation accepts a host receipt")
 		args = resolve(step.arguments, record)
 		expected = tuple(
@@ -149,7 +149,7 @@ class MediaWorkflow:
 		if record.status != "running":
 			raise StateConflictError("Only an interrupted local step can be retried")
 		step = self._step(record)
-		if record.status != "running" or step.operation == "generate":
+		if step.operation == "generate":
 			raise StateConflictError("Only an interrupted local step can be retried")
 		args = resolve(step.arguments, record)
 		if await self._hashes(input_paths(step.operation, args)) != record.input_hashes:
@@ -189,7 +189,9 @@ class MediaWorkflow:
 		try:
 			await self._active[1]
 		except asyncio.CancelledError:
-			if asyncio.current_task().cancelling():
+			current = asyncio.current_task()
+			assert current is not None
+			if current.cancelling():
 				raise
 
 	async def close(self):

@@ -1,3 +1,5 @@
+from axc_agent_engine.extensions.resources import ResourceRegistry
+
 """Preserve backend ranking, thresholds and evidence. 保留后端排名、阈值和证据。"""
 
 import pytest
@@ -15,6 +17,8 @@ pytestmark = pytest.mark.usefixtures("auxiliary_services")
 
 
 class RankedIndex:
+	mode = "WenSuo-BGE"
+
 	async def search_with_trace(self, request):
 		self.request = request
 		return KnowledgeSearchResponse(
@@ -38,7 +42,7 @@ class RankedIndex:
 async def test_backend_order_and_threshold_are_not_reinterpreted():
 	index = RankedIndex()
 	plugin = KnowledgePlugin()
-	plugin.initialize({}, PluginContext(resources={"knowledge.index": index}))
+	plugin.initialize({}, PluginContext(resources=ResourceRegistry({"knowledge.index": index})))
 	output = await plugin.get_tools()[0].execute({"query": "identifier", "min_score": 0.8, "include_trace": True}, {})
 	assert index.request.min_score == 0.8
 	assert [hit["id"] for hit in output.content["results"]] == ["exact", "other"]
@@ -50,28 +54,24 @@ async def test_backend_order_and_threshold_are_not_reinterpreted():
 	assert "Text is truncated" in output.context_view()
 
 
-async def test_mixed_sources_fuse_backend_rank_instead_of_backend_score():
+def test_mixed_resources_are_rejected():
 	plugin = KnowledgePlugin()
-	plugin.initialize(
-		{},
-		PluginContext(
-			resources={"knowledge.index": RankedIndex(), "knowledge.documents": [{"id": "local", "text": "identifier"}]}
-		),
-	)
-	output = await plugin.get_tools()[0].execute({"query": "identifier", "top_k": 3}, {})
-	ids = [hit["id"] for hit in output.content["results"]]
-	assert ids.index("exact") < ids.index("other")
-	assert output.content["sources"][0]["missing_identifiers"] == ["missing_id"]
+	with pytest.raises(ValueError, match="Unsupported knowledge resources"):
+		plugin.initialize(
+			{}, PluginContext(resources=ResourceRegistry({"knowledge.index": RankedIndex(), "knowledge.documents": []}))
+		)
 
 
 async def test_serialized_ranked_response_preserves_empty_status():
 	class EmptyIndex:
-		async def search(self, request):
+		mode = "WenSuo-BGE"
+
+		async def search_with_trace(self, request):
 			assert request.min_score is None
-			return KnowledgeSearchResponse([], ranked=True, metadata={"missing_identifiers": ["absent"]}).to_dict()
+			return KnowledgeSearchResponse([], ranked=True, metadata={"missing_identifiers": ["absent"]})
 
 	plugin = KnowledgePlugin()
-	plugin.initialize({}, PluginContext(resources={"knowledge.index": EmptyIndex()}))
+	plugin.initialize({}, PluginContext(resources=ResourceRegistry({"knowledge.index": EmptyIndex()})))
 	output = await plugin.get_tools()[0].execute({"query": "absent"}, {})
 	assert output.content["results"] == []
 	assert "Results: none" in output.context_view()
@@ -90,16 +90,17 @@ async def test_reader_is_optional_and_only_marks_its_own_search_hits():
 			return None
 
 	plain = KnowledgePlugin()
-	plain.initialize({}, PluginContext(resources={"knowledge.index": RankedIndex()}))
+	plain.initialize({}, PluginContext(resources=ResourceRegistry({"knowledge.index": RankedIndex()})))
 	assert [item.name for item in plain.get_tools()] == ["knowledge_search"]
 	plugin = KnowledgePlugin()
 	plugin.initialize(
 		{},
 		PluginContext(
-			resources={
-				"knowledge.index": ReadingIndex(),
-				"knowledge.documents": [{"id": "local", "text": "identifier"}],
-			}
+			resources=ResourceRegistry(
+				{
+					"knowledge.index": ReadingIndex(),
+				}
+			)
 		),
 	)
 	search, read = plugin.get_tools()
@@ -108,13 +109,12 @@ async def test_reader_is_optional_and_only_marks_its_own_search_hits():
 	hits = {item["id"]: item for item in output.content["results"]}
 	assert hits["exact"]["metadata"]["readable"]
 	assert not hits["other"]["metadata"]["readable"]
-	assert not hits["local"]["metadata"].get("readable")
 	assert "Guide" in output.context_view() and output.context_view().count("Read more with knowledge_read") == 1
 	assert output.content["sources"][0]["sync_status"]["details"] == "host-only diagnostic"
 	assert "host-only diagnostic" not in output.context_view() and "score=" not in output.context_view()
 	missing = await read.execute({"document_id": "gone", "expected_sha256": "hash"}, {})
 	assert missing.is_error and "search again" in missing.context_view()
-	plugin._mounted_index.read_document = "invalid"
+	plugin._index.read_document = "invalid"
 	with pytest.raises(TypeError, match="read_document"):
 		plugin.get_tools()
 

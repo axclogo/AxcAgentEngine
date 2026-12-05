@@ -11,7 +11,9 @@ from .contracts import EditCommand, EditReceipt, EditState, Project
 
 
 def _stacks(store, current):
-	undo, redo, previous = [], [], 0
+	undo: list[str] = []
+	redo: list[str] = []
+	previous = 0
 	rows = store._db.execute(
 		"SELECT receipt FROM video_edit_commands WHERE project_id=? ORDER BY revision", (current.project.id,)
 	)

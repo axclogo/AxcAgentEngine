@@ -42,7 +42,9 @@ async def test_real_official_transports_handle_calls_timeout_cancellation_and_cl
 				while not http.started:
 					await asyncio.sleep(0.01)
 				assert [tool.name for tool in await conn.list_tools()] == ["echo"]
-				assert await conn.call_tool("echo", {"text": "ok"}) == "ok"
+				result = await conn.call_tool("echo", {"text": "ok"})
+				assert result["structuredContent"] == {"result": "ok"}
+				assert result["content"] == [{"type": "text", "text": "ok"}]
 				waiting = asyncio.create_task(conn.call_tool("echo", {"text": "wait"}))
 				await entered.wait()
 				waiting.cancel()
@@ -51,7 +53,9 @@ async def test_real_official_transports_handle_calls_timeout_cancellation_and_cl
 				with pytest.raises(MCPTransportError):
 					await conn.call_tool("echo", {"text": "wait"})
 				release.set()
-				assert await conn.call_tool("echo", {"text": "reconnected"}) == "reconnected"
+				result = await conn.call_tool("echo", {"text": "reconnected"})
+				assert result["structuredContent"] == {"result": "reconnected"}
+				assert result["content"] == [{"type": "text", "text": "reconnected"}]
 		finally:
 			release.set()
 			await conn.close()

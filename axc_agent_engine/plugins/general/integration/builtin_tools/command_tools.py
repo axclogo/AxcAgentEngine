@@ -36,20 +36,23 @@ class BuiltinCommandTools:
 		executor = get_command_executor(context)
 		python_path = "python3"
 		timeout = bounded_int(args.get("timeout", 30), 1, MAX_TOOL_TIMEOUT)
-		try:
-			if workspace:
-				venv_dir = os.path.join(workspace, "venv")
-				python_path = await ensure_venv(venv_dir, context)
-			result = await PythonSandboxExecutor(
-				workspace or os.getcwd(),
-				command_executor=executor,
-				python=python_path,
-			).run_code(code, timeout=timeout)
-			content_data, artifacts = await self._presenter.store_artifacts(result, context)
-			summary = f"python_exec：exit_code={result.exit_code}"
-			return ToolOutput(content=content_data, content_type="json", summary=summary, artifacts=artifacts)
-		except (AttributeError, OSError, RuntimeError) as e:
-			return ToolOutput.error(str(e))
+		if workspace:
+			venv_dir = os.path.join(workspace, "venv")
+			python_path = await ensure_venv(venv_dir, context)
+		result = await PythonSandboxExecutor(
+			workspace or os.getcwd(),
+			command_executor=executor,
+			python=python_path,
+		).run_code(code, timeout=timeout)
+		content_data, artifacts = await self._presenter.store_artifacts(result, context)
+		summary = f"python_exec：exit_code={result.exit_code}"
+		return ToolOutput(
+			content=content_data,
+			content_type="json",
+			summary=summary,
+			artifacts=artifacts,
+			is_error=result.exit_code != 0 or result.timed_out,
+		)
 
 	async def shell(self, args: dict[str, Any], context: dict[str, Any]) -> ToolOutput:
 		command = args.get("command", "")
@@ -70,19 +73,22 @@ class BuiltinCommandTools:
 			shell_type = "powershell" if sys.platform == "win32" else "bash"
 		timeout = bounded_int(args.get("timeout", 60), 1, MAX_TOOL_TIMEOUT)
 		executor = get_command_executor(context)
-		try:
-			if shell_type == "powershell":
-				spec = CommandSpec(
-					argv=["powershell", "-NoProfile", "-Command", command], cwd=workspace or None, timeout=timeout
-				)
-			else:
-				spec = CommandSpec(argv=["bash", "-lc", command], cwd=workspace or None, timeout=timeout)
-			result = await executor.run(spec)
-			content_data, artifacts = await self._presenter.store_artifacts(result, context)
-			summary = f"shell：exit_code={result.exit_code}"
-			return ToolOutput(content=content_data, content_type="json", summary=summary, artifacts=artifacts)
-		except (AttributeError, OSError, RuntimeError) as e:
-			return ToolOutput.error(str(e))
+		if shell_type == "powershell":
+			spec = CommandSpec(
+				argv=["powershell", "-NoProfile", "-Command", command], cwd=workspace or None, timeout=timeout
+			)
+		else:
+			spec = CommandSpec(argv=["bash", "-lc", command], cwd=workspace or None, timeout=timeout)
+		result = await executor.run(spec)
+		content_data, artifacts = await self._presenter.store_artifacts(result, context)
+		summary = f"shell：exit_code={result.exit_code}"
+		return ToolOutput(
+			content=content_data,
+			content_type="json",
+			summary=summary,
+			artifacts=artifacts,
+			is_error=result.exit_code != 0 or result.timed_out,
+		)
 
 	async def grep(self, args: dict, context: dict) -> ToolOutput:
 		workspace = self._path_policy.get_workspace(context, "file_grep")
@@ -103,10 +109,7 @@ class BuiltinCommandTools:
 			"--",
 			".",
 		]
-		try:
-			result = await get_command_executor(context).run(CommandSpec(argv=argv, cwd=workspace or None))
-		except FileNotFoundError as error:
-			return ToolOutput.error(f"file_grep requires ripgrep (rg) in the configured command environment: {error}")
+		result = await get_command_executor(context).run(CommandSpec(argv=argv, cwd=workspace or None))
 		if result.timed_out or result.exit_code not in (0, 1):
 			return ToolOutput.error(
 				result.stderr or result.stderr_path or f"rg failed with exit code {result.exit_code}"
@@ -114,10 +117,7 @@ class BuiltinCommandTools:
 		if result.exit_code == 1:
 			return ToolOutput.text("无匹配行")
 		if result.stdout_path:
-			try:
-				payload, refs = await self._presenter.store_artifacts(result, context)
-			except RuntimeError as error:
-				return ToolOutput.error(str(error))
+			payload, refs = await self._presenter.store_artifacts(result, context)
 			return ToolOutput(content=payload, content_type="json", artifacts=refs)
 		return ToolOutput.text(result.stdout)
 
@@ -133,28 +133,26 @@ class BuiltinCommandTools:
 		workspace = workspace_or_error
 		executor = get_command_executor(context)
 		pip_path = "pip"
-		try:
-			if workspace:
-				venv_dir = os.path.join(workspace, "venv")
-				python_path = await ensure_venv(venv_dir, context)
-				pip_path = os.path.join(os.path.dirname(python_path), "pip")
-			result = await executor.run(
-				CommandSpec(
-					argv=[pip_path, "install", package],
-					cwd=workspace or None,
-					timeout=120,
-				)
+		if workspace:
+			venv_dir = os.path.join(workspace, "venv")
+			python_path = await ensure_venv(venv_dir, context)
+			pip_path = os.path.join(os.path.dirname(python_path), "pip")
+		result = await executor.run(
+			CommandSpec(
+				argv=[pip_path, "install", package],
+				cwd=workspace or None,
+				timeout=120,
 			)
-			data, artifacts = await self._presenter.store_artifacts(result, context)
-			data["returncode"] = data.pop("exit_code")
-			return ToolOutput(
-				content=data,
-				content_type="json",
-				summary=f"pip install {package}: returncode={result.exit_code}",
-				artifacts=artifacts,
-			)
-		except (AttributeError, OSError, RuntimeError) as e:
-			return ToolOutput.error(str(e))
+		)
+		data, artifacts = await self._presenter.store_artifacts(result, context)
+		data["returncode"] = data.pop("exit_code")
+		return ToolOutput(
+			content=data,
+			content_type="json",
+			summary=f"pip install {package}: returncode={result.exit_code}",
+			is_error=result.exit_code != 0 or result.timed_out,
+			artifacts=artifacts,
+		)
 
 
 async def ensure_venv(venv_dir: str, context: dict[str, Any]) -> str:
@@ -174,7 +172,7 @@ async def ensure_venv(venv_dir: str, context: dict[str, Any]) -> str:
 			timeout=120,
 		)
 	)
-	if result.exit_code != 0:
+	if result.exit_code != 0 or result.timed_out:
 		raise RuntimeError(result.stderr or result.stderr_path or f"venv creation failed: exit_code={result.exit_code}")
 	return python_path
 

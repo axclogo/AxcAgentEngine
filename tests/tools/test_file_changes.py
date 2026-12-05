@@ -107,7 +107,8 @@ async def test_approval_rejects_external_change(tmp_path: Path, before: bytes | 
 	ctx.runtime.interaction_channel.reply_to_request(request["request_id"], reply={"approved": True})
 	result = (await operation)[0]
 	assert not result.success and "文件在审批期间已被修改" in result.error
-	assert result.output is None and path.read_text() == "external change"
+	assert result.output is not None and result.output.is_error
+	assert path.read_text() == "external change"
 
 
 async def test_failed_preview_never_requests_approval(tmp_path: Path) -> None:

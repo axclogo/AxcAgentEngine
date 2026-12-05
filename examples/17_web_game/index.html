@@ -1,0 +1,11 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>Jump counter</title>
+<link rel="icon" href="data:,"><h1>Jump counter</h1>
+<button id="jump">Jump</button><p>Score: <output>0</output></p>
+<script>
+let score = 0;
+function jump() { document.querySelector('output').textContent = ++score; }
+document.querySelector('button').addEventListener('click', jump);
+window.addEventListener('keydown', event => { if (event.code === 'Space') jump(); });
+globalThis.__axcPlaytest = { snapshot: () => ({score}) };
+</script></html>

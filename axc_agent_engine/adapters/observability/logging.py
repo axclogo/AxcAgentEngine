@@ -38,8 +38,7 @@ class JsonFormatter(logging.Formatter):
 
 
 def setup_logging(level: str = "INFO", json_format: bool = False) -> None:
-	"""Configure plain text or JSON logging.
-	配置日志格式；json_format=True 时输出适合日志聚合的 JSON。"""
+	"""Configure plain text or JSON logging. 配置日志格式；json_format=True 时输出适合日志聚合的 JSON。"""
 	root = logging.getLogger()
 	root.setLevel(getattr(logging, level.upper(), logging.INFO))
 	if root.handlers:

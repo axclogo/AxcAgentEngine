@@ -100,50 +100,20 @@ def test_output_format_service_validates_nested_schema_rules():
 	assert any("extra" in error or "kind" in error or "name" in error for error in invalid.errors)
 
 
-def test_output_format_service_text_regex_and_line_rules():
-	service = OutputFormatService(
-		"text",
-		{
-			"max_lines": 2,
-			"required_patterns": [r"ID-\d+"],
-			"forbidden_patterns": [r"SECRET"],
-		},
-	)
-	assert service.validate("Ticket ID-123\nclosed").valid
-	result = service.validate("Ticket\nwithout id\nSECRET")
-	assert not result.valid
-	assert len(result.errors) == 3
-
-
 def test_output_validator_unknown_format_and_empty_markdown_boundaries():
 	assert OutputValidator("", {}, 0).validate("").valid
-	assert OutputValidator("unknown", {}, 0).validate("anything").valid
+	with pytest.raises(ValueError, match="Unknown output format"):
+		OutputValidator("unknown", {}, 0)
 	result = OutputValidator("markdown", {}, 0).validate("  ")
 	assert not result.valid
 	assert result.errors == ["empty output"]
 
 
-def test_output_format_service_markdown_required_sections_order():
-	service = OutputFormatService(
-		"markdown",
-		{
-			"template": "## Summary\n\n## Risk",
-			"section_order": True,
-		},
-	)
-	assert service.validate("## Summary\nok\n## Risk\nlow").valid
-	result = service.validate("## Risk\nlow\n## Summary\nok")
-	assert not result.valid
-	assert "sections are not in required order" in result.errors
-
-
-def test_output_format_markdown_derives_required_sections_from_template_and_patterns():
+def test_output_format_markdown_derives_required_sections_from_template():
 	service = OutputFormatService(
 		"markdown",
 		{
 			"template": "# Title {name}\n\n## Risk",
-			"required_patterns": [r"ID-\d+"],
-			"forbidden_patterns": [r"SECRET"],
 		},
 	)
 
@@ -151,8 +121,6 @@ def test_output_format_markdown_derives_required_sections_from_template_and_patt
 
 	assert not result.valid
 	assert any("Risk" in error for error in result.errors)
-	assert any("required pattern" in error for error in result.errors)
-	assert any("forbidden pattern" in error for error in result.errors)
 
 
 def test_output_format_service_max_output_chars():
@@ -162,30 +130,6 @@ def test_output_format_service_max_output_chars():
 	assert result.errors[0].startswith("output exceeds max_output_chars")
 
 
-def test_output_format_service_markdown_and_text_more_rules():
-	assert not OutputFormatService("markdown").validate("").valid
-	md = OutputFormatService(
-		"markdown",
-		{
-			"template": "## A",
-			"required_sections": ["A"],
-			"required_patterns": [r"ID-\d+"],
-			"forbidden_patterns": ["BAD"],
-		},
-	)
-	result = md.validate("B BAD")
-	assert not result.valid
-	text = OutputFormatService(
-		"text",
-		{
-			"max_length": 3,
-			"must_contain": ["x"],
-			"must_not_contain": ["bad"],
-		},
-	)
-	assert not text.validate("bad long").valid
-
-
 def test_output_format_extract_strip_and_prompt_builders():
 	assert extract_json('```json\n{"a":1}\n```') == '{"a":1}'
 	assert extract_json("prefix [1,2] suffix") == "[1,2]"
@@ -193,7 +137,7 @@ def test_output_format_extract_strip_and_prompt_builders():
 	assert strip_code_fence("```json\nx\n```") == "x"
 	assert RepairPromptBuilder("json_schema", {"schema": {"type": "object"}}).build("abcdef")
 	assert RepairPromptBuilder("markdown", {"template": "## A"}).build("x")
-	assert RepairPromptBuilder("text", {"max_length": 3, "must_contain": ["a"], "must_not_contain": ["b"]}).build("x")
+	assert RepairPromptBuilder("text", {"must_contain": ["a"]}).build("x")
 	assert RepairPromptBuilder("", {}).build("x") == ""
 	assert ValidationResult(True, content="abc").to_dict()["content_length"] == 3
 
@@ -308,7 +252,7 @@ async def test_output_format_validate_tool(plugin_ctx):
 	plugin.initialize(
 		{
 			"type": "text",
-			"constraints": {"must_contain": ["READY"], "forbidden_patterns": [r"SECRET"]},
+			"constraints": "READY",
 		},
 		plugin_ctx,
 	)

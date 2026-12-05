@@ -55,8 +55,7 @@ class ArtifactCollectionResult:
 
 @runtime_checkable
 class ArtifactStore(Protocol):
-	"""Artifact backend owned by the host or by the default in-memory backend.
-	中文：由宿主或默认内存后端实现的 artifact 存储边界。"""
+	"""Artifact backend owned by the host or by the default in-memory backend. 由宿主或默认内存后端实现的 artifact 存储边界。"""
 
 	async def write_text(
 		self,

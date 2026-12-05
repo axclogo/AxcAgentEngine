@@ -148,8 +148,7 @@ class SpanOutcome:
 
 
 class TracingPlugin(BasePlugin):
-	"""Collect traces and spans through host integrations.
-	标准化 trace/span 采集，支持 SpanStore、callback、log 和查询工具。"""
+	"""Emit traces through host-owned stores and callbacks. 通过宿主持有的存储与回调导出追踪。"""
 
 	manifest = load_manifest(Path(__file__).with_name("manifest.json"), entrypoint="behavior")
 	priority = 1
@@ -274,6 +273,7 @@ class TracingPlugin(BasePlugin):
 			if cancelled
 			else (_error_payload(error) if error else {})
 		)
+		self._finish_pending(exec_ctx, state, error_payload)
 		self._finish_span(
 			exec_ctx=exec_ctx,
 			state=state,
@@ -291,6 +291,22 @@ class TracingPlugin(BasePlugin):
 			),
 		)
 		self._sync_metadata(exec_ctx, state)
+
+	def _finish_pending(self, exec_ctx: ExecutionContext, state: dict, error_payload: dict) -> None:
+		pending = list(state["active_spans"].values())
+		if state["current_llm_span"] is not None:
+			pending.append(state["current_llm_span"])
+		state["active_spans"].clear()
+		state["current_llm_span"] = None
+		for span in pending:
+			self._finish_span(
+				exec_ctx,
+				state,
+				span,
+				outcome=SpanOutcome(
+					success=False, error=error_payload or _error_payload("Invocation ended without a result")
+				),
+			)
 
 	def pre_llm_call(
 		self, exec_ctx: ExecutionContext, messages: list[dict], tools: list[dict] | None
@@ -383,6 +399,7 @@ class TracingPlugin(BasePlugin):
 		error = _error_payload(result_str, code="tool.output_error") if result.is_error else {}
 		extra = {
 			"tool_call_id": tool_call_id,
+			"risk_level": tool_runtime["risk_level"],
 			"content_type": result.content_type,
 			"artifact_count": len(result.artifacts),
 		}
@@ -426,7 +443,7 @@ class TracingPlugin(BasePlugin):
 				outcome=SpanOutcome(
 					duration_ms=duration_ms,
 					success=False,
-					extra={"tool_call_id": tool_call_id},
+					extra={"tool_call_id": tool_call_id, "risk_level": tool_runtime["risk_level"]},
 					error=error,
 					force_sample=True,
 				),
@@ -622,8 +639,7 @@ def _current_tool_runtime(exec_ctx: ExecutionContext) -> dict[str, Any]:
 
 
 def _span_metadata(metadata: dict[str, Any]) -> dict[str, Any]:
-	"""Copy execution metadata into a JSON-safe span payload.
-	中文：将执行 metadata 复制为 span 可保存载荷。"""
+	"""Convert execution metadata into JSON-safe span values. 将执行元数据转换为可持久化的追踪值。"""
 	return {key: _span_metadata_value(value) for key, value in metadata.items()}
 
 

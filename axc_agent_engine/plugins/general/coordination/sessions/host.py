@@ -61,8 +61,7 @@ class SessionCaller:
 
 @runtime_checkable
 class SessionService(Protocol):
-	"""Host-owned session storage, permissions and run control.
-	宿主持有的会话存储、权限和运行控制。"""
+	"""Host-owned session storage, permissions and run control. 宿主持有的会话存储、权限和运行控制。"""
 
 	async def list_sessions(self, caller: dict[str, Any], filters: dict[str, Any]) -> list[SessionInfo]:
 		"""List sessions visible to the caller. 列出调用方可见的会话。"""
@@ -142,13 +141,7 @@ def format_completion_notice(
 
 
 def decide_notice_delivery(*, caller_state: str, auto_wakeups: int, max_wakeups: int) -> str:
-	"""Choose how the host delivers one notice. 选择宿主投递一条通知的方式。
-
-	Every notice that makes the caller execute another step increments
-	auto_wakeups, whether it starts a new turn or injects into the running one.
-	hold writes the notice but does not deliver it or start a turn.
-	每条让发起方多执行一步的通知都计入 auto_wakeups，start 和 inject 都算；
-	hold 只写入记录，不送入当前运行也不开启新一轮。"""
+	"""Count start/inject as wakeups; hold only persists. start/inject 计入唤醒，hold 仅持久化。"""
 	if caller_state not in CALLER_STATES:
 		raise ValueError(f"caller_state must be one of {CALLER_STATES}")
 	for value, name in ((auto_wakeups, "auto_wakeups"), (max_wakeups, "max_wakeups")):

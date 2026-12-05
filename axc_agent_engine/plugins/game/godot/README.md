@@ -7,3 +7,5 @@ Package identity, entrypoint and interface declarations live in [manifest.json](
 Full composition and executable examples: [Game Studio](../game_studio/README.md). Regression and public host acceptance: `tests/game_studio/`.
 
 Import before committing the source revision, retaining generated UID files. Screenshot hashes are rechecked by `evidence`; large logs retain stdout_path/stderr_path references. See Game Studio for godot_verifier/GODOT_RULE_SCHEMA integration.
+
+[Godot example](../../../../examples/18_godot/README.md)

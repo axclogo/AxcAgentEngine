@@ -145,6 +145,33 @@ async def test_session_read_denied_reaches_model(tmp_path: Path) -> None:
 		await engine.close()
 
 
+@pytest.mark.parametrize("limit", [1, 19, 20, 50])
+async def test_session_read_default_respects_configured_limit(tmp_path: Path, limit: int) -> None:
+	service = FakeSessionService()
+	provider = ScriptedProvider(
+		[_response(tool_calls=[_tool_call("session_read", {"session_id": "s2"})]), _response("done")]
+	)
+	registry = PluginRegistry()
+	registry.register_plugins([ReActPlugin, SessionsPlugin])
+	engine = host_engine(plugin_registry=registry)
+	try:
+		path = _agent_yaml(tmp_path, ["session_read"])
+		config = yaml.safe_load(path.read_text())
+		config["plugins"]["sessions"]["read_limit"] = limit
+		path.write_text(yaml.safe_dump(config))
+		agent = await engine.load_agent_template(str(path)).instantiate(
+			models=AgentModels(default=provider), mounts={"sessions.service": service}
+		)
+		events = [event async for event in agent.stream_run("read", session_id="s1")]
+		assert events[-1].type == EventType.DONE
+		reads = [call for call in service.calls if call[0] == "read"]
+		assert reads[-1][-1] == min(20, limit)
+		last_text = service.messages["s2"][-1].text
+		assert any(last_text in str(msg.get("content")) for msg in provider.calls[-1] if msg.get("role") == "tool")
+	finally:
+		await engine.close()
+
+
 @pytest.mark.parametrize("value", [-1, 100001, "5"])
 async def test_invalid_max_wakeups_fails_at_agent_load(tmp_path: Path, value) -> None:
 	path = tmp_path / "invalid-wakeups.yaml"

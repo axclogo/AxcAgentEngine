@@ -76,7 +76,11 @@ def production_verifier(production: ProductionPort, processing: ProcessingPort) 
 
 	async def verify(request: VerificationInput) -> VerificationRecord:
 		result = request.record.attempts[-1].result
-		record = production.read(request.check.rule["production_id"])
+		assert result is not None
+		identifier = request.check.rule["production_id"]
+		if not isinstance(identifier, str):
+			raise TypeError("production_id must be a string")
+		record = production.read(identifier)
 		evidence = _evidence(record)
 		checks = {
 			"production_ready": record.status == "ready",

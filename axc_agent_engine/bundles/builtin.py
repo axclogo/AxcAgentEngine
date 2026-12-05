@@ -1,9 +1,4 @@
-"""Builtin plugin namespace.
-内置插件命名空间。
-
-内置插件不会自动注册；宿主必须把需要的插件类注册到 Engine 的 PluginRegistry。
-Builtin plugins are not registered automatically; hosts must register selected
-plugin classes into the Engine PluginRegistry."""
+"""Builtin catalog; hosts explicitly register selected plugins. 内置插件目录；宿主显式注册所需插件。"""
 
 from axc_agent_engine.bundles.catalog import BUILTIN_PLUGINS
 from axc_agent_engine.plugins.general.context.compress.plugin import CompressPlugin

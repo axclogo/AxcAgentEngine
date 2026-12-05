@@ -73,3 +73,5 @@ agent = await template.instantiate(models=models, mounts={"skill.catalog": catal
 ```
 
 `list_skills()` 同步返回技能定义的可迭代集合，插件在初始化和重载时读取；也可直接挂载定义列表。空目录或非法条目会使初始化失败。目录归宿主所有，Agent 卸载不关闭它。执行脚本仍要求显式注入 `CommandExecutor` 并授予权限。脚本策略、运行器、结果展示器和已解析脚本记录属于内部实现，不是宿主扩展点。
+
+脚本退出码非零或超时时设置 ToolOutput.is_error，同时保留输出和产物引用。max_skill_content_chars 按字符计数；内容超过阈值且宿主提供产物存储时才外部化。

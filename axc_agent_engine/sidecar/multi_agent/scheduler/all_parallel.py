@@ -1,6 +1,4 @@
-"""AllParallelScheduler — 所有人并行发言。
-AllParallelScheduler — all agents speak in parallel.
-"""
+"""AllParallelScheduler — 所有人并行发言。 AllParallelScheduler — all agents speak in parallel."""
 
 from __future__ import annotations
 
@@ -11,13 +9,11 @@ if TYPE_CHECKING:
 
 
 class AllParallelScheduler:
-	"""All agents act in parallel, mainly for Social mode.
-	所有人并行行动（Social 模式用）。"""
+	"""All agents act in parallel, mainly for Social mode. 所有人并行行动（Social 模式用）。"""
 
 	def select_speakers(self, ctx: SharedContext, agents: list, step: int) -> list:
 		return list(agents)
 
 	def steps_per_round(self, agents: list) -> int:
-		"""Parallel mode treats one step as one round.
-		并行 = 1 步 = 1 轮。"""
+		"""Parallel mode treats one step as one round. 并行 = 1 步 = 1 轮。"""
 		return 1

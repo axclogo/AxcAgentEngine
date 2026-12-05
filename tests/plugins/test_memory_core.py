@@ -3,16 +3,11 @@ import pytest
 pytestmark = pytest.mark.usefixtures("auxiliary_services")
 from datetime import UTC, datetime, timedelta
 
-from axc_agent_engine.plugins.general.context.memory._support import (
-	InMemoryMemoryStore,
-	JsonFactExtractor,
-	MemoryLayer,
-	MemoryService,
-	SimilarityDeduplicator,
-)
 from axc_agent_engine.plugins.general.context.memory._support.service import (
 	MemoryAttributes,
+	MemoryLayer,
 	MemoryPolicy,
+	MemoryService,
 	parse_facts_response,
 )
 
@@ -52,9 +47,8 @@ def test_parse_json_facts_response():
 	assert facts == [{"type": "preference", "content": "User likes Python", "importance": 0.8}]
 
 
-def test_memory_protocol_fallback_store_and_deduplicator():
-	store = InMemoryMemoryStore()
-	service = MemoryService(store=store, deduplicator=SimilarityDeduplicator(threshold=0.8))
+def test_memory_deduplication_preserves_one_record():
+	service = MemoryService(policy=MemoryPolicy(dedup_threshold=0.8))
 	first = service.add(
 		content="User prefers compact Python examples", attributes=MemoryAttributes(layer=MemoryLayer.SEMANTIC)
 	)
@@ -62,5 +56,4 @@ def test_memory_protocol_fallback_store_and_deduplicator():
 		content="User prefers compact Python examples.", attributes=MemoryAttributes(layer=MemoryLayer.SEMANTIC)
 	)
 	assert second.id == first.id
-	assert store.get_item(first.id) is first
-	assert JsonFactExtractor().extract('[{"content":"A","importance":1}]')[0]["content"] == "A"
+	assert service.items == [first]

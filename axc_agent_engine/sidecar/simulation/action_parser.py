@@ -1,5 +1,4 @@
-"""Parse LLM text into structured simulation actions.
-把 LLM 文本解析成结构化仿真动作。"""
+"""Parse LLM text into structured simulation actions. 把 LLM 文本解析成结构化仿真动作。"""
 
 from __future__ import annotations
 
@@ -10,26 +9,14 @@ from axc_agent_engine.utils.json_utils import extract_json_object
 
 
 class ActionParseError(ValueError):
-	"""Raised when text cannot be converted to an AgentAction.
-	当文本无法转换为 AgentAction 时抛出。"""
+	"""Raised when text cannot be converted to an AgentAction. 当文本无法转换为 AgentAction 时抛出。"""
 
 
 class ActionParser:
-	"""AgentAction JSON payload 的严格解析器。
-	Strict parser for AgentAction JSON payloads.
-	"""
+	"""AgentAction JSON payload 的严格解析器。 Strict parser for AgentAction JSON payloads."""
 
 	def parse(self, text: str, default_actor: str = "") -> AgentAction:
-		"""Parse text and return an AgentAction.
-		解析文本并返回 AgentAction。
-
-		                输入可以是 JSON 对象，也可以被 Markdown JSON fence 包裹。
-		                Accepted input is a JSON object, optionally wrapped in a Markdown JSON
-		                fence.
-
-		                对象必须包含动作 `type`，如果提供了 default_actor 则可以省略 `actor`。
-		                The object must contain an action `type` and may omit `actor` when
-		                default_actor is provided."""
+		"""Parse fenced/plain JSON actions; require type and actor or a default. 解析围栏或裸 JSON 动作；类型必填，角色可用默认值。"""
 		data = extract_json_object(text)
 		if not data:
 			raise ActionParseError("No JSON object found in action response")

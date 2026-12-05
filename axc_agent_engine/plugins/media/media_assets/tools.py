@@ -1,5 +1,8 @@
 """Asset library tools with immutable file ownership. 带不可变文件归属的素材库工具。"""
 
+from collections.abc import Callable
+from typing import Any
+
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
 from axc_agent_engine.extensions.declarations import CapabilityDeclaration, ToolDeclaration
@@ -79,7 +82,7 @@ def tools(service):
 
 		return execute
 
-	bindings = (
+	bindings: tuple[tuple[type[BaseModel], Callable[..., Any]], ...] = (
 		(AssetImport, import_file),
 		(Identity, handler(service.read, Identity)),
 		(Query, handler(service.search, Query)),

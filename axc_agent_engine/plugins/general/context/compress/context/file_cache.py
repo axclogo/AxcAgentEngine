@@ -80,16 +80,16 @@ class FileReadCache:
 			"[恢复的文件缓存]",
 			"以下是压缩前保留的已读文件快照。请把它们当作缓存上下文；只有需要确认新鲜度时才重新读取。",
 		]
-		used = 0
 		for entry in sorted(self._entries, key=lambda item: item.updated_at, reverse=True):
 			header = _format_header(entry)
 			text = entry.text
-			used += len(header) + len(text)
 			lines.extend([header, text])
 		return {"role": "system", "content": "\n".join(lines)} if len(lines) > 2 else None
 
 	def _trim(self) -> None:
-		if self.max_files > 0 and len(self._entries) > self.max_files:
+		if self.max_files == 0:
+			self._entries.clear()
+		elif len(self._entries) > self.max_files:
 			self._entries = self._entries[-self.max_files :]
 
 

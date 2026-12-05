@@ -1,5 +1,4 @@
-"""Structured simulation kernel.
-结构化仿真内核。"""
+"""Structured simulation kernel. 结构化仿真内核。"""
 
 from axc_agent_engine.sidecar.simulation.action_parser import ActionParseError, ActionParser
 from axc_agent_engine.sidecar.simulation.adapters import AgentPolicyAdapter

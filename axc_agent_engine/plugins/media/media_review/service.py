@@ -1,5 +1,9 @@
 """Technical checks and explicitly selected semantic review. 技术检查与显式选择的语义审查。"""
 
+from typing import Literal
+
+from pydantic import JsonValue
+
 from axc_agent_engine.plugins.media.media_processing.contracts import ProcessingPort
 
 from .contracts import Finding, FindingLocation, ReviewReport, ReviewRules, SemanticReviewer
@@ -17,14 +21,15 @@ class ReviewService:
 		self.validate(rules, brief)
 		info = await self._processing.probe(path)
 		findings = []
-		checks = {}
+		checks: dict[str, tuple[bool, JsonValue, JsonValue, Literal["media", "video", "audio"]]] = {}
 		if rules.require_video:
 			checks["video_stream"] = (info.has_video, True, info.has_video, "video")
 		if rules.require_audio:
 			checks["audio_stream"] = (info.has_audio, True, info.has_audio, "audio")
 		if rules.width is not None:
-			expected, actual = [rules.width, rules.height], [info.width, info.height]
-			checks["dimensions"] = (actual == expected, expected, actual, "video")
+			expected_size: JsonValue = [rules.width, rules.height]
+			actual_size: JsonValue = [info.width, info.height]
+			checks["dimensions"] = (actual_size == expected_size, expected_size, actual_size, "video")
 		if rules.duration is not None:
 			checks["duration"] = (
 				abs(info.duration - rules.duration) <= rules.tolerance,
@@ -44,6 +49,7 @@ class ReviewService:
 					)
 				)
 		if rules.semantic:
+			assert self._reviewer is not None
 			findings.extend(await self._reviewer.review(info, brief))
 		return ReviewReport(
 			media=info,

@@ -1,7 +1,4 @@
-"""Self-developed ReAct execution kernel.
-
-This module intentionally has no dependency on POR graph or workflow runtime.
-引擎自带的 ReAct 执行循环。"""
+"""ReAct execution independent of POR and workflow runtimes. 独立于 POR 和工作流运行时的 ReAct 执行循环。"""
 
 from __future__ import annotations
 

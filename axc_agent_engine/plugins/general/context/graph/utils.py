@@ -50,10 +50,3 @@ def filter_metadata(value: dict[str, Any], include_metadata: bool) -> dict[str, 
 	item = dict(value)
 	item.pop("metadata", None)
 	return item
-
-
-def clean_text(value: Any, max_length: int) -> str:
-	text = str(value or "").strip()
-	if max_length <= 0:
-		return ""
-	return text

@@ -1,10 +1,4 @@
-"""Configuration, state and services for an execution.
-执行上下文 — config + state + services + 便捷方法。
-
-ExecutionConfig：不可变执行配置（max_rounds、stream、thinking 等）。
-ExecutionState：可变运行时状态（current_round、tokens、cancelled 等）。
-ExecutionServices：类型化基础设施依赖（artifact_store、message_bus 等）。
-ExecutionContext：组合以上对象，并提供 cancel、add_usage、check_cancelled 等便捷方法。"""
+"""Execution configuration, mutable state and injected services. 执行配置、可变状态与注入服务。"""
 
 from __future__ import annotations
 
@@ -81,10 +75,7 @@ class ExecutionServices(ExecutionPorts):
 
 @dataclass
 class ExecutionState:
-	"""Mutable state for one execution.
-	单次执行的可变运行时状态。
-
-	        只包含通用执行状态；插件专属状态应通过类型化访问器存放在 metadata 中。"""
+	"""Mutable state for one execution. 单次执行的可变运行时状态。 只包含通用执行状态；插件专属状态应通过类型化访问器存放在 metadata 中。"""
 
 	current_round: int = 0
 	total_input_tokens: int = 0
@@ -99,8 +90,7 @@ class ExecutionState:
 
 @dataclass
 class ExecutionRuntimeState:
-	"""Transient resources excluded from checkpoints.
-	不可 checkpoint 的运行时内部状态。"""
+	"""Transient resources excluded from checkpoints. 不可 checkpoint 的运行时内部状态。"""
 
 	plugin_states: dict[str, Any] = field(default_factory=dict)
 	stream_delta_emitted: bool = False
@@ -126,12 +116,7 @@ class ExecutionRuntimeState:
 
 @dataclass
 class ExecutionContext:
-	"""Access execution configuration, state and services.
-	组合 config + state + services，并提供便捷方法。
-
-	        通过 ctx.config.max_rounds、ctx.config.stream 等访问配置。
-	        通过 ctx.state.current_round、ctx.state.metadata 等访问状态。
-	        通过 ctx.services.artifact_store 等访问服务。"""
+	"""Access execution configuration, state and services. 组合并访问执行配置、状态与服务。"""
 
 	config: ExecutionConfig = field(default_factory=ExecutionConfig)
 	state: ExecutionState = field(default_factory=ExecutionState)
@@ -153,14 +138,12 @@ class ExecutionContext:
 		self.state.cancel_reason = reason or "cancelled"
 
 	def add_usage(self, input_tokens: int, output_tokens: int) -> None:
-		"""Accumulate token usage.
-		累加 token 用量。"""
+		"""Accumulate token usage. 累加 token 用量。"""
 		self.state.total_input_tokens += input_tokens
 		self.state.total_output_tokens += output_tokens
 
 	def estimate_image_tokens(self, messages: list[dict]) -> int:
-		"""Estimate tokens used by images.
-		估算消息中图片的 token 成本。"""
+		"""Estimate tokens used by images. 估算消息中图片的 token 成本。"""
 		total = 0
 		for msg in messages:
 			content = msg.get("content")
@@ -173,15 +156,13 @@ class ExecutionContext:
 		return total
 
 	def add_image_tokens(self, messages: list[dict]) -> None:
-		"""Add the estimated image tokens to usage.
-		估算并累加图片 token。"""
+		"""Add the estimated image tokens to usage. 估算并累加图片 token。"""
 		image_tokens = self.estimate_image_tokens(messages)
 		if image_tokens > 0:
 			self.state.total_input_tokens += image_tokens
 
 	def check_cancelled(self) -> None:
-		"""Raise when this execution has been cancelled.
-		如果执行已取消，则抛出 ExecutionCancelledError。"""
+		"""Raise when this execution has been cancelled. 如果执行已取消，则抛出 ExecutionCancelledError。"""
 		parent_cancelled = bool(self.runtime.cancel_source and self.runtime.cancel_source.cancelled)
 		if self.state.cancelled or parent_cancelled:
 			from axc_agent_engine.extensions.errors import ExecutionCancelledError
@@ -192,20 +173,14 @@ class ExecutionContext:
 			raise ExecutionCancelledError(reason or "Execution cancelled")
 
 	def get_plugin_state(self, plugin_name: str, factory: Any = None) -> Any:
-		"""Look up or initialize run-local plugin state.
-		获取单次执行内的插件状态；首次访问时可用 factory 创建。"""
+		"""Look up or initialize run-local plugin state. 获取单次执行内的插件状态；首次访问时可用 factory 创建。"""
 		plugin_states = self.runtime.plugin_states
 		if plugin_name not in plugin_states:
 			plugin_states[plugin_name] = factory() if factory is not None else {}
 		return plugin_states[plugin_name]
 
 	def fork_for_child(self, metadata: dict[str, Any] | None = None) -> ExecutionContext:
-		"""Create an isolated context for a parallel subtask.
-		为并行子任务创建隔离上下文。
-
-				子上下文共享基础设施服务与只读运行配置，隔离轮次计数和插件运行态。
-				取消信号从父上下文传播，避免并行步骤失去外部取消控制。
-		"""
+		"""Share services/config; isolate state and inherit cancellation. 共享服务与配置，隔离状态并继承取消。"""
 		child_metadata = deepcopy(_checkpoint_safe_metadata(self.state.metadata))
 		if metadata:
 			child_metadata.update(deepcopy(metadata))
@@ -231,8 +206,7 @@ class ExecutionContext:
 
 
 def _checkpoint_safe_metadata(metadata: dict[str, Any]) -> dict[str, Any]:
-	"""Copy stable metadata into child execution contexts.
-	复制可跨执行子上下文传播的稳定 metadata。"""
+	"""Copy stable metadata into child execution contexts. 复制可跨执行子上下文传播的稳定 metadata。"""
 	allowed = {
 		"run_id",
 		"session_id",

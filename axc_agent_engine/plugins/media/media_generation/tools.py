@@ -1,5 +1,8 @@
 """Typed Agent tools with explicit mutation semantics. 带明确变更语义的类型化 Agent 工具。"""
 
+from collections.abc import Callable
+from typing import Any
+
 from pydantic import BaseModel, ConfigDict
 
 from axc_agent_engine.extensions.declarations import CapabilityDeclaration, ToolDeclaration
@@ -82,7 +85,7 @@ def _handler(operation, model, argument, synchronous):
 
 
 def tools(jobs: GenerationPort, batches: GenerationBatchPort):
-	bindings = (
+	bindings: tuple[tuple[Callable[..., Any], type[BaseModel], str | None, bool], ...] = (
 		(jobs.read, JobRequest, "job_id", True),
 		(jobs.submit, JobRequest, "job_id", False),
 		(jobs.refresh, JobRequest, "job_id", False),

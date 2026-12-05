@@ -19,7 +19,7 @@ class MediaTransformsPlugin(BasePlugin):
 	services = (TRANSFORMS,)
 	config_schema = config_schema(manifest.id, manifest.name, manifest.description, [])
 	tool_declarations = TRANSFORM_DECLARATIONS
-	capability_declarations = tuple(item for item in CAPABILITIES if item.name == "media_processing_write")
+	capability_declarations = CAPABILITIES
 	supports_session_fork = False
 
 	def initialize(self, config, plugin_ctx):

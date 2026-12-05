@@ -19,7 +19,7 @@ from axc_agent_engine.plugin_support.common import (
 )
 from axc_agent_engine.plugins.general.integration.mcp._support import MCPConnection, MCPTool
 from axc_agent_engine.plugins.general.integration.mcp._support.lifecycle import cleanup_failed_operation
-from axc_agent_engine.plugins.general.integration.mcp._support.models import MCPApplicationError, MCPTransportError
+from axc_agent_engine.plugins.general.integration.mcp._support.models import MCPApplicationError
 from axc_agent_engine.plugins.general.integration.mcp.config_schema import MCP_CONFIG_SCHEMA
 
 if TYPE_CHECKING:
@@ -206,22 +206,22 @@ class MCPPlugin(BasePlugin):
 
 			conn = self._connections.get(server_name)
 			if not conn:
-				return ToolOutput.error(f"MCP Server '{server_name}' 未连接")
+				raise RuntimeError(f"MCP Server '{server_name}' 未连接")
 			full_name = f"mcp.{server_name}.{tool_name}"
 			override = self._tool_override(full_name, server_name, tool_name)
 			retryable = bool(override.get("retryable", False))
 			start = time.time()
 			try:
 				result: Any = await conn.call_tool(tool_name, args, retryable=retryable)
-				duration_ms = int((time.time() - start) * 1000)
-				if isinstance(result, str):
-					output = ToolOutput.text(result, summary=f"mcp:{server_name}.{tool_name} 返回文本")
-				else:
-					output = ToolOutput.json_output(result, summary=f"mcp:{server_name}.{tool_name} 返回 JSON")
-				output.metadata.update({"server": server_name, "tool": tool_name, "duration_ms": duration_ms})
-				return await self._externalize_large_output(output, context)
-			except (MCPTransportError, MCPApplicationError, OSError, RuntimeError) as e:
-				return ToolOutput.error(str(e))
+			except MCPApplicationError as error:
+				return ToolOutput.error(str(error))
+			duration_ms = int((time.time() - start) * 1000)
+			if isinstance(result, str):
+				output = ToolOutput.text(result, summary=f"mcp:{server_name}.{tool_name} 返回文本")
+			else:
+				output = ToolOutput.json_output(result, summary=f"mcp:{server_name}.{tool_name} 返回 JSON")
+			output.metadata.update({"server": server_name, "tool": tool_name, "duration_ms": duration_ms})
+			return await self._externalize_large_output(output, context)
 
 		return _execute
 

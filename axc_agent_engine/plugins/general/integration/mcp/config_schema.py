@@ -34,7 +34,7 @@ MCP_CONFIG_SCHEMA = config_schema(
 						description="MCP 传输类型。",
 						label_en="Transport",
 						default=None,
-						enum=["stdio", "http", "sse", "sdk"],
+						enum=["stdio", "http", "streamable_http", "sse"],
 					),
 					PluginConfigField(
 						key="command",

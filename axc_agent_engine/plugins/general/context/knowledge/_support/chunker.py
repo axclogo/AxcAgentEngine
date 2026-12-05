@@ -1,9 +1,4 @@
-"""Semantic document chunking.
-
-The chunker is storage-neutral and intentionally has no dependency on the
-Knowledge plugin. It preserves heading context for Markdown documents and
-falls back to sentence-aware splitting for plain text.
-文档语义分块。"""
+"""Storage-neutral chunking: Markdown headings or plain-text sentences. 与存储无关的分块：保留 Markdown 标题或按纯文本句子切分。"""
 
 from __future__ import annotations
 
@@ -82,8 +77,7 @@ class SemanticChunker:
 			preamble = content[: headers[0][0]].strip()
 			if preamble:
 				sections.append(([], preamble))
-		for i, (start, end, level, header_line) in enumerate(headers):
-			_ = start
+		for i, (_, end, level, header_line) in enumerate(headers):
 			next_start = headers[i + 1][0] if i + 1 < len(headers) else len(content)
 			body = content[end:next_start].strip()
 			while header_stack and header_stack[-1][0] >= level:
@@ -112,9 +106,7 @@ class SemanticChunker:
 				if len(chunk_text) > max_size * 1.5:
 					chunk_text = buf
 				merged.append(chunk_text.strip())
-				prev_tail = (
-					buf[-self.chunk_overlap :] + "\n" if self.chunk_overlap and len(buf) > self.chunk_overlap else ""
-				)
+				prev_tail = buf[-self.chunk_overlap :] if self.chunk_overlap and len(buf) > self.chunk_overlap else ""
 				buf = piece
 			else:
 				buf = candidate
@@ -131,10 +123,11 @@ class SemanticChunker:
 		sep = separators[0]
 		remaining = separators[1:]
 		result: list[str] = []
-		for part in text.split(sep):
-			if not part.strip():
+		parts = text.split(sep)
+		for index, part in enumerate(parts):
+			piece = part + sep if index < len(parts) - 1 else part
+			if not piece:
 				continue
-			piece = part + sep if sep in ("\n\n", "\n", ". ") else part
 			if len(piece) <= max_size:
 				result.append(piece)
 			else:

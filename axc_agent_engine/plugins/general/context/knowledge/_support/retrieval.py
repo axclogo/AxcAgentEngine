@@ -2,15 +2,13 @@
 
 from __future__ import annotations
 
-import hashlib
-import json
 import math
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field, replace
+from functools import partial
 from typing import Any, Protocol, runtime_checkable
 
-from axc_agent_engine.extensions.errors import InvalidArgumentError, MissingServiceError, ProviderContractError
-from axc_agent_engine.extensions.model_calls import auxiliary_text
+from axc_agent_engine.extensions.errors import InvalidArgumentError, ProviderContractError
 from axc_agent_engine.plugin_support.bm25 import BM25Corpus, tokenize
 from axc_agent_engine.plugin_support.common import string_array
 
@@ -27,12 +25,7 @@ class KnowledgeDocument:
 
 @dataclass(frozen=True)
 class KnowledgeFilter:
-	"""Storage-neutral retrieval filter.
-
-		Enterprise ACL systems should translate their permission model into metadata
-		filters before calling the engine; the engine does not own user/org policy.
-
-	与存储后端无关的检索过滤条件。"""
+	"""Storage-neutral filters; hosts supply authorization policy. 与存储无关的过滤器；授权策略由宿主提供。"""
 
 	namespace: str = ""
 	metadata: dict[str, Any] = field(default_factory=dict)
@@ -171,155 +164,27 @@ class QueryRewriter(Protocol):
 
 
 @runtime_checkable
-class KnowledgeIndexStore(Protocol):
-	"""Storage-neutral knowledge index API. 与存储后端无关的知识索引接口。"""
+class KnowledgeIndex(Protocol):
+	"""One explicitly selected retrieval backend. 显式选择的单个检索后端。"""
 
-	async def add_documents(
-		self, documents: list[KnowledgeDocument], embeddings: list[list[float]] | None = None
-	) -> None: ...
-	async def upsert_documents(
-		self, documents: list[KnowledgeDocument], embeddings: list[list[float]] | None = None
-	) -> None: ...
-	async def delete_documents(self, ids: list[str]) -> int: ...
-	async def delete_by_filter(self, filters: KnowledgeFilter | dict[str, Any]) -> int: ...
-	async def list_documents(self) -> list[KnowledgeDocument]: ...
-	async def bm25_search(
-		self, query: str, top_k: int = 30, filters: KnowledgeFilter | dict[str, Any] | None = None
-	) -> list[RetrievalResult]: ...
-	async def vector_search(
-		self, query: str, top_k: int = 30, filters: KnowledgeFilter | dict[str, Any] | None = None
-	) -> list[RetrievalResult]: ...
-	async def search(
-		self, request: KnowledgeSearchRequest | str, top_k: int = 5, candidate_k: int = 30
-	) -> list[RetrievalResult]: ...
-	async def search_with_trace(
-		self, request: KnowledgeSearchRequest | str, top_k: int = 5, candidate_k: int = 30
-	) -> KnowledgeSearchResponse: ...
+	mode: str
+
+	async def search_with_trace(self, request: KnowledgeSearchRequest) -> KnowledgeSearchResponse: ...
 
 
-class HashEmbeddingClient:
-	"""Dependency-free deterministic embedding fallback for tests and local indexes. 用于测试和本地索引的确定性向量生成器。"""
+class ExternalEmbeddingKnowledgeIndex:
+	"""Hybrid index using a required host-owned embedding client. 使用宿主必需提供的向量模型进行混合检索。"""
 
-	def __init__(self, dimensions: int = 256) -> None:
-		self.dimensions = max(8, dimensions)
-
-	async def embed(self, texts: list[str]) -> list[list[float]]:
-		return [_hash_embedding(text, self.dimensions) for text in texts]
-
-
-class ScoreReranker:
-	"""Lexical reranker that keeps the engine usable without a model dependency. 无需模型依赖的词法重排器。"""
-
-	async def rerank(self, query: str, results: list[RetrievalResult], top_k: int) -> list[RetrievalResult]:
-		query_terms = set(tokenize(query))
-		reranked: list[RetrievalResult] = []
-		for result in results:
-			text_terms = set(tokenize(result.text))
-			overlap = len(query_terms & text_terms) / max(1, len(query_terms))
-			score = result.score + overlap
-			reranked.append(
-				RetrievalResult(
-					id=result.id,
-					text=result.text,
-					score=score,
-					retrieval=f"{result.retrieval}+rerank",
-					source=result.source,
-					metadata=result.metadata,
-					citation=result.citation,
-					highlights=result.highlights,
-				)
-			)
-		reranked.sort(key=lambda item: item.score, reverse=True)
-		return reranked[:top_k]
-
-
-class LLMReranker:
-	"""LLM scoring fallback for retrieval candidates. 使用模型为候选检索结果评分。"""
-
-	def __init__(self, utility_model: Any, max_chars_per_doc: int = 700) -> None:
-		self.utility_model = utility_model
-		self.max_chars_per_doc = max_chars_per_doc
-
-	async def rerank(self, query: str, results: list[RetrievalResult], top_k: int) -> list[RetrievalResult]:
-		if self.utility_model is None or not results:
-			return []
-		prompt = _rerank_prompt(query, results, self.max_chars_per_doc)
-		content = await auxiliary_text(self.utility_model, prompt, purpose="support.retrieval")
-		scores = _parse_llm_scores(content, len(results))
-		if not scores:
-			return []
-		scored = []
-		for idx, score in scores:
-			if 0 <= idx < len(results):
-				result = results[idx]
-				scored.append(
-					RetrievalResult(
-						id=result.id,
-						text=result.text,
-						score=float(score),
-						retrieval=f"{result.retrieval}+llm_rerank",
-						source=result.source,
-						metadata=result.metadata,
-						citation=result.citation,
-						highlights=result.highlights,
-					)
-				)
-		scored.sort(key=lambda item: item.score, reverse=True)
-		return scored[:top_k]
-
-
-class CascadeReranker:
-	"""Run rerankers in order; configured reranker failures are fatal. 依次执行重排器，已配置的重排器失败时上报错误。"""
-
-	def __init__(self, rerankers: list[Reranker]) -> None:
-		self.rerankers = rerankers
-
-	async def rerank(self, query: str, results: list[RetrievalResult], top_k: int) -> list[RetrievalResult]:
-		for reranker in self.rerankers:
-			reranked = await reranker.rerank(query, results, top_k)
-			if reranked:
-				return reranked[:top_k]
-		return results[:top_k]
-
-
-class NoopQueryRewriter:
-	"""Default query rewriter that preserves the original query. 保留原查询的默认改写器。"""
-
-	async def rewrite(self, query: str, max_queries: int = 4) -> list[str]:
-		return [query] if query else []
-
-
-class LLMQueryRewriter:
-	"""LLM-based query expansion for better recall. 使用模型扩展查询以提高召回率。"""
-
-	def __init__(self, utility_model: Any) -> None:
-		self.utility_model = utility_model
-
-	async def rewrite(self, query: str, max_queries: int = 4) -> list[str]:
-		if not query:
-			return []
-		if self.utility_model is None or max_queries <= 1:
-			return [query]
-		prompt = (
-			"请将检索问题改写为简洁的搜索查询。"
-			"只返回字符串组成的 JSON 数组。\n"
-			f"最多查询数：{max_queries}\n"
-			f"原始问题：{query}"
-		)
-		content = await auxiliary_text(self.utility_model, prompt, purpose="support.retrieval")
-		items = _parse_query_array(content)
-		return _dedupe_queries([query, *items], max_queries)
-
-
-class InMemoryKnowledgeIndexStore:
-	"""No-database knowledge index with BM25, optional embeddings, and hybrid search. 支持 BM25、可选向量和混合搜索的内存知识索引。"""
+	mode = "External-Embedding"
 
 	def __init__(
 		self,
-		embedding_client: EmbeddingClient | None = None,
+		embedding_client: EmbeddingClient,
 		reranker: Reranker | None = None,
 		query_rewriter: QueryRewriter | None = None,
 	) -> None:
+		if not callable(getattr(embedding_client, "embed", None)):
+			raise TypeError("External-Embedding requires an embedding client with async embed(texts)")
 		self.embedding_client = embedding_client
 		self.reranker = reranker
 		self.query_rewriter = query_rewriter
@@ -327,17 +192,20 @@ class InMemoryKnowledgeIndexStore:
 		self._embeddings: dict[str, list[float]] = {}
 		self._bm25 = BM25Index()
 
-	def set_documents(self, documents: list[KnowledgeDocument], embeddings: list[list[float]] | None = None) -> None:
+	def set_documents(self, documents: list[KnowledgeDocument], embeddings: list[list[float]]) -> None:
 		"""Replace indexed documents without requiring async embedding calls. 替换索引文档，无需异步生成向量。"""
-		if embeddings is not None and len(embeddings) != len(documents):
+		if len(embeddings) != len(documents):
 			raise InvalidArgumentError("embeddings must contain one vector per document")
-		vectors = {} if embeddings is None else {doc.id: list(vector) for doc, vector in zip(documents, embeddings)}
+		vectors = {doc.id: list(vector) for doc, vector in zip(documents, embeddings)}
 		self._publish_index({doc.id: doc for doc in documents}, vectors)
 
 	def set_document_embedding(self, doc_id: str, embedding: list[float]) -> None:
 		"""Set or replace one document embedding. 设置或替换单个文档的向量。"""
-		if doc_id in self._documents:
-			self._embeddings[doc_id] = list(embedding)
+		if doc_id not in self._documents:
+			raise KeyError(doc_id)
+		vectors = {**self._embeddings, doc_id: list(embedding)}
+		_validate_vectors(list(vectors.values()))
+		self._embeddings = vectors
 
 	async def add_documents(
 		self, documents: list[KnowledgeDocument], embeddings: list[list[float]] | None = None
@@ -349,7 +217,7 @@ class InMemoryKnowledgeIndexStore:
 	) -> None:
 		if embeddings is not None and len(embeddings) != len(documents):
 			raise InvalidArgumentError("embeddings must contain one vector per document")
-		if embeddings is None and self.embedding_client is not None and documents:
+		if embeddings is None and documents:
 			embeddings = await self.embedding_client.embed([doc.text for doc in documents])
 			if len(embeddings) != len(documents):
 				raise ProviderContractError("Embedding client must return one vector per document")
@@ -362,14 +230,13 @@ class InMemoryKnowledgeIndexStore:
 		self._publish_index(document_map, vectors)
 
 	async def delete_documents(self, ids: list[str]) -> int:
-		removed = 0
-		for doc_id in ids:
-			if doc_id in self._documents:
-				removed += 1
-			self._documents.pop(doc_id, None)
-			self._embeddings.pop(doc_id, None)
+		removed_ids = self._documents.keys() & set(ids)
+		removed = len(removed_ids)
 		if removed:
-			self._rebuild()
+			self._publish_index(
+				{key: value for key, value in self._documents.items() if key not in removed_ids},
+				{key: value for key, value in self._embeddings.items() if key not in removed_ids},
+			)
 		return removed
 
 	async def delete_by_filter(self, filters: KnowledgeFilter | dict[str, Any]) -> int:
@@ -394,21 +261,28 @@ class InMemoryKnowledgeIndexStore:
 		top_k: int = 30,
 		filters: KnowledgeFilter | dict[str, Any] | None = None,
 	) -> list[RetrievalResult]:
-		if not self._documents:
+		return await self._vector_search(query, top_k, filters, (self._documents, self._embeddings))
+
+	async def _vector_search(
+		self,
+		query: str,
+		top_k: int,
+		filters: KnowledgeFilter | dict[str, Any] | None,
+		snapshot: tuple[dict[str, KnowledgeDocument], dict[str, list[float]]],
+	) -> list[RetrievalResult]:
+		documents, embeddings = snapshot
+		if not documents:
 			return []
-		if self.embedding_client is None:
-			raise MissingServiceError("vector_search requires an explicit embedding_client")
 		knowledge_filter = normalize_filter(filters)
 		vectors = await self.embedding_client.embed([query])
 		if len(vectors) != 1:
 			raise ProviderContractError("Embedding client must return one vector per query")
 		query_vector = vectors[0]
-		if not query_vector:
-			return []
+		_validate_vectors([query_vector, next(iter(embeddings.values()))])
 		scored: list[tuple[float, KnowledgeDocument]] = []
-		for doc_id, embedding in self._embeddings.items():
-			doc = self._documents.get(doc_id)
-			if not doc or not knowledge_filter.matches(doc):
+		for doc_id, embedding in embeddings.items():
+			doc = documents[doc_id]
+			if not knowledge_filter.matches(doc):
 				continue
 			score = _cosine(query_vector, embedding)
 			if score > 0:
@@ -429,18 +303,16 @@ class InMemoryKnowledgeIndexStore:
 	) -> KnowledgeSearchResponse:
 		req = normalize_search_request(request, top_k=top_k, candidate_k=candidate_k)
 		retriever = HybridRetriever(
-			await self.list_documents(),
-			vector_search=self.vector_search if self._embeddings or self.embedding_client is not None else None,
+			self._bm25,
+			vector_search=partial(self._vector_search, snapshot=(self._documents, self._embeddings)),
 			reranker=self.reranker.rerank if self.reranker is not None else None,
 			query_rewriter=self.query_rewriter.rewrite if self.query_rewriter is not None else None,
 		)
 		return await retriever.search_with_trace(req)
 
-	def _rebuild(self) -> None:
-		self._bm25.build(list(self._documents.values()))
-
 	def _publish_index(self, documents: dict[str, KnowledgeDocument], embeddings: dict[str, list[float]]) -> None:
 		"""Build all derived state before publishing an update. 发布更新前完成全部派生状态构建。"""
+		_validate_vectors(list(embeddings.values()))
 		bm25 = BM25Index(list(documents.values()))
 		self._documents, self._embeddings, self._bm25 = documents, embeddings, bm25
 
@@ -465,21 +337,15 @@ class HybridRetriever:
 
 	def __init__(
 		self,
-		documents: list[KnowledgeDocument],
-		vector_search: Callable[[str, int, KnowledgeFilter | None], Awaitable[list[RetrievalResult]]] | None = None,
+		bm25: BM25Index,
+		vector_search: Callable[[str, int, KnowledgeFilter | None], Awaitable[list[RetrievalResult]]],
 		reranker: Callable[[str, list[RetrievalResult], int], Awaitable[list[RetrievalResult]]] | None = None,
 		query_rewriter: Callable[[str, int], Awaitable[list[str]]] | None = None,
 	) -> None:
-		self.documents = list(documents)
-		self.bm25 = BM25Index(documents)
+		self.bm25 = bm25
 		self.vector_search = vector_search
 		self.reranker = reranker
 		self.query_rewriter = query_rewriter
-
-	async def search(
-		self, query: KnowledgeSearchRequest | str, top_k: int = 5, candidate_k: int = 30
-	) -> list[RetrievalResult]:
-		return (await self.search_with_trace(query, top_k=top_k, candidate_k=candidate_k)).results
 
 	async def search_with_trace(
 		self,
@@ -491,13 +357,13 @@ class HybridRetriever:
 		queries = [request.query]
 		if self.query_rewriter is not None:
 			rewritten = await self.query_rewriter(request.query, 4)
-			queries = _dedupe_queries([request.query, *(rewritten or [])], 4)
+			if not isinstance(rewritten, list) or any(not isinstance(item, str) for item in rewritten):
+				raise ProviderContractError("Query rewriter must return a list of strings")
+			queries = _dedupe_queries([request.query, *rewritten], 4)
 		merged_inputs: list[list[RetrievalResult]] = []
 		for current_query in queries:
 			bm25 = self.bm25.search(current_query, top_k=request.candidate_k, filters=request.filters)
-			vector: list[RetrievalResult] = []
-			if self.vector_search is not None:
-				vector = await self.vector_search(current_query, request.candidate_k, request.filters)
+			vector = await self.vector_search(current_query, request.candidate_k, request.filters)
 			merged_inputs.append(rrf_merge(bm25, vector, top_k=max(request.candidate_k, request.top_k)))
 		merged = rrf_merge(*merged_inputs, top_k=max(request.candidate_k, request.top_k))
 		candidate_count = len(merged)
@@ -506,9 +372,10 @@ class HybridRetriever:
 		reranked = False
 		if self.reranker is not None and merged:
 			reranked_results = await self.reranker(request.query, merged, request.top_k)
-			if reranked_results:
-				reranked = True
-				merged = reranked_results
+			if not isinstance(reranked_results, list):
+				raise ProviderContractError("Reranker must return a list of retrieval results")
+			reranked = True
+			merged = reranked_results
 		results = merged[: request.top_k]
 		trace = (
 			RetrievalTrace(
@@ -522,7 +389,9 @@ class HybridRetriever:
 			if request.include_trace
 			else None
 		)
-		return KnowledgeSearchResponse(results=results, trace=trace)
+		return KnowledgeSearchResponse(
+			results=results, trace=trace, ranked=True, metadata={"backend": "External-Embedding"}
+		)
 
 
 def rrf_merge(*ranked_lists: list[RetrievalResult], top_k: int = 10, k: int = 60) -> list[RetrievalResult]:
@@ -648,79 +517,6 @@ def _highlights(query: str, text: str, max_items: int = 3, window: int = 80) -> 
 	return highlights
 
 
-def _parse_rerank_scores(data: Any, size: int) -> list[tuple[int, float]]:
-	if isinstance(data, dict):
-		raw = data.get("results", data.get("data", data.get("scores", [])))
-	else:
-		raw = data
-	if isinstance(raw, list) and all(isinstance(item, (int, float)) for item in raw):
-		return [(idx, float(score)) for idx, score in enumerate(raw[:size])]
-	if not isinstance(raw, list):
-		return []
-	scores: list[tuple[int, float]] = []
-	for rank, item in enumerate(raw):
-		if not isinstance(item, dict):
-			continue
-		idx = item.get("index", item.get("document_index", item.get("id", rank)))
-		score = item.get("score", item.get("relevance_score", item.get("relevance", 0.0)))
-		if idx is None or score is None:
-			continue
-		try:
-			scores.append((int(idx), float(score)))
-		except (TypeError, ValueError):
-			continue
-	return scores
-
-
-def _rerank_prompt(query: str, results: list[RetrievalResult], max_chars: int) -> str:
-	docs = []
-	for idx, result in enumerate(results):
-		text = result.text.replace("\n", " ")
-		docs.append(f"{idx}. {text}")
-	return (
-		"请按 0 到 1 给每个文档与问题的相关性打分。"
-		'只返回 JSON 数组，每项格式为 {"index": number, "score": number}。\n'
-		f"问题：{query}\n文档：\n" + "\n".join(docs)
-	)
-
-
-def _parse_llm_scores(content: str, size: int) -> list[tuple[int, float]]:
-	if not content:
-		return []
-	text = content.strip()
-	if text.startswith("```"):
-		lines = text.splitlines()
-		text = "\n".join(lines[1:-1] if lines and lines[-1].strip() == "```" else lines[1:])
-	start = text.find("[")
-	end = text.rfind("]")
-	if start >= 0 and end > start:
-		text = text[start : end + 1]
-	try:
-		return _parse_rerank_scores(json.loads(text), size)
-	except (json.JSONDecodeError, TypeError):
-		return []
-
-
-def _parse_query_array(content: str) -> list[str]:
-	if not content:
-		return []
-	text = content.strip()
-	if text.startswith("```"):
-		lines = text.splitlines()
-		text = "\n".join(lines[1:-1] if lines and lines[-1].strip() == "```" else lines[1:])
-	start = text.find("[")
-	end = text.rfind("]")
-	if start >= 0 and end > start:
-		text = text[start : end + 1]
-	try:
-		raw = json.loads(text)
-	except (json.JSONDecodeError, TypeError):
-		return []
-	if not isinstance(raw, list):
-		return []
-	return [str(item).strip() for item in raw if str(item).strip()]
-
-
 def _dedupe_queries(queries: list[str], max_queries: int) -> list[str]:
 	seen: set[str] = set()
 	output: list[str] = []
@@ -736,16 +532,6 @@ def _dedupe_queries(queries: list[str], max_queries: int) -> list[str]:
 	return output
 
 
-def _hash_embedding(text: str, dimensions: int) -> list[float]:
-	vector = [0.0] * dimensions
-	for token in tokenize(text):
-		digest = hashlib.blake2b(token.encode("utf-8"), digest_size=8).digest()
-		idx = int.from_bytes(digest, "big") % dimensions
-		vector[idx] += 1.0
-	norm = math.sqrt(sum(value * value for value in vector))
-	return [value / norm for value in vector] if norm else vector
-
-
 def _cosine(a: list[float], b: list[float]) -> float:
 	if not a or not b or len(a) != len(b):
 		return 0.0
@@ -755,3 +541,14 @@ def _cosine(a: list[float], b: list[float]) -> float:
 	if norm_a <= 0 or norm_b <= 0:
 		return 0.0
 	return dot / (norm_a * norm_b)
+
+
+def _validate_vectors(vectors: list[list[float]]) -> None:
+	"""Reject incompatible vectors before publishing or searching. 发布或检索前拒绝不兼容的向量。"""
+	if not vectors:
+		return
+	dimensions = len(vectors[0])
+	if not dimensions or any(len(vector) != dimensions for vector in vectors):
+		raise ProviderContractError("Embedding vectors must have the same nonzero dimensions")
+	if any(not math.isfinite(value) for vector in vectors for value in vector):
+		raise ProviderContractError("Embedding vectors must contain finite numbers")

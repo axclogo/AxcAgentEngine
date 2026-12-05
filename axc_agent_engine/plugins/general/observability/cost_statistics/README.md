@@ -4,7 +4,7 @@
 
 ## Purpose
 
-Collect model token usage and tool-call counts for each run.
+Collect model input/output token usage for each run. Tool calls do not add token charges.
 
 ## Registration and configuration
 

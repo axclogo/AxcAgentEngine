@@ -1,5 +1,4 @@
-"""Adapters that connect the simulation kernel to existing agent objects.
-连接仿真内核和现有 Agent 对象的适配器。"""
+"""Adapters that connect the simulation kernel to existing agent objects. 连接仿真内核和现有 Agent 对象的适配器。"""
 
 from __future__ import annotations
 
@@ -12,14 +11,7 @@ from axc_agent_engine.sidecar.simulation.models import AgentAction, Observation,
 
 
 class AgentPolicyAdapter:
-	"""Use an existing Agent-like object as a simulation AgentPolicy.
-	把现有类 Agent 对象作为仿真 AgentPolicy 使用。
-
-	        被包装对象只需要提供 async `run(input, *, session_id=None, options=None)` 方法。
-	        The wrapped object only needs an async `run(input, *, session_id=None, options=None)` method.
-
-	        这让仿真内核不依赖具体 Agent 类。
-	        This keeps the simulation kernel independent from the concrete Agent class."""
+	"""Adapt an async run(input, *, session_id=None, options=None) object. 将提供该异步运行接口的对象适配为仿真策略。"""
 
 	def __init__(
 		self,
@@ -50,8 +42,7 @@ class AgentPolicyAdapter:
 
 
 def build_action_prompt(observation: Observation, scenario: Scenario) -> str:
-	"""Build the compact prompt that asks an agent for one structured action.
-	构建要求 Agent 返回一个结构化动作的紧凑 prompt。"""
+	"""Build the compact prompt that asks an agent for one structured action. 构建要求 Agent 返回一个结构化动作的紧凑 prompt。"""
 	payload = {
 		"scenario": {
 			"id": scenario.id,

@@ -16,9 +16,7 @@ Agent tools also require explicit `runtime.allowed_capabilities`: grant only the
 
 For independent task acceptance, the host registers `production_verifier(production, processing)` with the existing `VerifierRegistry` and `PRODUCTION_RULE_SCHEMA`. Resolve both services from a host-owned child scope, keep it alive during verification, and close it before host shutdown. The task candidate must be exactly `{ "production_id": "...", "sha256": "..." }`; the rule pins the production ID and `require_semantic`. The verifier re-probes actual bytes and persists evidence through the task verification record. This does not archive the MP4 into the task artifact store; the host retains or publishes that file explicitly. See [task acceptance tests](../../../../tests/video_workstation/test_task_acceptance.py).
 
-Confirmed failed/cancelled generation makes the production `failed` and raises; other runtime failures retain the interrupted stage for explicit repair. Agent `advance` does not expose host-only render reconciliation/retry. Live provider and semantic-model acceptance still require the B application resources.
-
-[Integration review prompt](INTEGRATION_REVIEW.txt) lists cross-module changes for a separate assessment; it does not authorize implementation.
+Confirmed failed/cancelled generation makes the production `failed` and raises; other runtime failures retain the interrupted stage for explicit repair. Agent `advance` does not expose host-only render reconciliation/retry. Live provider and semantic-model acceptance still require actual host resources.
 
 Each progress call owns one awaited request task and runs serially. Cancellation first stops and joins the current request, then reconciles remote cancellation. Scope before_close stops admission and active requests without closing host-owned databases, providers or the media processor.
 
@@ -53,10 +51,16 @@ There are ten explicitly optional plugin directories. Generation includes job an
 | video_creative | Prompt/storyboard/asset-description/translation drafts through the selected engine model |
 | video_production | Version-pinned production, independent review and existing task verification |
 
-See [public-host composition](../../../../tests/video_workstation/suite.py) for composition/closure and [complete behavior registration](../../../../tests/video_workstation/test_batches_creative.py). The fixture provider is for offline validation only; production requires actual host services. Ordinary Agents and A do not need to enable these plugins.
+See [public-host composition](../../../../tests/video_workstation/suite.py) for composition/closure and [complete behavior registration](../../../../tests/video_workstation/test_batches_creative.py). The fixture provider is for offline validation only; production requires actual host services. Hosts without media workflows do not need to enable these plugins.
 
 `edit_timeline` resolves asset IDs to version-pinned paths. Generated shots validate prompts, references and first/last-frame roles; selected references are hashed before a paid submission. Review briefs include the pinned script, style, storyboard and edit requirements rather than only script text. `ProductionSpec.subtitle_mode/caption_style` selects soft or burned captions; the edit document owns locations, audio and text styles.
 
 The [pinned BeefTV reference](https://github.com/glanderness/BeefTV/tree/5b748ef074b122ef331e1efc851b4bafa117e59d) was examined through features, storyboard-operations, timeline-to-ffmpeg, timeline-canonical-plan, timeline-fcpxml and render_hang_regression_test. Local media, storyboards, timelines, reusable recipes, libraries and portable archives have corresponding implementations. Domain records handle durable advancement; existing EO/POR/ReAct handle reasoning and independent acceptance.
 
-Actual image/video generation, ASR/TTS, upscale, erasure, anonymization, depth and multiview require provider adapters. Request contracts and durable workflows are not implementations of those algorithms. Real semantic review also requires a host service. Reuse existing model selection; evaluate common async-media/multimodal gaps through the [separate review prompt](INTEGRATION_REVIEW.txt). UI, accounts, cloud/Eagle connections and interactive 3D views belong to the host; these plugins do not constitute the entire reference application. See media_processing for FCPXML interchange limits; canonical archive JSON retains complete render data.
+Actual image/video generation, ASR/TTS, upscale, erasure, anonymization, depth and multiview require provider adapters. Request contracts and durable workflows are not implementations of those algorithms. Real semantic review also requires a host service. Reuse existing model selection and public provider contracts. UI, accounts, cloud/Eagle connections and interactive 3D views belong to the host; these plugins do not constitute the entire reference application. See media_processing for FCPXML interchange limits; canonical archive JSON retains complete render data.
+
+## Host integration requirements
+
+A real provider adapter must implement the selected operations, preserve the original idempotency key across restart, and report actual cancellation and cumulative costs. Download outputs completely into the host workspace before reporting local completion; remote URLs are not local files. Unknown receipts must not trigger another paid submission. Selected reference roles and model capabilities must reach the provider API. Credentials, external clients and output publication remain host-owned.
+
+A semantic reviewer must actually read the supplied evidence and use a capable model or service. The text auxiliary-model interface does not encode images or audio. Live provider quality, semantic review and native editor import require separate acceptance with real resources; deterministic fixtures establish orchestration only.

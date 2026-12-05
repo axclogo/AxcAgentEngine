@@ -2,7 +2,7 @@
 
 可独立用于剪辑、转码、图片、音频、字幕和可迁移导出，不需要视频项目、Agent 循环或生成账号。身份与接口以 [manifest.json](manifest.json) 为准，不自动进入默认组合。
 
-宿主安装 FFmpeg/ffprobe，创建 `FFmpegProcessor(工作区)`，显式挂载 `processing_plugin(processor)` 提供 `media.processing.v1`；按需挂载 `transforms_plugin(processor)` 提供 `media.transforms.v1`。图片处理、联系表、透明图层和烧录字幕额外需要 [Pillow](requirements.txt)，只安装到 B 环境。烧录字体必须明确指定工作区文件，不自动替换平台字体、不下载模型、不管理凭据。
+宿主安装 FFmpeg/ffprobe，创建 `FFmpegProcessor(工作区)`，显式挂载 `processing_plugin(processor)` 提供 `media.processing.v1`；按需挂载 `transforms_plugin(processor)` 提供 `media.transforms.v1`。图片处理、联系表、透明图层和烧录字幕额外需要 [Pillow](../../../../pyproject.toml)，仅安装到使用该能力的宿主环境。烧录字体必须明确指定工作区文件，不自动替换平台字体、不下载模型、不管理凭据。
 
 `MediaProcessingPlugin` 提供探测、渲染、缩略图、音频提取、纯时间线编辑、字幕转换和 FCPXML 工具。[MediaTransformsPlugin](../media_transforms/README.zh-CN.md) 单独提供图片、预览、联系表、字幕文件和归档工具。显式注册行为类、启用清单 ID，并授予必要的 `media_processing_read` / `media_processing_write`。YAML 仅接受 enabled；资源对象由宿主注入。
 
@@ -22,6 +22,10 @@
 
 FCPXML 是交换子集：画面裁剪、详细排版和视觉淡入淡出仍保存在规范 JSON 中，XML 注释和归档说明明确列出差异。Final Cut/Resolve 原生导入及排版一致性仍需应用侧验收；通过 [Apple DTD](https://developer.apple.com/documentation/professional-video-applications/document-type-definition) 校验不等于原生应用验收。
 
-所有路径限制在工作区，禁止覆盖已有输出，临时文件清理后原子发布成品。每个处理器串行执行，一次一个 FFmpeg 子进程，编解码/滤镜单线程。取消终止并等待子进程，图片工作线程结束后才清理。先关闭 host，再 `await processor.close()`；工厂不接管注入资源。字体、文本、JSON、深度/网格和归档等明确的非流格式只返回文件哈希，不伪造音视频流。配置、编码器、输入、尺寸、资源或命令错误直接传播。
+所有路径限制在工作区，禁止覆盖已有输出，临时文件清理后原子发布成品。每个处理器串行执行，一次一个 FFmpeg 子进程，编解码/滤镜单线程。图片、字幕与归档计算在独立 spawn 进程中执行，沿用处理器超时。取消先终止并回收工作进程，再清理临时文件；关闭先终止活跃工作进程，再等待操作锁。本地急停验收总时限为 5 秒。Python 脚本入口须使用 `if __name__ == "__main__"` 保护。先关闭 host，再 `await processor.close()`；工厂不接管注入资源。字体、文本、JSON、深度/网格和归档等明确的非流格式只返回文件哈希，不伪造音视频流。配置、编码器、输入、尺寸、资源或命令错误直接传播。
 
 [host.py](host.py) 明确列出宿主导出；跨插件 DTO/协议见 [contracts.py](contracts.py)。参考[公开装配](../../../../tests/video_workstation/suite.py)、[多轨验收](../../../../tests/video_workstation/test_multitrack.py)及[导出回归](../../../../tests/video_workstation/test_export_and_regressions.py)。串行运行测试，安装 FFmpeg、Pillow，并用 `AXC_MEDIA_TEST_FONT` 指定已有 TrueType 字体（macOS 测试默认 Arial）。这些验证不代表真实 AI 生成质量。
+
+Python 可选依赖通过 `pip install "axc-agent-engine[media]"` 安装；FFmpeg 和明确字体仍由宿主提供。
+
+[本地媒体示例](../../../../examples/16_media/README.md)

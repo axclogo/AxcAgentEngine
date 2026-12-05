@@ -13,7 +13,8 @@ from .contracts import Capture, Observation
 class BrowserSession:
 	def __init__(self, identifier, context, page, folder):
 		self.id, self.context, self.page, self.folder = identifier, context, page, folder
-		self.errors, self.console = deque(maxlen=500), deque(maxlen=500)
+		self.errors: deque[str] = deque(maxlen=500)
+		self.console: deque[str] = deque(maxlen=500)
 		self.lock = asyncio.Lock()
 		page.on("pageerror", lambda error: self.errors.append(str(error)))
 		page.on("console", self._console)

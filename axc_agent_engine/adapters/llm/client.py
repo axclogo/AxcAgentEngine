@@ -1,8 +1,4 @@
-"""OpenAIClient — OpenAI Chat Completions 适配器。
-
-把 OpenAI 专有响应格式转换为标准化 LLMResponse/LLMStreamChunk。
-core 层不能看到 OpenAI dict 结构。
-"""
+"""Normalize OpenAI responses at the adapter boundary. 在适配器边界归一 OpenAI 响应，不向执行层暴露专有结构。"""
 
 import asyncio
 import json
@@ -163,8 +159,7 @@ class OpenAIClient:
 		context: ModelCallContext | None = None,
 		**kwargs: Any,
 	) -> LLMResponse:
-		"""Return a normalized buffered response.
-		非流式调用，返回标准化 LLMResponse。"""
+		"""Return a normalized buffered response. 非流式调用，返回标准化 LLMResponse。"""
 		client = await self._get_client()
 		payload = self._build_payload(messages, tools, **kwargs)
 		try:
@@ -186,8 +181,7 @@ class OpenAIClient:
 		context: ModelCallContext | None = None,
 		**kwargs: Any,
 	) -> AsyncIterator[LLMStreamChunk]:
-		"""Yield normalized response chunks.
-		流式调用，产出标准化 LLMStreamChunk。"""
+		"""Yield normalized response chunks. 流式调用，产出标准化 LLMStreamChunk。"""
 		client = await self._get_client()
 		payload = self._build_payload(messages, tools, **kwargs)
 		payload["stream"] = True
@@ -223,8 +217,7 @@ class OpenAIClient:
 			raise RetryableProviderError(f"LLM request failed: {e}") from e
 
 	async def ask(self, prompt: str, **kwargs: Any) -> str:
-		"""Return text for a single prompt.
-		便捷方法：发送单条 prompt，返回文本回复。"""
+		"""Return text for a single prompt. 便捷方法：发送单条 prompt，返回文本回复。"""
 		response = await self.chat([{"role": "user", "content": prompt}], **kwargs)
 		if not isinstance(response.message.content, str):
 			raise ProviderContractError("OpenAIClient.ask expected a text response")

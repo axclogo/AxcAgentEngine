@@ -1,5 +1,4 @@
-"""Mode adapters for the generic simulation kernel.
-通用仿真内核的模式适配器。"""
+"""Mode adapters for the generic simulation kernel. 通用仿真内核的模式适配器。"""
 
 from __future__ import annotations
 
@@ -16,8 +15,7 @@ from axc_agent_engine.sidecar.simulation.runner import SimulationRunner, Simulat
 
 @dataclass(frozen=True)
 class SimulationModeAdapter:
-	"""Builds a Scenario/Runner pair for one general-purpose simulation mode.
-	为一种通用仿真模式构建 Scenario/Runner 组合。"""
+	"""Builds a Scenario/Runner pair for one general-purpose simulation mode. 为一种通用仿真模式构建 Scenario/Runner 组合。"""
 
 	name: str
 	actor_selector_factory: Callable[[], ActorSelector]

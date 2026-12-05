@@ -73,3 +73,7 @@ The list above contains potential tools, not a load list. Only the 17 entries wi
 
 实际注册工具为 load（为空时取默认集）加上 defer 中尚未注册的工具；defer 不必是 load 的子集。延迟项最初不发送模型 schema，tool_search 激活后才提供，调用后再次隐藏。即使全部工具都延迟，tool_search 仍可用于激活。宿主仍须提供对应资源与权限。
 Registered tools are the load list (or defaults when empty), plus deferred tools not already registered. Defer need not be a subset of load. Deferred schemas are initially hidden, become visible after tool_search activation, and hide again after invocation. Tool_search remains available when all tools are deferred. Required host resources and permissions still apply.
+
+File listing and tree traversal reject symlinks that escape the workspace. Command nonzero exit codes and timeouts set ToolOutput.is_error while preserving logs and artifacts. HTTP JSON bodies preserve explicit false, zero, empty-string and empty-container values.
+
+Executor failures, missing command dependencies and artifact persistence failures propagate to the run. Only completed commands with a nonzero exit code or timeout become explicit failed tool results. HTTP request failures remain tool results; failure to persist a response artifact propagates.

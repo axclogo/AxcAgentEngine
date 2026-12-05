@@ -8,6 +8,7 @@ from axc_agent_engine.extensions.policy import PolicyRequest
 from axc_agent_engine.extensions.runtime_services import REACT_LOOP_FACTORY
 from axc_agent_engine.extensions.strategy import ModelReply, StrategyRuntime
 from axc_agent_engine.plugin_support.receipts import remember_receipts
+from axc_agent_engine.plugin_support.streams import managed_stream
 from axc_agent_engine.plugins.runtime.task_runtime.contracts import TaskPluginPort
 from axc_agent_engine.plugins.runtime.task_runtime.domain.model_context import task_observation
 from axc_agent_engine.plugins.runtime.task_runtime.domain.policy import task_policy
@@ -34,15 +35,16 @@ class ContractPORLoop:
 		self.runtime.begin_round()
 		self.runtime.append_message({"role": "user", "content": self._planning_prompt()})
 		content = ""
-		async for item in self.runtime.call_model(message):
-			if isinstance(item, ModelReply):
-				if item.message.get("tool_calls"):
-					raise InvalidTaskError(
-						TaskErrorCode.INVALID_CONTRACT, "Planning must return contracts, not tool calls"
-					)
-				content = item.message.get("content", "")
-			else:
-				yield item
+		async with managed_stream(self.runtime.call_model(message)) as stream:
+			async for item in stream:
+				if isinstance(item, ModelReply):
+					if item.message.get("tool_calls"):
+						raise InvalidTaskError(
+							TaskErrorCode.INVALID_CONTRACT, "Planning must return contracts, not tool calls"
+						)
+					content = item.message.get("content", "")
+				else:
+					yield item
 		batch = DelegationBatch.model_validate_json(content)
 		self._authorize(batch)
 		submissions = tuple([await self.access.proposal(proposal) for proposal in batch.tasks])
@@ -68,8 +70,10 @@ class ContractPORLoop:
 				),
 			}
 		)
-		async for event in self.runtime.context.services.require(REACT_LOOP_FACTORY)(self.runtime).run(message, None):
-			yield event
+		loop = self.runtime.context.services.require(REACT_LOOP_FACTORY)(self.runtime)
+		async with managed_stream(loop.run(message, None)) as stream:
+			async for event in stream:
+				yield event
 
 	def _authorize(self, batch: DelegationBatch) -> None:
 		ctx = self.runtime.context

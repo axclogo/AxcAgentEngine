@@ -9,3 +9,11 @@ Full composition and executable examples: [Game Studio](../../../game/game_studi
 `list_processes` exposes discoverable records for code and UI callers; cursor pages are ordered by ID.
 
 `ProcessRecord.resource_id` retains the driver identity (PID for POSIX), for observation rather than blind post-restart termination. After independently confirming the old process stopped, the host calls `resolve_stopped(process_id, evidence)`. This acknowledgement is deliberately absent from Agent tools.
+
+Static previews reject index-file symlinks outside the configured root. If a served file is truncated mid-response, the request fails instead of looping on end-of-file.
+
+Starting processes reserve capacity once, including the interval before readiness. Failed startup keeps its handle until termination succeeds, so host shutdown can retry cleanup. Shutdown cancels and joins pending starts/builds before stopping remaining processes; it does not race two terminators against the same startup handle.
+
+Local process stop allows two seconds for SIGTERM, then sends SIGKILL to the owned process group and joins it. Cancelling the stop caller does not revoke termination. Local acceptance requires stop and resource reclamation within five seconds; injected process drivers remain responsible for their own termination contract.
+
+Stopping a starting process cancels and joins its launch before confirming stopped. It cannot resume startup after the stop receipt. The POSIX driver first sends SIGTERM, then SIGKILL after two seconds; local stop acceptance requires resource release within five seconds.

@@ -33,12 +33,14 @@ def _paired_tool_indexes(messages: list[dict[str, Any]], keep: set[int]) -> set[
 				call_to_assistant[call_id] = index
 		if message.get("role") == "tool" and message.get("tool_call_id"):
 			result_to_tool[message["tool_call_id"]] = index
+	groups: dict[int, set[int]] = {}
 	for call_id, assistant_index in call_to_assistant.items():
-		tool_index = result_to_tool.get(call_id)
-		if tool_index in keep:
-			keep.add(assistant_index)
-		if assistant_index in keep and tool_index is not None:
-			keep.add(tool_index)
+		group = groups.setdefault(assistant_index, {assistant_index})
+		if call_id in result_to_tool:
+			group.add(result_to_tool[call_id])
+	for group in groups.values():
+		if group & keep:
+			keep.update(group)
 	return keep
 
 

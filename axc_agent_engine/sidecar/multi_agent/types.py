@@ -1,5 +1,4 @@
-"""Types owned by the multi-agent plugin support layer.
-多 Agent 支撑层拥有的类型。"""
+"""Types owned by the multi-agent plugin support layer. 多 Agent 支撑层拥有的类型。"""
 
 from __future__ import annotations
 
@@ -7,8 +6,7 @@ from enum import StrEnum
 
 
 class SessionMode(StrEnum):
-	"""Multi-agent session mode.
-	多 Agent 会话模式。"""
+	"""Multi-agent session mode. 多 Agent 会话模式。"""
 
 	DISCUSSION = "discussion"
 	GROUP_CHAT = "group_chat"
@@ -25,8 +23,7 @@ class SessionMode(StrEnum):
 
 
 class MultiAgentEventType(StrEnum):
-	"""Multi-agent event type.
-	多 Agent 事件类型。"""
+	"""Multi-agent event type. 多 Agent 事件类型。"""
 
 	MESSAGE = "message"
 	ROUND_START = "round_start"

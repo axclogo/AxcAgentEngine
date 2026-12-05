@@ -37,6 +37,8 @@ Register the class in the host plugin registry before enabling it in Agent YAML.
 | `read_max_chars` | `20000` | Read max chars |
 | `max_wakeups` | `100` | Max wakeups |
 
+`max_wakeups` is validated configuration for the host notice dispatcher. The host reads it from the Agent configuration and passes it to `decide_notice_delivery`; this plugin neither dispatches notices nor maintains a second wakeup counter.
+
 ## Tools and dependencies
 
 Declared tools: `session_list`, `session_read`, `session_send`, `session_stop`, `session_create`, `session_watch`, `session_wait`
@@ -100,3 +102,5 @@ argument/authorization failures; other host implementation failures propagate th
 The ID percent-encodes each session/run component independently, so colons, percent signs and Unicode cannot collide across components.
 Hosts persist and deliver notices themselves, using the stable ID to deduplicate. See [session operations](../../../../../docs/SESSIONS.md)
 for wakeup accounting and authorization. Regression: `tests/acceptance/test_graph_sessions_host.py` and `tests/plugins/test_sessions_notices.py`.
+
+When `session_read.limit` is omitted, its default is the smaller of 20 and `read_limit`; an explicitly supplied out-of-range value is rejected.

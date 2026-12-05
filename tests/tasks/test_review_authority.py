@@ -4,6 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from axc_agent_engine.extensions.errors import ExecutionCancelledError
 from axc_agent_engine.plugins.runtime.task_runtime.domain.binding import TaskBinding
 from axc_agent_engine.plugins.runtime.task_runtime.errors import InvalidTaskError, TaskError
 from axc_agent_engine.plugins.runtime.task_runtime.models import ExecutionPolicy, SettlementStatus
@@ -54,7 +55,7 @@ async def test_child_cannot_register_write_after_parent_failure(service):
 	child_lease = await service.claim("child", "worker", 1)
 	await service.settle(lease, "parent stopped", SettlementStatus.UNKNOWN)
 	binding = TaskBinding(child, child_lease, service, "required")
-	with pytest.raises(TaskError):
+	with pytest.raises(ExecutionCancelledError, match="parent_cancelled:task"):
 		await binding.begin_write("external_write", {})
 	assert (await service.get("child")).attempts[-1].effects == ()
 

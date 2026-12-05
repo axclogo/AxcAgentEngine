@@ -1,6 +1,7 @@
 """Hooks 插件 — 声明式规则拦截/转换/日志"""
 
 import ast
+import inspect
 import logging
 import operator
 from pathlib import Path
@@ -70,49 +71,39 @@ class HooksPlugin(BasePlugin):
 					messages = list(messages) + [{"role": "system", "content": content}]
 			if action == "filter_tools":
 				allowed = rule.get("params", {}).get("allowed", [])
-				if allowed and tools:
+				if tools is not None:
 					tools = [t for t in tools if t.get("function", {}).get("name", t.get("name", "")) in allowed]
 		return messages, tools
 
 	async def on_error(self, exec_ctx: "ExecutionContext", error: Exception) -> None:
-		for rule in self._rules:
-			if rule.get("event") != "on_error":
-				continue
-			action = rule.get("action", "")
-			if action == "log":
-				logger.info(f"[hooks:error] {error}")
-			elif action == "notify":
-				self._fire_notify(rule, {"event": "on_error", "error": str(error)})
+		await self._dispatch_event("on_error", {"error": str(error)})
 
 	async def on_plan_created(self, exec_ctx: "ExecutionContext", plan_info: dict) -> None:
-		"""Plan creation event 计划创建事件"""
-		for rule in self._rules:
-			if rule.get("event") != "on_plan_created":
-				continue
-			action = rule.get("action", "")
-			if action == "log":
-				logger.info(f"[hooks:plan_created] {plan_info}")
-			elif action == "notify":
-				self._fire_notify(rule, {"event": "on_plan_created", **(plan_info or {})})
+		await self._dispatch_event("on_plan_created", plan_info)
 
 	async def on_step_completed(self, exec_ctx: "ExecutionContext", step_info: dict) -> None:
-		"""Step completion event 步骤完成事件"""
-		for rule in self._rules:
-			if rule.get("event") != "on_step_completed":
-				continue
-			action = rule.get("action", "")
-			if action == "log":
-				logger.info(f"[hooks:step_completed] {step_info}")
-			elif action == "notify":
-				self._fire_notify(rule, {"event": "on_step_completed", **(step_info or {})})
+		await self._dispatch_event("on_step_completed", step_info)
 
-	def _fire_notify(self, rule: dict, payload: dict) -> None:
-		"""Dispatch a notification action.
-		触发 NOTIFY 动作"""
+	async def _dispatch_event(self, event: str, details: dict) -> None:
+		payload = {**details, "event": event}
+		for rule in self._rules:
+			if rule["event"] != event:
+				continue
+			condition = rule.get("condition", "")
+			if condition and not _safe_eval_condition(condition, payload):
+				continue
+			if rule["action"] == "log":
+				logger.info("[hooks:%s] %s", event, details)
+			else:
+				await self._fire_notify(rule, payload)
+
+	async def _fire_notify(self, rule: dict, payload: dict) -> None:
 		callback = rule.get("params", {}).get("callback")
 		if not callable(callback):
 			raise ConfigError("hooks notify action requires params.callback")
-		callback(payload)
+		result = callback(payload)
+		if inspect.isawaitable(result):
+			await result
 
 	async def post_tool_call(
 		self, exec_ctx: "ExecutionContext", tool_name: str, arguments: dict, result: "ToolOutput", duration_ms: int = 0
@@ -147,11 +138,7 @@ _ALLOWED_TYPES = (str, int, float, bool, list, dict, type(None))
 
 
 def _safe_eval_condition(condition: str, context: dict) -> bool:
-	"""Evaluate a restricted conditional expression.
-	安全求值条件表达式。
-
-	        支持语法：比较（==, !=, <, >, in, not in）、布尔运算（and, or, not）、
-	        字符串方法（startswith, endswith, get）、下标访问和常量。"""
+	"""Evaluate only the supported expression AST. 仅求值已支持的条件表达式语法树。"""
 	if len(condition) > 500:
 		raise ValueError(f"hooks condition is too long: {len(condition)} chars")
 	if not isinstance(context, dict) or any(not isinstance(value, _ALLOWED_TYPES) for value in context.values()):

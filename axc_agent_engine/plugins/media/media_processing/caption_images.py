@@ -1,13 +1,11 @@
 """Font-explicit caption rasterization; no platform font substitution. 显式字体字幕栅格化，不替换平台字体。"""
 
 
-def caption_image(processor, caption, spec, output):
+def caption_image(font_path, caption, spec, output):
 	from PIL import Image, ImageDraw, ImageFont
 
 	style = caption.style or spec.caption_style
-	if style.font_path is None:
-		raise ValueError("Burned captions require an explicit workspace font_path")
-	font = ImageFont.truetype(str(processor._path(style.font_path)), style.font_size)
+	font = ImageFont.truetype(str(font_path), style.font_size)
 	image = Image.new("RGBA", (spec.width, spec.height))
 	draw = ImageDraw.Draw(image)
 	lines = _wrap(caption.text, font, spec.width - 2 * style.margin, style.max_chars)

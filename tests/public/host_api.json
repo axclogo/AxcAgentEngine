@@ -5235,7 +5235,7 @@
           {
             "name": "expected_version",
             "kind": "KEYWORD_ONLY",
-            "type": "int"
+            "type": "None | int"
           },
           {
             "name": "reason",

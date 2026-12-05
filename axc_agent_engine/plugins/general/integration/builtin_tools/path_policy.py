@@ -39,7 +39,7 @@ class BuiltinPathPolicy:
 	def file_entry(self, full_path: str, context: dict[str, Any]) -> dict[str, Any]:
 		workspace = context.get("workspace", "")
 		workspace_real = os.path.realpath(workspace) if workspace else ""
-		full_real = os.path.realpath(full_path)
+		full_real = self.resolve_workspace_path(full_path, context)
 		if workspace_real and (full_real == workspace_real or full_real.startswith(workspace_real + os.sep)):
 			display_path = os.path.relpath(full_real, workspace_real)
 			if display_path == ".":

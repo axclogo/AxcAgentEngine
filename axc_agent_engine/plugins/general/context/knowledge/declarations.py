@@ -29,5 +29,4 @@ TOOL_DECLARATIONS = (
 
 CAPABILITY_DECLARATIONS = (CapabilityDeclaration("knowledge_read", "safe"),)
 
-TOOL_DISPLAY_NAMES = {tool.name: tool.display_name for tool in TOOL_DECLARATIONS}
 TOOL_DESCRIPTIONS = {tool.name: tool.description for tool in TOOL_DECLARATIONS}

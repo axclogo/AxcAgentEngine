@@ -64,10 +64,7 @@ class MessageStore:
 			self._messages[index] = deepcopy(message)
 
 	def append_tool_results(self, results: list) -> None:
-		"""Append tool results to the conversation.
-		把工具执行结果追加到消息列表。
-
-		                成功结果使用 ToolOutput.context_view()，避免 UI 展示内容污染 LLM 上下文。"""
+		"""Append safe tool context via ToolOutput.context_view(). 通过 ToolOutput.context_view() 追加安全工具上下文。"""
 		for r in results:
 			if r.success and r.output:
 				content = r.output.context_view()
@@ -85,18 +82,15 @@ class MessageStore:
 			)
 
 	def snapshot(self) -> int:
-		"""Remember the current history length.
-		返回当前消息数量作为 snapshot 点。"""
+		"""Remember the current history length. 返回当前消息数量作为 snapshot 点。"""
 		return len(self._messages)
 
 	def rollback(self, snapshot: int) -> None:
-		"""Restore the history to its saved length.
-		回滚到指定 snapshot 点。"""
+		"""Restore the history to its saved length. 回滚到指定 snapshot 点。"""
 		self._messages = self._messages[:snapshot]
 
 	def init_system_prompt(self, system_prompt: str) -> None:
-		"""Insert or update the first system message.
-		初始化或更新 system prompt（第一条消息）"""
+		"""Insert or update the first system message. 初始化或更新 system prompt（第一条消息）"""
 		if not system_prompt:
 			return
 		if not self._messages or self._messages[0].get("role") != "system":
@@ -105,8 +99,7 @@ class MessageStore:
 			self._messages[0] = {"role": "system", "content": system_prompt}
 
 	def upsert_plugin_context(self, context: str) -> None:
-		"""Insert or update the plugin context after the system prompt.
-		插入或更新插件上下文（第二条 system 消息）。"""
+		"""Insert or update the plugin context after the system prompt. 插入或更新插件上下文（第二条 system 消息）。"""
 		index = 0
 		for msg in self._messages:
 			if msg.get("role") != "system":

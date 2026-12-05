@@ -11,6 +11,18 @@ async def _run(arguments, context):
 	return ToolOutput.text("ok")
 
 
+def test_repeated_overlay_close_preserves_owner_aliases():
+	owner = ToolRegistry()
+	owner.register(_tool("service.read"))
+	overlay = owner.for_run([_tool("temporary")])
+	overlay.close()
+	overlay.close()
+	assert owner.resolve_name("service_read") == "service.read"
+	assert owner.get("service_read").name == "service.read"
+	assert owner.get("temporary") is None
+	owner.close()
+
+
 def _tool(name, read_only=True):
 	return ToolDefinition(name=name, description=name, display_name=name, is_read_only=read_only, execute=_run)
 

@@ -27,7 +27,7 @@ SAFETY_CONFIG_SCHEMA = config_schema(
 			key="input_sanitize",
 			label="输入清洗",
 			type="boolean",
-			description="是否清洗用户输入中的标签和过长内容。",
+			description="是否清洗用户输入中的标签和表情标记。",
 			label_en="Input sanitize",
 			default=True,
 		),

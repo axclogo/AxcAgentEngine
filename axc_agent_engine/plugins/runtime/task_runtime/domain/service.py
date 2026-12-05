@@ -8,6 +8,7 @@ from pydantic import TypeAdapter, ValidationError
 
 from axc_agent_engine.plugins.runtime.task_runtime.domain.ownership import (
 	check_ancestors,
+	executing_task,
 	lease_for,
 	owned_task,
 	replace_attempt,
@@ -172,8 +173,8 @@ class TaskService:
 		manifest = ContextManifest.model_validate_json(manifest.model_dump_json(warnings=False))
 
 		def apply(tx: TaskTransaction) -> TaskRecord:
-			record = owned_task(tx, lease)
-			if record.status != TaskStatus.RUNNING or record.attempts[-1].manifest is not None:
+			record = executing_task(tx, lease)
+			if record.attempts[-1].manifest is not None:
 				raise TaskConflictError(
 					TaskErrorCode.INVALID_TRANSITION, "Context can be attached once before submission"
 				)
@@ -245,7 +246,7 @@ class TaskService:
 		if lease.scope_id != self.scope_id:
 			raise InvalidTaskError(TaskErrorCode.FORBIDDEN, "Lease belongs to another scope")
 
-	async def cancel(self, task_id: str, expected_version: int, reason: str) -> TaskRecord:
+	async def cancel(self, task_id: str, expected_version: int | None, reason: str) -> TaskRecord:
 		from axc_agent_engine.plugins.runtime.task_runtime.domain.lifecycle import cancel_task
 
 		if not isinstance(reason, str) or not reason.strip():
@@ -257,6 +258,12 @@ class TaskService:
 
 		self.check_scope(lease)
 		return await self.store.transact(self.scope_id, lambda tx: settle_attempt(tx, lease, error, settlement))
+
+	async def cancel_owned(self, lease: TaskLease, reason: str, settlement: SettlementStatus) -> TaskRecord:
+		from axc_agent_engine.plugins.runtime.task_runtime.domain.lifecycle import cancel_owned
+
+		self.check_scope(lease)
+		return await self.store.transact(self.scope_id, lambda tx: cancel_owned(tx, lease, reason, settlement))
 
 	async def recover(self) -> list[TaskRecord]:
 		from axc_agent_engine.plugins.runtime.task_runtime.domain.lifecycle import recover_expired
@@ -391,7 +398,7 @@ def _require_artifact_authority(tx: TaskTransaction, record: TaskRecord, result:
 
 
 def _query_tasks(tx: TaskTransaction, query: TaskQuery) -> TaskPage:
-	items = []
+	items: list[TaskRecord] = []
 	after = query.after
 	while page := tx.select_tasks(tuple(query.statuses), after):
 		for record in page:

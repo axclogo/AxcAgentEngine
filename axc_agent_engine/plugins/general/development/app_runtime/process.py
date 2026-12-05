@@ -11,6 +11,7 @@ class LocalProcessHandle:
 	def __init__(self, process):
 		self._process = process
 		self._closed = False
+		self._termination: asyncio.Task | None = None
 
 	@property
 	def identity(self):
@@ -26,6 +27,19 @@ class LocalProcessHandle:
 	async def terminate(self):
 		if self._closed:
 			return
+		if self._termination is None or self._termination.done():
+			self._termination = asyncio.create_task(self._terminate())
+		cancelled = False
+		while not self._termination.done():
+			try:
+				await asyncio.shield(self._termination)
+			except asyncio.CancelledError:
+				cancelled = True
+		self._termination.result()
+		if cancelled:
+			raise asyncio.CancelledError
+
+	async def _terminate(self):
 		try:
 			os.killpg(self._process.pid, signal.SIGTERM)
 		except ProcessLookupError:

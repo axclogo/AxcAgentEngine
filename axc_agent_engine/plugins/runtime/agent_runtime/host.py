@@ -1,15 +1,8 @@
-"""Engine — Agent template loading and runtime infrastructure.
-中文：Agent 模板加载与运行基础设施。
-
-English: Owns shared services and plugin registry; Agent instances receive
-their own model objects during template instantiation.
-中文：Engine 持有共享服务和插件注册表，Agent 实例在模板实例化时接收自己的模型对象。
-"""
+"""Host-owned services and registry; models bind per Agent instance. 宿主持有服务与注册表；模型按 Agent 实例绑定。"""
 
 from __future__ import annotations
 
 import asyncio
-import logging
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import replace
@@ -65,9 +58,6 @@ if TYPE_CHECKING:
 	from axc_agent_engine.plugins.runtime.task_runtime.contracts import TaskRuntime
 
 
-logger = logging.getLogger(__name__)
-
-
 class AgentConfigLoader:
 	def load(self, yaml_path: str | Path) -> tuple[Path, AgentConfig, str]:
 		if isinstance(yaml_path, str):
@@ -87,10 +77,7 @@ class AgentConfigLoader:
 
 
 class Host:
-	"""Agent 执行引擎。
-
-	English: Agent execution engine used by hosts to load, run, and unload agents.
-	"""
+	"""Agent 执行引擎。 Agent execution engine used by hosts to load, run, and unload agents."""
 
 	def __init__(
 		self,
@@ -176,8 +163,7 @@ class Host:
 		return validate_agent_config(config, self._plugin_registry)
 
 	def load_agent_template(self, yaml_path: str | Path) -> AgentTemplate:
-		"""Load Agent YAML as a reusable template without binding models or plugins.
-		中文：加载 Agent YAML 为可复用模板，不绑定模型或插件。"""
+		"""Load Agent YAML as a reusable template without binding models or plugins. 加载 Agent YAML 为可复用模板，不绑定模型或插件。"""
 		path, config, system_prompt = self._config_loader.load(yaml_path)
 		return AgentTemplate(self, path, config, system_prompt)
 
@@ -373,12 +359,7 @@ class Host:
 
 
 class AgentTemplate:
-	"""Reusable Agent YAML template.
-	中文：可复用的 Agent YAML 模板。
-
-		Plugins and model objects are bound only when instantiate() is called.
-	中文：插件和模型对象只在 instantiate() 调用时绑定。
-	"""
+	"""Reusable YAML template; bind plugins and models on instantiation. 可复用 YAML 模板；实例化时绑定插件与模型。"""
 
 	def __init__(self, engine: Host, path: Path, config: AgentConfig, system_prompt: str) -> None:
 		self._engine = engine

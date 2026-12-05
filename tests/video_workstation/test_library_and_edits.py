@@ -5,7 +5,7 @@ from xml.etree.ElementTree import fromstring
 import pytest
 
 from axc_agent_engine.extensions.errors import StateConflictError
-from axc_agent_engine.plugins.media.media_assets.host import AssetImport
+from axc_agent_engine.plugins.media.media_assets.host import AssetImport, AssetLibraryPort, AssetRecord
 from axc_agent_engine.plugins.media.media_processing.host import (
 	TRANSFORMS,
 	Caption,
@@ -30,7 +30,8 @@ from tests.video_workstation.suite import open_media_suite
 
 async def test_asset_import_retention_revision_search_and_reopen(media_root):
 	async with open_media_suite(media_root) as work:
-		asset = await work.assets.import_file(
+		assert isinstance(work.assets, AssetLibraryPort)
+		asset: AssetRecord = await work.assets.import_file(
 			AssetImport(
 				path="source.mp4",
 				name="Blue clip",

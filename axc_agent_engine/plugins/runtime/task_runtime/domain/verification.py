@@ -3,6 +3,7 @@
 from axc_agent_engine.plugins.runtime.task_runtime.domain.ownership import check_ancestors, owned_task, replace_attempt
 from axc_agent_engine.plugins.runtime.task_runtime.domain.requirements import check_requirements
 from axc_agent_engine.plugins.runtime.task_runtime.domain.state import transition
+from axc_agent_engine.plugins.runtime.task_runtime.domain.submissions import require_children
 from axc_agent_engine.plugins.runtime.task_runtime.errors import InvalidTaskError, TaskConflictError, TaskErrorCode
 from axc_agent_engine.plugins.runtime.task_runtime.models import (
 	SettlementStatus,
@@ -39,7 +40,7 @@ def finish_verification(tx: TaskTransaction, lease: TaskLease, checks: tuple[Ver
 	_validate_checks(record, checks, result)
 	passed = all(check.passed for check in checks) and not result.unfulfilled_requirements
 	if passed:
-		_require_children(tx, record)
+		require_children(tx, record)
 		status = TaskStatus.ACCEPTED
 	else:
 		cancel_children(tx, lease.task_id)
@@ -83,9 +84,3 @@ def _validate_checks(record: TaskRecord, checks: tuple[VerificationRecord, ...],
 			raise TaskConflictError(TaskErrorCode.REVISION_CONFLICT, "Evidence refers to different result or contract")
 		if any(ref.scope_id != record.contract.scope_id for ref in check.evidence):
 			raise InvalidTaskError(TaskErrorCode.FORBIDDEN, "Evidence belongs to another scope")
-
-
-def _require_children(tx: TaskTransaction, record: TaskRecord) -> None:
-	from axc_agent_engine.plugins.runtime.task_runtime.domain.submissions import require_children
-
-	require_children(tx, record)

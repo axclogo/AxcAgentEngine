@@ -21,12 +21,10 @@ class PORGraphState:
 	finalized: bool = False
 	should_continue: bool = False
 	resume_state: dict | None = None
-	final_content: str = ""
 	error: str = ""
 	node_error: Exception | None = None
 
 
 @dataclass
 class PORGraphResult:
-	final_content: str = ""
 	error: str = ""

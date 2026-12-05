@@ -29,8 +29,8 @@ def _document(spec):
 		)
 		position += duration
 	tracks = tuple(MediaTrack(id=kind, kind=kind) for kind in ("video", "image"))
-	clips = tuple(clip.model_copy(update={"track_id": clip.kind}) for clip in clips)
-	return Timeline(tracks=tracks, clips=clips, duration=spec.duration)
+	layers = tuple(clip.model_copy(update={"track_id": clip.kind}) for clip in clips)
+	return Timeline(tracks=tracks, clips=layers, duration=spec.duration)
 
 
 async def _normalize(processor, clip, spec, work):
@@ -38,7 +38,7 @@ async def _normalize(processor, clip, spec, work):
 	info = await processor._probe(processor._path(clip.source))
 	if clip.kind == "image":
 		output = work / f"layer-{len(list(work.iterdir()))}.png"
-		await _cpu(_still_layer, info.path, clip, spec, output)
+		await _cpu(processor, _still_layer, info.path, clip, spec, output)
 		return output
 	source = _render_clip(clip)
 	if clip.kind == "audio":
@@ -151,8 +151,10 @@ async def _caption_layer(processor, caption, spec, work, original=None):
 			update={"width": original.placement.width or spec.width, "height": original.placement.height or spec.height}
 		)
 	)
-	await _cpu(caption_image, processor, caption, local, path)
 	style = caption.style or spec.caption_style
+	if style.font_path is None:
+		raise ValueError("Burned captions require an explicit workspace font_path")
+	await _cpu(processor, caption_image, processor._path(style.font_path), caption, local, path)
 	duration = caption.end - caption.start
 	clip = TimelineClip(
 		id=path.stem,

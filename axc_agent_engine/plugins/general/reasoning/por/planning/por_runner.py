@@ -1,9 +1,4 @@
-"""POR runner — Plan-Observe-Replan 执行子流程。
-
-执行 LLM 创建的多步骤计划。每个步骤运行一个子 ReAct 循环。
-并行步骤使用隔离的子 MessageStore/ExecutionContext，避免竞态。
-串行步骤共享主 MessageStore，保证上下文连续。
-"""
+"""Run planned ReAct steps; isolate parallel state, share serial history. 执行计划中的 ReAct 步骤；并行隔离，串行共享历史。"""
 
 import asyncio
 from collections.abc import AsyncIterator
@@ -17,10 +12,8 @@ from axc_agent_engine.extensions.schema import StepStatus
 from axc_agent_engine.extensions.strategy import ReActTurnResult
 from axc_agent_engine.plugin_support.streams import cancel_all_and_wait, managed_stream
 from axc_agent_engine.plugins.general.reasoning.por.planning.checkpointing import (
-	PlanCheckpointCursor,
 	plan_from_state,
 	plan_to_state,
-	save_plan_checkpoint,
 )
 from axc_agent_engine.plugins.general.reasoning.por.planning.events import por_visible_event
 from axc_agent_engine.plugins.general.reasoning.por.planning.graph_runtime import PORGraphRuntime
@@ -66,9 +59,7 @@ class StepRunner:
 		self.continuations: dict[str, dict] = {}
 		from axc_agent_engine.extensions.runtime_services import REACT_STEP_FACTORY
 
-		self._step_factory = (
-			runtime.step_factory if runtime.step_factory is not None else self._ctx.services.require(REACT_STEP_FACTORY)
-		)
+		self._step_factory = self._ctx.services.require(REACT_STEP_FACTORY)
 		self._shared_kernel = self._step_factory(
 			llm_caller=self._llm,
 			registry=self._registry,
@@ -266,7 +257,7 @@ class PORExecutionService:
 		if await self._apply_input(state):
 			return
 		if phase == "step_failed" or failed_id is not None:
-			cursor = snapshot.get("cursor", {}).get("current_step_id", snapshot.get("current_step_id"))
+			cursor = snapshot["cursor"]["current_step_id"]
 			step_id = _checkpoint_step_id(failed_id if failed_id is not None else cursor)
 			if step_id is None or not any(step.step_id == step_id for step in state.plan.steps):
 				state.error = "Failed POR checkpoint requires its failed step ID"
@@ -427,7 +418,7 @@ class PORExecutionService:
 		state.should_continue = True
 
 	async def finalize_plan(self, state: PORGraphState) -> PORGraphResult:
-		return PORGraphResult(final_content=state.final_content, error=state.error)
+		return PORGraphResult(error=state.error)
 
 	async def _execute_parallel(self, state: PORGraphState) -> None:
 		"""Isolate each parallel step's messages and counters. 隔离并行步骤的消息与计数，避免竞态。"""
@@ -468,13 +459,11 @@ class PORExecutionService:
 			await cancel_all_and_wait(tasks)
 
 	async def _execute_step_isolated(self, step: PlanStep) -> StepExecutionResult:
-		"""Execute a step with its own history and context.
-		使用隔离的 MessageStore 和 ExecutionContext 执行单个步骤。"""
+		"""Execute a step with its own history and context. 使用隔离的 MessageStore 和 ExecutionContext 执行单个步骤。"""
 		return await self._step_runner.run_isolated(self._plan, step)
 
 	async def _handle_step_result(self, step: PlanStep, step_result: str) -> tuple[Event, bool]:
-		"""Observe a result and update the plan.
-		处理步骤结果：observe → mark → replan，返回 (event, goal_achieved)。"""
+		"""Observe a result and update the plan. 处理步骤结果：observe → mark → replan，返回 (event, goal_achieved)。"""
 		remaining = get_remaining_count(self._plan)
 		observation = await observe_step(
 			plan_goal=self._plan.goal,
@@ -515,11 +504,7 @@ class PORExecutionService:
 		await self._save_plan_checkpoint(CheckpointStatus.RUNNING, current_step_id=failed_step_id, phase="replan")
 
 	async def _execute_single_step(self, step: PlanStep) -> tuple[str, list[Event]]:
-		"""Run the bounded model loop for one step.
-		执行单个步骤（子 ReAct 循环），返回 (result, intermediate events)。
-
-		                设计：步骤消息有意累积在共享 MessageStore 中。后续步骤需要前置步骤上下文
-		                （工具结果、中间推理）来做决策，因此不要隔离串行步骤消息。"""
+		"""Run a bounded step, retaining serial history; return result and events. 限定单步执行，保留串行历史，返回结果与事件。"""
 		if str(step.step_id) in self._step_runner.continuations:
 			output = await self._step_runner.run_isolated(self._plan, step)
 			self._step_runner.merge(output)
@@ -536,7 +521,9 @@ class PORExecutionService:
 		history.append({"role": "user", "content": "请根据计划执行结果给出最终摘要。\n" + "\n".join(summary_parts)})
 		messages = await self._pm.transform_messages(history, self._ctx, "")
 		message, _ = await self._llm.call(self._ctx, messages, None)
-		content = message.get("content", "") or "\n".join(summary_parts)
+		content = message.get("content")
+		if not isinstance(content, str) or not content.strip():
+			raise ValueError("POR final summary must be nonempty text")
 		self._messages.append({"role": "assistant", "content": content})
 		await self._pm.on_round_end(self._ctx, user_message, content, [])
 		await self._save_plan_checkpoint(CheckpointStatus.COMPLETED, phase="finalize", metadata={"summary": content})
@@ -576,19 +563,6 @@ class PORExecutionService:
 				fields["settled_step"] = current_step_id
 			await self._checkpoint("por", status, fields)
 			return
-		run_id = self._ctx.state.metadata.get("run_id", "")
-		store = self._ctx.services.checkpoint_store
-		if store is None or not run_id:
-			return
-		last = await store.find_latest_checkpoint(run_id)
-		sequence = last.sequence + 1 if last else 1
-		await save_plan_checkpoint(
-			store=store,
-			plan=self._plan,
-			status=status,
-			metadata={"phase": phase, **(metadata or {})},
-			cursor=PlanCheckpointCursor(run_id=run_id, sequence=sequence, current_step_id=current_step_id),
-		)
 
 
 class PORRunner:
@@ -599,8 +573,7 @@ class PORRunner:
 		self._graph_runtime = PORGraphRuntime(self._service)
 
 	def run(self, plan: Plan, user_message: str) -> AsyncIterator[Event]:
-		"""Execute a prepared plan.
-		使用预先构建的 Plan 执行 POR 流程。"""
+		"""Execute a prepared plan. 使用预先构建的 Plan 执行 POR 流程。"""
 		return self._graph_runtime.run(plan, user_message)
 
 	async def run_from_checkpoint_state(
@@ -613,9 +586,7 @@ class PORRunner:
 		if not plan:
 			yield Event.error(f"No POR checkpoint found for run_id={run_id}")
 			return
-		current_step_id = _checkpoint_step_id(
-			checkpoint_state.get("cursor", {}).get("current_step_id", checkpoint_state.get("current_step_id"))
-		)
+		current_step_id = _checkpoint_step_id(checkpoint_state["cursor"]["current_step_id"])
 		for step in plan.steps:
 			if step.status == StepStatus.RUNNING:
 				step.status = StepStatus.PENDING
@@ -642,9 +613,6 @@ class PORRunner:
 
 
 def _checkpoint_step_id(value) -> int | None:
-	if value is None:
-		return None
-	try:
-		return int(value)
-	except (TypeError, ValueError):
-		return None
+	if value is not None and type(value) is not int:
+		raise ValueError("POR checkpoint step ID must be an integer or None")
+	return value

@@ -120,7 +120,6 @@ async def test_por_service_announce_select_execute_and_finalize_edges(monkeypatc
 		user_message="user",
 		step_result="",
 		goal_achieved=False,
-		final_content="",
 	)
 
 	state.emit = state.events.append
@@ -207,21 +206,17 @@ async def test_por_runner_resume_invalid_and_running_step_reset(monkeypatch):
 	assert captured["resume_state"] == checkpoint
 	assert captured["plan"].steps[0].status == StepStatus.PENDING
 	assert _checkpoint_step_id(None) is None
-	assert _checkpoint_step_id("bad") is None
-	assert _checkpoint_step_id("7") == 7
+	assert _checkpoint_step_id(7) == 7
+	for invalid in ("bad", "7", True, 1.5):
+		with pytest.raises(ValueError, match="step ID"):
+			_checkpoint_step_id(invalid)
 
 
-@pytest.mark.asyncio
-async def test_por_save_plan_checkpoint_propagates_store_errors():
-	class BadStore(InMemoryCheckpointStore):
-		async def save_checkpoint(self, checkpoint):
-			raise RuntimeError("disk full")
-
-	ctx = ExecutionContext(services=ExecutionServices(checkpoint_store=BadStore()))
-	ctx.state.metadata["run_id"] = "bad-store"
-	service = PORExecutionService(_runtime(ctx))
+async def test_por_save_plan_checkpoint_propagates_callback_errors():
+	runtime = _runtime()
+	runtime.checkpoint = AsyncMock(side_effect=RuntimeError("disk full"))
+	service = PORExecutionService(runtime)
 	service._plan = Plan(goal="goal", steps=[PlanStep(step_id=1, description="a")])
-
 	with pytest.raises(RuntimeError, match="disk full"):
 		await service._save_plan_checkpoint(CheckpointStatus.RUNNING, current_step_id=1, phase="x")
 
@@ -263,22 +258,29 @@ async def test_blocked_plan_cannot_report_success_or_request_summary():
 	runtime.llm_caller.call.assert_not_awaited()
 
 
-async def test_standalone_por_persists_final_summary_before_delivery():
-	store = InMemoryCheckpointStore()
-	ctx = ExecutionContext(services=ExecutionServices(checkpoint_store=store))
-	ctx.state.metadata["run_id"] = "standalone"
-	runtime = _runtime(ctx)
+async def test_por_saves_final_summary_through_runtime_callback_before_delivery():
+	runtime = _runtime()
+	runtime.checkpoint = AsyncMock()
 	runtime.llm_caller.call = AsyncMock(return_value=({"content": "ready"}, []))
 	service = PORExecutionService(runtime)
 	service._plan = Plan("project", [PlanStep(9, "done", status=StepStatus.DONE)])
-	await service._save_plan_checkpoint(CheckpointStatus.RUNNING, 9, "step_done")
 	async for event in service._finalize_plan("project"):
-		saved = await store.find_latest_checkpoint("standalone")
-		assert saved.sequence == 2 and saved.state["phase"] == "finalize"
-		assert saved.state["metadata"]["summary"] == event.content == "ready"
+		kind, status, fields = runtime.checkpoint.call_args.args
+		assert kind == "por" and status == CheckpointStatus.COMPLETED
+		assert fields["strategy_state"]["metadata"]["summary"] == event.content == "ready"
 	runner = PORRunner(_runtime())
-	replay = [event async for event in runner.run_from_checkpoint_state(saved.state, "project")]
+	replay = [event async for event in runner.run_from_checkpoint_state(fields["strategy_state"], "project")]
 	assert replay[-1].type == EventType.DONE and replay[-1].content == "ready"
+
+
+@pytest.mark.parametrize("content", [None, "", "   "])
+async def test_empty_final_summary_is_an_error(content):
+	runtime = _runtime()
+	runtime.llm_caller.call = AsyncMock(return_value=({"content": content}, []))
+	service = PORExecutionService(runtime)
+	service._plan = Plan("project", [PlanStep(1, "done", status=StepStatus.DONE)])
+	with pytest.raises(ValueError, match="nonempty text"):
+		[event async for event in service._finalize_plan("project")]
 
 
 async def test_parallel_success_checkpoint_remembers_sibling_failure():

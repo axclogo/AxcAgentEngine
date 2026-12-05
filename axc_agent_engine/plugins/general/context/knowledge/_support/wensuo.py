@@ -15,6 +15,8 @@ from .wensuo_mapping import search_options, search_response
 class WenSuoKnowledgeIndex:
 	"""Create, query and close the factory resource on one worker. 在单个工作线程创建、查询和关闭工厂资源。"""
 
+	mode = "WenSuo-BGE"
+
 	def __init__(self, factory: Callable[[], Any], *, max_pending: int = 8) -> None:
 		if not callable(factory):
 			raise TypeError("factory must create an axc_wensuo.KnowledgeBase")
@@ -42,6 +44,8 @@ class WenSuoKnowledgeIndex:
 	def _resource(self) -> Any:
 		if self._kb is None:
 			self._kb = self._factory()
+		if not self._kb.config.dense.enabled:
+			raise ValueError("WenSuo-BGE requires dense.enabled=true; select External-Embedding for another model")
 		return self._kb
 
 	async def search_with_trace(

@@ -16,8 +16,7 @@ logger = logging.getLogger(__name__)
 
 
 def create_app(host: Host, models: AgentModels, agents_dir: str | None = None) -> FastAPI:
-	"""Create the FastAPI application.
-	创建 FastAPI 应用"""
+	"""Create the FastAPI application. 创建 FastAPI 应用"""
 	from fastapi import FastAPI
 	from fastapi.responses import JSONResponse
 	from starlette.requests import Request

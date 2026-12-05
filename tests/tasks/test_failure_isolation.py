@@ -83,9 +83,12 @@ async def test_workers_resolve_cold_agents_and_continue_after_recorded_task_fail
 	worker = asyncio.create_task(host.tasks.run_workers(poll_interval_seconds=0.01))
 	try:
 		async with asyncio.timeout(3):
-			while (await host.tasks.get_task("z-good")).status != TaskStatus.ACCEPTED or (
-				await host.tasks.get_task("a-bad")
-			).status != TaskStatus.BLOCKED:
+			# Durable outcomes precede consumer cleanup. 持久结论可能早于消费者清理完成。
+			while (
+				(await host.tasks.get_task("z-good")).status != TaskStatus.ACCEPTED
+				or (await host.tasks.get_task("a-bad")).status != TaskStatus.BLOCKED
+				or host.tasks._running
+			):
 				if worker.done():
 					await worker
 				await asyncio.sleep(0.01)

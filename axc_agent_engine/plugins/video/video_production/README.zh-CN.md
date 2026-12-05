@@ -16,9 +16,7 @@ Agent 工具还需显式配置 `runtime.allowed_capabilities`，只授予所需�
 
 独立任务验收由宿主把 `production_verifier(production, processing)` 和 `PRODUCTION_RULE_SCHEMA` 注册到现有 `VerifierRegistry`。从宿主持有的子作用域取得两个服务，验收期间保留借用，宿主关闭前释放。候选结果必须精确为 `{ "production_id": "...", "sha256": "..." }`；验收规则固定制作 ID 和 `require_semantic`。验收器重新探测实际文件，通过任务验收记录持久化证据；不会自动把 MP4 归档到任务产物库，文件保留或发布由宿主显式负责。见 [任务验收测试](../../../../tests/video_workstation/test_task_acceptance.py)。
 
-生成明确失败或取消会把制作记为 `failed` 并抛错；其他运行错误保留中断阶段，等待显式修复。Agent 的 `advance` 不开放宿主专用渲染核对/重试权限。真实供应商及语义模型验收仍需 B 项目资源。
-
-[主体及其他插件评估提示词](INTEGRATION_REVIEW.txt) 用于独立评估流程，不代表已经批准执行跨模块改动。
+生成明确失败或取消会把制作记为 `failed` 并抛错；其他运行错误保留中断阶段，等待显式修复。Agent 的 `advance` 不开放宿主专用渲染核对/重试权限。真实供应商及语义模型验收仍需 真实宿主资源。
 
 每次推进只创建一个被调用方等待的请求任务，串行执行；取消制作会先取消并等待当前请求，再核对远程作业取消结果。宿主关闭通过作用域 before_close 停止请求并拒绝新写入，不关闭宿主的数据库、供应商或媒体处理器。
 
@@ -53,10 +51,16 @@ EO 已由 task_runtime 提供：`submit_task_result` 只提交候选，独立验
 | video_creative | 用已选引擎模型生成提示词、分镜、素材描述和字幕译文草稿 |
 | video_production | 固定版本制作、独立审查及现有任务验收器 |
 
-装配与关闭顺序见[公开宿主样例](../../../../tests/video_workstation/suite.py)；行为注册见[完整工具装配测试](../../../../tests/video_workstation/test_batches_creative.py)。样例供应商只供离线验证，生产必须替换为真实宿主服务。无需在普通 Agent 或 A 项目启用这些插件。
+装配与关闭顺序见[公开宿主样例](../../../../tests/video_workstation/suite.py)；行为注册见[完整工具装配测试](../../../../tests/video_workstation/test_batches_creative.py)。样例供应商只供离线验证，生产必须替换为真实宿主服务。不涉及媒体流程的宿主无需启用这些插件。
 
 `edit_timeline` 渲染时将素材 ID 解析为固定版本路径；生成制作检查镜头提示词、参考素材及首尾帧角色，提交收费请求前核对这些素材哈希。审查 brief 包含固定项目的剧本、风格、分镜与编辑要求，不只传剧本一句话。`ProductionSpec.subtitle_mode/caption_style` 明确选择软字幕或烧录；位置、音轨和文本样式以编辑文档为准。
 
 参考 [BeefTV 固定版本](https://github.com/glanderness/BeefTV/tree/5b748ef074b122ef331e1efc851b4bafa117e59d) 的 features、storyboard-operations、timeline-to-ffmpeg、timeline-canonical-plan、timeline-fcpxml 及 render_hang_regression_test：本地媒体、分镜、时间线、复用配方、素材库和工程归档均有对应实现。持续推进使用配方/制作记录，EO/POR/ReAct 仍属于现有引擎。
 
-真实图片/视频生成、ASR/TTS、超分、擦除、匿名化、深度、多视角需要供应商适配器；当前请求与持久流程不等于已经提供这些算法。真实语义审片同样需要宿主服务。已有模型选择继续复用，公共异步媒体与多模态调用缺口走[独立评估](INTEGRATION_REVIEW.txt)。界面、账户、云素材/Eagle 连接和交互 3D 视图归宿主，不能把插件称为已经交付整个参考应用。FCPXML 交换范围见媒体处理文档；完整渲染数据由归档 JSON 保留。
+真实图片/视频生成、ASR/TTS、超分、擦除、匿名化、深度、多视角需要供应商适配器；当前请求与持久流程不等于已经提供这些算法。真实语义审片同样需要宿主服务。继续复用已有模型选择及公开供应商契约。界面、账户、云素材/Eagle 连接和交互 3D 视图归宿主，不能把插件称为已经交付整个参考应用。FCPXML 交换范围见媒体处理文档；完整渲染数据由归档 JSON 保留。
+
+## 宿主接入要求
+
+真实供应商适配器必须实现所选操作，跨重启保留原始幂等键，并报告真实取消状态和累计费用。输出须完整下载到宿主工作区后才能声明本地完成；远程 URL 不是本地文件。回执未知不得触发再次收费提交。所选参考角色和模型能力必须传到供应商 API。凭据、外部客户端及产物发布仍归宿主。
+
+语义审查器必须实际读取证据，并使用具备相应能力的模型或服务；辅助文本模型接口本身不编码图片或音频。真实供应商质量、语义审片和原生剪辑软件导入需要使用真实资源单独验收，确定性样例仅验证运行流程。

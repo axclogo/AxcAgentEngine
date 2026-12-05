@@ -1,5 +1,8 @@
 """Typed Agent tools with explicit mutation semantics. 带明确变更语义的类型化 Agent 工具。"""
 
+from collections.abc import Callable
+from typing import Any
+
 from pydantic import BaseModel, ConfigDict
 
 from axc_agent_engine.extensions.declarations import CapabilityDeclaration, ToolDeclaration
@@ -73,28 +76,28 @@ def tools(service):
 	async def prepare(arguments, context):
 		request = PrepareRequest.model_validate(arguments)
 		result = service.prepare(request.spec)
-		payload = result.model_dump(mode="json") if isinstance(result, BaseModel) else list(result)
+		payload = result.model_dump(mode="json")
 		return ToolOutput(content=payload, content_type="json")
 
 	async def read(arguments, context):
 		request = ReadRequest.model_validate(arguments)
 		result = service.read(request.production_id)
-		payload = result.model_dump(mode="json") if isinstance(result, BaseModel) else list(result)
+		payload = result.model_dump(mode="json")
 		return ToolOutput(content=payload, content_type="json")
 
 	async def advance(arguments, context):
 		request = AdvanceRequest.model_validate(arguments)
 		result = await service.advance(request.production_id)
-		payload = result.model_dump(mode="json") if isinstance(result, BaseModel) else list(result)
+		payload = result.model_dump(mode="json")
 		return ToolOutput(content=payload, content_type="json")
 
 	async def cancel(arguments, context):
 		request = CancelRequest.model_validate(arguments)
 		result = await service.cancel(request.production_id)
-		payload = result.model_dump(mode="json") if isinstance(result, BaseModel) else list(result)
+		payload = result.model_dump(mode="json")
 		return ToolOutput(content=payload, content_type="json")
 
-	bindings = (
+	bindings: tuple[tuple[Callable[..., Any], type[BaseModel], bool], ...] = (
 		(prepare, PrepareRequest, False),
 		(read, ReadRequest, True),
 		(advance, AdvanceRequest, False),

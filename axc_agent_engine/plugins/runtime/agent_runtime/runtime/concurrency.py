@@ -1,8 +1,4 @@
-"""Concurrency primitives for engine-level backpressure.
-
-These utilities protect the Agent runtime itself. Transport-level policies such
-as per-WebSocket limits still belong to the host.
-引擎背压使用的并发控制接口。"""
+"""Agent backpressure; transport limits remain host-owned. Agent 背压；传输层限流仍由宿主负责。"""
 
 from __future__ import annotations
 
@@ -14,12 +10,7 @@ from axc_agent_engine.plugin_support.concurrency import ExecutionLimiter
 
 
 class SessionExecutionGate:
-	"""Per-session execution gate.
-
-		By default each session runs one turn at a time. Different session IDs do not
-		block each other. Empty session IDs are treated as stateless and bypassed.
-
-	按会话控制执行互斥。"""
+	"""Serialize each named session; distinct or empty IDs do not block. 同一命名会话串行；不同或空会话不互斥。"""
 
 	def __init__(self, max_per_session: int = 1, queue_timeout: float = 0.0) -> None:
 		self._max_per_session = max(0, int(max_per_session or 0))

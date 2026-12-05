@@ -1,5 +1,4 @@
-"""Plugin configuration schema models.
-中文：插件配置 Schema 模型。"""
+"""Plugin configuration schema models. 插件配置 Schema 模型。"""
 
 from __future__ import annotations
 
@@ -13,8 +12,7 @@ PluginConfigFieldType = Literal["string", "integer", "number", "boolean", "objec
 
 
 class PluginConfigField(BaseModel):
-	"""One plugin YAML field descriptor.
-	中文：单个插件 YAML 字段描述。"""
+	"""One plugin YAML field descriptor. 单个插件 YAML 字段描述。"""
 
 	key: str
 	label: str = ""
@@ -30,8 +28,7 @@ class PluginConfigField(BaseModel):
 
 
 class PluginConfigSchema(BaseModel):
-	"""Structured schema declared by a plugin.
-	中文：插件声明的结构化配置 Schema。"""
+	"""Structured schema declared by a plugin. 插件声明的结构化配置 Schema。"""
 
 	plugin_name: str = ""
 	display_name: str = ""
@@ -48,8 +45,7 @@ def config_schema(
 	*,
 	display_name_en: str = "",
 ) -> PluginConfigSchema:
-	"""Build a plugin-level schema descriptor.
-	中文：构建插件级配置 Schema 描述。"""
+	"""Build a plugin-level schema descriptor. 构建插件级配置 Schema 描述。"""
 	return PluginConfigSchema(
 		plugin_name=plugin_name,
 		display_name=display_name,
@@ -65,8 +61,7 @@ def normalize_plugin_config_schema(
 	plugin_name: str,
 	display_name: str = "",
 ) -> PluginConfigSchema:
-	"""Normalize a declared schema and add shared fields.
-	中文：规范化插件声明 Schema 并补充通用字段。"""
+	"""Normalize a declared schema and add shared fields. 规范化插件声明 Schema 并补充通用字段。"""
 	if raw_schema is None:
 		raise ValueError(f"Plugin {plugin_name} must declare config_schema")
 	schema = (
@@ -85,16 +80,14 @@ def normalize_plugin_config_schema(
 
 
 def validate_plugin_config(plugin_name: str, config: dict[str, Any], schema: PluginConfigSchema) -> None:
-	"""Strictly validate plugin YAML against declared schema.
-	中文：按插件声明 Schema 严格校验 YAML 配置。"""
+	"""Strictly validate plugin YAML against declared schema. 按插件声明 Schema 严格校验 YAML 配置。"""
 	if not isinstance(config, dict):
 		raise ConfigError(f"Plugin {plugin_name} config must be an object")
 	_validate_object(config, schema.fields, f"plugins.{plugin_name}")
 
 
 def _with_common_fields(fields: list[PluginConfigField]) -> list[PluginConfigField]:
-	"""Add shared plugin fields unless already declared.
-	中文：补充插件通用字段，已有声明则保留。"""
+	"""Add shared plugin fields unless already declared. 补充插件通用字段，已有声明则保留。"""
 	by_key = {field.key for field in fields}
 	common = []
 	if "enabled" not in by_key:

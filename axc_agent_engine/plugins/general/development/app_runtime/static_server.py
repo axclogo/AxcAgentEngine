@@ -8,7 +8,13 @@ from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 
+class StaticServer(HTTPServer):
+	source_root: Path
+
+
 class StaticHandler(BaseHTTPRequestHandler):
+	server: StaticServer
+
 	def log_message(self, format, *args):
 		print(format % args, flush=True)
 
@@ -22,7 +28,7 @@ class StaticHandler(BaseHTTPRequestHandler):
 		root = self.server.source_root
 		path = (root / unquote(urlsplit(self.path).path).lstrip("/")).resolve()
 		if path.is_dir():
-			path /= "index.html"
+			path = (path / "index.html").resolve()
 		if not path.is_relative_to(root) or not path.is_file():
 			self.send_error(404)
 			return
@@ -56,6 +62,8 @@ class StaticHandler(BaseHTTPRequestHandler):
 				remaining = end - start + 1
 				while remaining > 0:
 					chunk = stream.read(min(65536, remaining))
+					if not chunk:
+						raise EOFError("Preview file changed while being served")
 					self.wfile.write(chunk)
 					remaining -= len(chunk)
 
@@ -68,7 +76,7 @@ def main():
 	root = Path(args.directory).resolve(strict=True)
 	if not root.is_dir():
 		raise NotADirectoryError(root)
-	with HTTPServer(("127.0.0.1", args.port), StaticHandler) as server:
+	with StaticServer(("127.0.0.1", args.port), StaticHandler) as server:
 		server.source_root = root
 		print(f"AXC_READY:{server.server_port}", flush=True)
 		server.serve_forever(poll_interval=0.2)

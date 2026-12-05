@@ -1,6 +1,4 @@
-"""Storage protocols used by the engine without requiring external
-storage dependencies.
-存储 Protocol 定义 — 引擎零外部存储依赖。"""
+"""Storage protocols used by the engine without requiring external storage dependencies. 存储 Protocol 定义 — 引擎零外部存储依赖。"""
 
 from __future__ import annotations
 
@@ -26,8 +24,7 @@ __all__ = [
 
 @runtime_checkable
 class KVStore(Protocol):
-	"""Generic key-value storage protocol.
-	通用键值存储。"""
+	"""Generic key-value storage protocol. 通用键值存储。"""
 
 	async def get_value(self, key: str) -> dict[str, Any]: ...
 	async def find_value(self, key: str) -> dict[str, Any] | None: ...
@@ -38,8 +35,7 @@ class KVStore(Protocol):
 
 @runtime_checkable
 class MessagePersistence(Protocol):
-	"""Session message persistence isolated by an internal scope ID.
-	按内部作用域隔离的会话消息持久化。"""
+	"""Session message persistence isolated by an internal scope ID. 按内部作用域隔离的会话消息持久化。"""
 
 	async def save(self, scope_id: str, session_id: str, messages: list[dict[str, Any]]) -> None: ...
 	async def load(self, scope_id: str, session_id: str) -> list[dict[str, Any]]: ...
@@ -49,8 +45,7 @@ class MessagePersistence(Protocol):
 
 @runtime_checkable
 class SpanStore(Protocol):
-	"""Trace span storage protocol.
-	链路追踪 span 存储。"""
+	"""Trace span storage protocol. 链路追踪 span 存储。"""
 
 	async def save_span(self, span: dict[str, Any]) -> None: ...
 	async def query_by_trace(self, trace_id: str) -> list[dict[str, Any]]: ...
@@ -68,8 +63,7 @@ class VectorSearchMatch(TypedDict):
 
 @runtime_checkable
 class VectorStore(Protocol):
-	"""Vector storage protocol.
-	向量存储接口。"""
+	"""Vector storage protocol. 向量存储接口。"""
 
 	async def add(
 		self, texts: list[str], embeddings: list[list[float]], metadata: list[dict[str, Any]]
@@ -80,10 +74,7 @@ class VectorStore(Protocol):
 
 @runtime_checkable
 class MessageBus(Protocol):
-	"""Agent 间异步通信。
-
-	English: Asynchronous message bus protocol between agents.
-	"""
+	"""Agent 间异步通信。 Asynchronous message bus protocol between agents."""
 
 	async def publish(self, channel: str, message: dict[str, Any]) -> None: ...
 	async def subscribe(self, channel: str) -> AsyncIterator[dict[str, Any]]: ...

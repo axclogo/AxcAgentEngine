@@ -1,6 +1,4 @@
-"""RedBlueScheduler — 红蓝对抗调度。
-RedBlueScheduler — red-blue adversarial scheduling.
-"""
+"""RedBlueScheduler — 红蓝对抗调度。 RedBlueScheduler — red-blue adversarial scheduling."""
 
 from __future__ import annotations
 
@@ -11,8 +9,7 @@ if TYPE_CHECKING:
 
 
 class RedBlueScheduler:
-	"""Alternates red and blue speakers, with a judge turn every N rounds.
-	红方和蓝方交替发言，每 N 轮裁判发言。"""
+	"""Alternates red and blue speakers, with a judge turn every N rounds. 红方和蓝方交替发言，每 N 轮裁判发言。"""
 
 	def __init__(self, agents: list, persona: dict[str, dict] | None = None, judge_interval: int = 3) -> None:
 		persona = persona or {}
@@ -41,8 +38,7 @@ class RedBlueScheduler:
 		self._judge_interval = judge_interval
 
 	def steps_per_round(self, agents: list) -> int:
-		"""Red plus blue equals two steps per round.
-		红 + 蓝 = 2 步 = 1 轮。"""
+		"""Red plus blue equals two steps per round. 红 + 蓝 = 2 步 = 1 轮。"""
 		return 2
 
 	def select_speakers(self, ctx: SharedContext, agents: list, step: int) -> list:
