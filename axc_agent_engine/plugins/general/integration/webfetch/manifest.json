@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "webfetch",
+  "name": "网页抓取",
+  "description": "Fetch HTTP and HTTPS content as text, Markdown, or raw HTML with SSRF checks.",
+  "version": "1.0.0",
+  "entrypoints": {
+    "behavior": {
+      "id": "webfetch",
+      "dependencies": [],
+      "provides": [],
+      "requires": []
+    }
+  }
+}

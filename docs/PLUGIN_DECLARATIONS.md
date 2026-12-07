@@ -254,6 +254,18 @@ channel.reply_to_request(request_id, reply=QuestionReply(answer="选择第二项
 
 工具声明：无固定工具。
 
+## webfetch（网页抓取）
+
+能力声明：`webfetch_read` → **moderate**。
+
+| 工具名 | 中文显示名 | 工具 capability | 工具 risk_level |
+| --- | --- | --- | --- |
+| `webfetch` | 抓取网页 | `webfetch_read` | safe |
+
+`webfetch` 只接受 HTTP/HTTPS GET，支持 `text`、`markdown`、`html` 三种输出；每次重定向都重新执行共享 SSRF
+策略。大正文在宿主提供 ArtifactStore 且已激活 `artifact_read` 或 `artifact_page` 时外部化，并返回 `artifact_id`；
+否则工具明确失败，不将大正文内联。HTML 转换需要 `webfetch` 可选安装项。
+
 ## memory（记忆系统）
 
 能力声明：`memory_delete` → **safe**；`memory_read` → **safe**；`memory_write` → **safe**。

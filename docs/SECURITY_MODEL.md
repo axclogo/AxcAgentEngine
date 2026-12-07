@@ -71,7 +71,8 @@ Firecracker, or a platform sandbox.
 ## HTTP Requests
 
 Built-in HTTP tools reject local, private, link-local, reserved, and metadata
-addresses. Hosts should still add explicit network allowlists for production.
+addresses. `webfetch` uses the same policy and revalidates every redirect target
+before following it. Hosts should still add explicit network allowlists for production.
 
 ## MCP
 

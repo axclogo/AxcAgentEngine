@@ -15,6 +15,7 @@ from axc_agent_engine.plugins.general.integration.builtin_tools.plugin import Bu
 from axc_agent_engine.plugins.general.integration.hooks.plugin import HooksPlugin
 from axc_agent_engine.plugins.general.integration.mcp.plugin import MCPPlugin
 from axc_agent_engine.plugins.general.integration.skill.plugin import SkillPlugin
+from axc_agent_engine.plugins.general.integration.webfetch.plugin import WebFetchPlugin
 from axc_agent_engine.plugins.general.observability.cost_statistics.plugin import CostStatisticsPlugin
 from axc_agent_engine.plugins.general.observability.tracing.plugin import TracingPlugin
 from axc_agent_engine.plugins.general.output.output_format.plugin import OutputFormatPlugin
@@ -51,5 +52,6 @@ BUILTIN_PLUGINS = {
 	"sessions": SessionsPlugin,
 	"skill": SkillPlugin,
 	"swarm": SwarmPlugin,
+	"webfetch": WebFetchPlugin,
 	"tracing": TracingPlugin,
 }

@@ -54,6 +54,10 @@ api = [
 	"uvicorn>=0.30.0",
 ]
 mcp = ["mcp>=1.30,<2"]
+webfetch = [
+	"beautifulsoup4>=4.12,<5",
+	"markdownify>=0.13,<2",
+]
 knowledge = ["axc-wensuo>=0.3.0,<0.4"]
 video-editing = ["jsonpatch>=1.48,<2"]
 media = ["Pillow>=13,<14"]
@@ -62,7 +66,7 @@ workflow = [
 	"burr>=0.40.2,<0.41",
 ]
 all = [
-	"axc-agent-engine[api,mcp,workflow,knowledge,video-editing,media,interaction]",
+	"axc-agent-engine[api,mcp,webfetch,workflow,knowledge,video-editing,media,interaction]",
 ]
 
 [project.urls]

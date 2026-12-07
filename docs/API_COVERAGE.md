@@ -28,6 +28,7 @@
 | 检查点和消息持久化 | `CheckpointStore`、`MessagePersistence`、对应内存适配器、`HostServices` | scope+session隔离，宿主拥有外部资源 |
 | 审计、消息总线、KV、检索存储 | `AuditSink`、`MessageBus`、`KVStore`、`SpanStore`、`VectorStore` | 显式注入，错误不静默降级 |
 | HTTP调用 | `/v1/chat/completions`、`/v1/agents`、`/v1/capabilities` | 明确兼容子集，见[HTTP API](API.md) |
+| 网页抓取 | `WebFetchPlugin` | 注册后由 Agent YAML 启用；只读 HTTP/HTTPS，支持文本/Markdown/HTML |
 | 使用自定义模型 | `LLMProvider`、`LLMConfig`、`OpenAIClient`、`AgentModels` | 模型配置/连接归宿主，协议返回标准类型 |
 
 ## 不作为普通宿主接口公开的内容
@@ -684,6 +685,7 @@ Git prepare 取消/失败只回收本次独占创建且未交付的目录；清�
 | --- | --- |
 | memory | 主门面 `MemoryPlugin`、`HostServices.kv_store`；明确注入外部 KV，抽取提示词和内部 MemoryService 不公开 |
 | builtin_tools | 主门面 `BuiltinToolsPlugin`、`PluginRegistry`、`HostServices`、`CommandExecutor` / `WorkspaceCommandExecutor`；按声明的 loadable 生成 load，注入命令和附件资源 |
+| webfetch | 主门面 `WebFetchPlugin`、`HostServices.artifact_store`；HTML 转换使用 `webfetch` extra，外部化正文需同时激活 `artifact_read` 或 `artifact_page`，无专属 `host.py` |
 | human_in_the_loop | 主门面 `HumanInTheLoopPlugin`、`InteractionChannel`、`RunOptions`；宿主消费请求并回复审批/答案 |
 | collaboration / swarm | 主门面注册类、任务记录、`TaskResources` / `TaskRuntime`；任务运行资源由宿主明确组装，不读取内部任务提示词 |
 | hooks / risk_guard / safety / cost_statistics / repetition_guard / post_process / reflexion | 主门面各自注册类和公开配置声明；没有额外的宿主资源实现协议或独立服务 |

@@ -132,6 +132,7 @@ def test_builtin_catalog_is_an_explicit_selection_with_public_exports():
 		"skill",
 		"swarm",
 		"tracing",
+		"webfetch",
 	}
 	assert set(BUILTIN_PLUGINS) == selected
 	assert selected <= packages.keys()

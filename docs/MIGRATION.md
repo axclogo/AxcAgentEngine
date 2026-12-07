@@ -17,6 +17,20 @@
 
 `ask_human` 超时不再返回错误，而是返回 `status=skipped` 的可持久化工具结果，指引 Agent 跳过依赖该回答的工作并继续其他任务。
 
+## webfetch 插件
+
+4.0.0 新增独立 `webfetch` 行为插件和主门面导出 `WebFetchPlugin`；旧版本没有对应入口，无需替换旧调用。
+
+| 需求 | 当前接入 |
+| --- | --- |
+| HTML 转 Markdown / 可见文本提取 | 安装 `axc-agent-engine[webfetch]` |
+| 注册工具 | `registry.register_plugin(WebFetchPlugin)` |
+| YAML 启用 | `plugins.webfetch.enabled: true` |
+| 授权 | `runtime.allowed_capabilities: [webfetch_read]` |
+| 大正文外部化 | 注入 `HostServices.artifact_store`，并激活 `artifact_read` 或 `artifact_page`；缺少读取工具时明确失败 |
+
+`webfetch` 与 `builtin_tools.http_request` 共用 SSRF 策略，但前者是只读网页内容工具，后者仍是通用 HTTP 客户端。
+
 ## 宿主原子停止意图
 
 本次按用户授权扩展同一个 `TaskRuntime.cancel_task` 入口：`expected_version` 从 `int` 扩展为 `int | None`，仍是必填关键字参数；没有新入口、别名或兼容层。

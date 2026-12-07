@@ -79,6 +79,7 @@
     "SkillPlugin",
     "SwarmPlugin",
     "TracingPlugin",
+    "WebFetchPlugin",
     "task_runtime_plugin",
     "TaskRuntime",
     "Requirements",

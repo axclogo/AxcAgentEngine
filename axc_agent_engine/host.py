@@ -53,6 +53,7 @@ from axc_agent_engine.bundles.builtin import (
 	SkillPlugin,
 	SwarmPlugin,
 	TracingPlugin,
+	WebFetchPlugin,
 )
 from axc_agent_engine.bundles.catalog import BUILTIN_PLUGINS
 from axc_agent_engine.bundles.default import create_host as _compose_host
@@ -375,6 +376,7 @@ __all__ = [  # noqa: RUF022
 	"SkillPlugin",
 	"SwarmPlugin",
 	"TracingPlugin",
+	"WebFetchPlugin",
 	# Tasks and independent verification. / 任务与独立验收
 	"task_runtime_plugin",
 	"TaskRuntime",

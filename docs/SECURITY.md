@@ -91,7 +91,7 @@ are not appropriate for the host environment.
 This checkout does not contain a GitHub Actions security-audit workflow. Run
 dependency and secret audits explicitly before release, as described in the
 [development guide](CONTRIBUTING.md#提交与发布). Hosts must also audit their actual
-deployment dependencies, including the `api`, `mcp`, and `workflow` extras and
+deployment dependencies, including the `api`, `mcp`, `webfetch`, and `workflow` extras and
 external sandbox/provider integrations. The `knowledge`, `media`, `video-editing` and `interaction` extras must be included when enabled.
 
 

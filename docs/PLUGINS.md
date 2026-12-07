@@ -49,6 +49,7 @@ The official host pre-registers five execution modes; other behavior plugins and
 | `sessions` | Agent behavior / Agent 行为 | [English](../axc_agent_engine/plugins/general/coordination/sessions/README.md) · [中文](../axc_agent_engine/plugins/general/coordination/sessions/README.zh-CN.md) |
 | `skill` | Agent behavior / Agent 行为 | [English](../axc_agent_engine/plugins/general/integration/skill/README.md) · [中文](../axc_agent_engine/plugins/general/integration/skill/README.zh-CN.md) |
 | `swarm` | Agent behavior / Agent 行为 | [English](../axc_agent_engine/plugins/general/coordination/swarm/README.md) · [中文](../axc_agent_engine/plugins/general/coordination/swarm/README.zh-CN.md) |
+| `webfetch` | Agent behavior / Agent 行为 | [English](../axc_agent_engine/plugins/general/integration/webfetch/README.md) · [中文](../axc_agent_engine/plugins/general/integration/webfetch/README.zh-CN.md) |
 | `task_runtime` | Runtime service / 运行时服务 | [English](../axc_agent_engine/plugins/runtime/task_runtime/README.md) · [中文](../axc_agent_engine/plugins/runtime/task_runtime/README.zh-CN.md) |
 | `tool_runtime` | Runtime service / 运行时服务 | [English](../axc_agent_engine/plugins/runtime/tool_runtime/README.md) · [中文](../axc_agent_engine/plugins/runtime/tool_runtime/README.zh-CN.md) |
 | `tracing` | Agent behavior / Agent 行为 | [English](../axc_agent_engine/plugins/general/observability/tracing/README.md) · [中文](../axc_agent_engine/plugins/general/observability/tracing/README.zh-CN.md) |

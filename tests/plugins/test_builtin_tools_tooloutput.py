@@ -1,5 +1,6 @@
 """Tests for builtin tools returning ToolOutput — file_read, file_write, shell, etc."""
 
+import socket
 from typing import ClassVar
 
 import pytest
@@ -11,6 +12,7 @@ from axc_agent_engine.extensions.execution import ExecutionContext
 from axc_agent_engine.extensions.model_provider import LLMProvider
 from axc_agent_engine.extensions.models import AgentModels
 from axc_agent_engine.extensions.tool_output import ToolOutput
+from axc_agent_engine.plugin_support import http_policy
 from axc_agent_engine.plugins.general.integration.builtin_tools.command_tools import (
 	BuiltinCommandTools,
 	ensure_venv,
@@ -661,7 +663,7 @@ class TestHttpRequest:
 
 		monkeypatch.setattr(builtin_tools.httpx, "AsyncClient", FakeClient)
 		monkeypatch.setattr(
-			"axc_agent_engine.plugins.general.integration.builtin_tools.http_tools.resolve_host_ips",
+			"axc_agent_engine.plugin_support.http_policy.resolve_host_ips",
 			lambda host: ["93.184.216.34"],
 		)
 		result = await _http_request({"url": "https://example.com", "max_bytes": 3, "timeout": 5}, {})
@@ -706,7 +708,7 @@ class TestHttpRequest:
 		store = InMemoryArtifactStore()
 		monkeypatch.setattr(builtin_tools.httpx, "AsyncClient", FakeClient)
 		monkeypatch.setattr(
-			"axc_agent_engine.plugins.general.integration.builtin_tools.http_tools.resolve_host_ips",
+			"axc_agent_engine.plugin_support.http_policy.resolve_host_ips",
 			lambda host: ["93.184.216.34"],
 		)
 		result = await _http_request(
@@ -743,7 +745,7 @@ class TestHttpRequest:
 
 		monkeypatch.setattr(builtin_tools.httpx, "AsyncClient", FakeClient)
 		monkeypatch.setattr(
-			"axc_agent_engine.plugins.general.integration.builtin_tools.http_tools.resolve_host_ips",
+			"axc_agent_engine.plugin_support.http_policy.resolve_host_ips",
 			lambda host: ["93.184.216.34"],
 		)
 		result = await _http_request({"url": "https://example.com"}, {})
@@ -753,12 +755,10 @@ class TestHttpRequest:
 
 	@pytest.mark.asyncio
 	async def test_http_policy_dns_errors_and_unsafe_resolution(self, monkeypatch):
-		from axc_agent_engine.plugins.general.integration.builtin_tools import http_tools
-
 		policy = BuiltinHttpPolicy()
 
 		def raise_gaierror(hostname):
-			raise http_tools.socket.gaierror()
+			raise socket.gaierror()
 
 		def raise_oserror(hostname):
 			raise OSError("resolver down")
@@ -766,11 +766,11 @@ class TestHttpRequest:
 		def private_ip(hostname):
 			return ["127.0.0.1"]
 
-		monkeypatch.setattr(http_tools, "resolve_host_ips", raise_gaierror)
+		monkeypatch.setattr(http_policy, "resolve_host_ips", raise_gaierror)
 		assert await policy.validate_url("https://example.com") == "Failed to resolve host: example.com"
-		monkeypatch.setattr(http_tools, "resolve_host_ips", raise_oserror)
+		monkeypatch.setattr(http_policy, "resolve_host_ips", raise_oserror)
 		assert "resolver down" in await policy.validate_url("https://example.com")
-		monkeypatch.setattr(http_tools, "resolve_host_ips", private_ip)
+		monkeypatch.setattr(http_policy, "resolve_host_ips", private_ip)
 		assert "unsafe resolved" in await policy.validate_url("https://example.com")
 
 

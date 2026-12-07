@@ -1,61 +1,22 @@
-"""HTTP builtin tool and SSRF policy. 内置 HTTP 工具及 SSRF 检查。"""
+"""HTTP builtin tool and shared SSRF policy. 内置 HTTP 工具及共享 SSRF 检查。"""
 
-import asyncio
-import ipaddress
-import socket
 from typing import Any
-from urllib.parse import urlparse
 
 from axc_agent_engine.extensions.tool_output import ToolArtifactRef, ToolOutput
 from axc_agent_engine.plugin_support.common import bounded_int
+from axc_agent_engine.plugin_support.http_policy import HttpUrlPolicy, is_blocked_ip
 
-BLOCKED_HTTP_HOSTS = frozenset({"localhost", "metadata.google.internal"})
+BuiltinHttpPolicy = HttpUrlPolicy
 MAX_TOOL_TIMEOUT = 600
 HTTP_RESULT_EXTERNALIZE_BYTES = 10 * 1024 * 1024
 
-
-def is_blocked_ip(ip: str) -> bool:
-	"""Return True for local, private, metadata, or otherwise unsafe IP ranges. 识别本机、私网、元数据服务等受限地址。"""
-	try:
-		addr = ipaddress.ip_address(ip)
-	except ValueError:
-		return True
-	return not addr.is_global
-
-
-def resolve_host_ips(hostname: str) -> list[str]:
-	"""Resolve host to IP strings for SSRF checks. 将主机名解析为 IP 地址以检查 SSRF 风险。"""
-	infos = socket.getaddrinfo(hostname, None, type=socket.SOCK_STREAM)
-	return sorted({str(info[4][0]) for info in infos})
-
-
-class BuiltinHttpPolicy:
-	async def validate_url(self, url: str) -> str | None:
-		parsed = urlparse(url)
-		if parsed.scheme not in {"http", "https"}:
-			return "Only http and https URLs are allowed"
-		if not parsed.hostname:
-			return "URL hostname is required"
-		hostname = parsed.hostname.rstrip(".").lower()
-		if hostname in BLOCKED_HTTP_HOSTS or hostname.endswith(".local"):
-			return f"Blocked unsafe host: {parsed.hostname}"
-		try:
-			ip_obj = ipaddress.ip_address(hostname)
-			if is_blocked_ip(str(ip_obj)):
-				return f"Blocked unsafe IP address: {hostname}"
-			return None
-		except ValueError:
-			pass
-		try:
-			ips = await asyncio.to_thread(resolve_host_ips, hostname)
-		except socket.gaierror:
-			return f"Failed to resolve host: {parsed.hostname}"
-		except OSError as e:
-			return f"Failed to validate host: {e}"
-		for resolved_ip in ips:
-			if is_blocked_ip(resolved_ip):
-				return f"Blocked unsafe resolved IP address: {resolved_ip}"
-		return None
+__all__ = [
+	"HTTP_RESULT_EXTERNALIZE_BYTES",
+	"MAX_TOOL_TIMEOUT",
+	"BuiltinHttpPolicy",
+	"BuiltinHttpTools",
+	"is_blocked_ip",
+]
 
 
 class BuiltinHttpTools:

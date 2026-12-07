@@ -11,7 +11,7 @@ python -m pip install -e ".[all,dev]"
 pre-commit install
 ```
 
-`all` 包含 HTTP API、MCP、可选 Burr、文索知识库、视频编辑、Pillow 媒体加工和 Playwright 交互集成，便于完整回归；文索依赖使用 PyPI 正式发行包，不以跳过可选用例代替验收。不需要的部署环境按[快速上手](GETTING_STARTED.md)选择依赖。
+`all` 包含 HTTP API、MCP、webfetch、可选 Burr、文索知识库、视频编辑、Pillow 媒体加工和 Playwright 交互集成，便于完整回归；文索依赖使用 PyPI 正式发行包，不以跳过可选用例代替验收。不需要的部署环境按[快速上手](GETTING_STARTED.md)选择依赖。
 
 真实知识库验收还需显式准备 BGE 模型：运行 `ws --root examples/03_rag_agent models download`，
 并将 `AXC_WENSUO_MODELS_DIR` 设为模型根目录（默认 `~/.cache/wensuo/models`）。CI 执行相同准备，
