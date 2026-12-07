@@ -146,7 +146,7 @@ async def test_parallel_step_contexts_share_channel_without_copying_pending_stat
 	parent.runtime.interaction_channel = interaction_channel()
 	children = [parent.fork_for_child({"por_step_id": str(i)}) for i in range(2)]
 	plugin = HumanInTheLoopPlugin()
-	plugin.initialize({"timeout": 1}, None)
+	plugin.initialize({"ask_human_timeout": 1}, None)
 	tasks = [
 		asyncio.create_task(
 			plugin._ask_human(

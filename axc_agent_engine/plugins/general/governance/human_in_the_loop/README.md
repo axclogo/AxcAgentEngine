@@ -28,7 +28,8 @@ Register the class in the host plugin registry before enabling it in Agent YAML.
 | Option | Default | Description |
 | --- | --- | --- |
 | `risk_threshold` | `"dangerous"` | Risk threshold |
-| `timeout` | `300` | Timeout |
+| `approval_timeout` | `300` | Seconds to wait for tool approval |
+| `ask_human_timeout` | `60` | Seconds to wait for a question reply before returning skipped guidance |
 | `auto_approve` | `[]` | Auto approve |
 | `ask_human` | `true` | Ask human |
 
@@ -38,7 +39,7 @@ Declared tools: `ask_human`
 
 The `behavior` entrypoint declares no hard plugin dependencies. Required runtime interfaces, if any, come from [manifest.json](manifest.json) and are checked before Agent initialization; host resources are injected separately.
 
-The behavior manifest requires `RISK_CLASSIFIER` and `TOOL_PREVIEW`. Pass a host `InteractionChannel` through `RunOptions(interaction_channel=channel)` and answer its requests with `channel.reply_to_request(request_id, reply={"approved": True})` or `reply={"answer": "..."}`. Missing channels or approval timeouts reject calls requiring approval; they never approve implicitly. A missing channel or expired question produces an explicit tool error.
+The behavior manifest requires `RISK_CLASSIFIER` and `TOOL_PREVIEW`. Pass a host `InteractionChannel` through `RunOptions(interaction_channel=channel)` and answer its requests with `channel.reply_to_request(request_id, reply={"approved": True})` or `reply={"answer": "..."}`. Missing channels or approval timeouts reject calls requiring approval; they never approve implicitly. A missing question channel is a tool error; an expired question returns durable `skipped` guidance so the Agent can continue unrelated work and report the unresolved item.
 
 ## Source and validation
 

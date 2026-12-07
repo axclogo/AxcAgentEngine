@@ -28,7 +28,8 @@ plugins:
 | 参数 | 默认值 | 说明 |
 | --- | --- | --- |
 | `risk_threshold` | `"dangerous"` | 达到该风险等级时请求人工审批。 |
-| `timeout` | `300` | 等待人工审批或回复的秒数。 |
+| `approval_timeout` | `300` | 等待工具人工审批的秒数。 |
+| `ask_human_timeout` | `60` | 等待问题回复的秒数；超时后返回 skipped 指引。 |
 | `auto_approve` | `[]` | 无需审批的工具名列表。 |
 | `ask_human` | `true` | 是否暴露 ask_human 工具。 |
 
@@ -38,7 +39,7 @@ plugins:
 
 清单的 `behavior` 入口未声明硬插件依赖；所需运行时接口以 [manifest.json](manifest.json) 为准，在 Agent 初始化前校验。宿主资源通过独立注入入口提供。
 
-行为清单要求 `RISK_CLASSIFIER` 与 `TOOL_PREVIEW`。宿主通过 `RunOptions(interaction_channel=channel)` 传入 `InteractionChannel`，收到请求后使用 `channel.reply_to_request(request_id, reply={"approved": True})` 或 `reply={"answer": "..."}` 回复。缺少通道或审批超时会拒绝需要审批的调用，不会默认批准；提问缺少通道或超时会返回明确工具错误。
+行为清单要求 `RISK_CLASSIFIER` 与 `TOOL_PREVIEW`。宿主通过 `RunOptions(interaction_channel=channel)` 传入 `InteractionChannel`，收到请求后使用 `channel.reply_to_request(request_id, reply={"approved": True})` 或 `reply={"answer": "..."}` 回复。缺少通道或审批超时会拒绝需要审批的调用，不会默认批准；提问缺少通道时返回工具错误，提问超时则返回可持久化的 `skipped` 指引，让 Agent 继续无关工作并在最终汇报中列出未决事项。
 
 ## 源码与验证
 

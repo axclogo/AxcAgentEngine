@@ -6,6 +6,17 @@
 
 `media` extra 使用 `Pillow>=13,<14`，移除会锁定已知漏洞版本的 `<13` 上限。宿主如单独固定 Pillow，应同步更新并核对自身图片处理集成。
 
+## human_in_the_loop 超时拆分
+
+`human_in_the_loop.timeout` 删除，改为两个独立配置；旧值需要迁移到 `approval_timeout`。
+
+| 旧配置 | 当前配置 |
+| --- | --- |
+| `timeout: 300` | `approval_timeout: 300` |
+| 无独立提问超时 | `ask_human_timeout: 60` |
+
+`ask_human` 超时不再返回错误，而是返回 `status=skipped` 的可持久化工具结果，指引 Agent 跳过依赖该回答的工作并继续其他任务。
+
 ## 宿主原子停止意图
 
 本次按用户授权扩展同一个 `TaskRuntime.cancel_task` 入口：`expected_version` 从 `int` 扩展为 `int | None`，仍是必填关键字参数；没有新入口、别名或兼容层。

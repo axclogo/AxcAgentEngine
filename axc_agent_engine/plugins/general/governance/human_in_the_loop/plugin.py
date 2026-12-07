@@ -22,6 +22,8 @@ if TYPE_CHECKING:
 	from axc_agent_engine.extensions.context import PluginContext
 	from axc_agent_engine.extensions.execution import ExecutionContext
 
+_ASK_HUMAN_TOOL_TIMEOUT_GRACE = 1.0
+
 
 class HumanInTheLoopPlugin(BasePlugin):
 	"""Pause high-risk tool calls for external approval. 拦截危险工具调用并等待外部审批。"""
@@ -38,7 +40,8 @@ class HumanInTheLoopPlugin(BasePlugin):
 
 	def initialize(self, config: dict, plugin_ctx: "PluginContext") -> None:
 		self._risk_threshold = config.get("risk_threshold", "dangerous")
-		self._timeout = config.get("timeout", 300)
+		self._approval_timeout = _positive_timeout(config.get("approval_timeout", 300), "approval_timeout")
+		self._ask_human_timeout = _positive_timeout(config.get("ask_human_timeout", 60), "ask_human_timeout")
 		self._auto_approve_tools = set(config.get("auto_approve", []))
 		self._enable_ask_human = config.get("ask_human", True)
 
@@ -60,6 +63,7 @@ class HumanInTheLoopPlugin(BasePlugin):
 					"required": ["question"],
 				},
 				execute=self._ask_human,
+				timeout=self._ask_human_timeout + _ASK_HUMAN_TOOL_TIMEOUT_GRACE,
 				capability="human_approval",
 			)
 		]
@@ -103,11 +107,15 @@ class HumanInTheLoopPlugin(BasePlugin):
 			**_invocation(exec_ctx).approval_preview,
 		}
 		try:
-			response = await channel.request_interaction("approval_request", fields, self._timeout)
+			response = await channel.request_interaction("approval_request", fields, self._approval_timeout)
 			return self._approval_decision(exec_ctx, arguments, response)
 		except TimeoutError:
 			return PreToolCallDecision(
-				False, arguments, self.name, f"等待人工审批超时({self._timeout}s)", "tool.rejected_by_human_in_the_loop"
+				False,
+				arguments,
+				self.name,
+				f"等待人工审批超时({self._approval_timeout}s)",
+				"tool.rejected_by_human_in_the_loop",
 			)
 
 	def _approval_decision(self, ctx: "ExecutionContext", arguments: dict, response: InteractionReply):
@@ -129,11 +137,43 @@ class HumanInTheLoopPlugin(BasePlugin):
 			return ToolOutput.error("当前运行环境没有配置人工交互通道")
 		try:
 			response = await channel.request_interaction(
-				"question", {"question": question, "options": options}, self._timeout
+				"question", {"question": question, "options": options}, self._ask_human_timeout
 			)
 			return ToolOutput.json_output({"answer": response["answer"]}, summary=f"用户回复：{response['answer']}")
 		except TimeoutError:
-			return ToolOutput.error(f"Waiting for user reply timeout ({self._timeout}s)")
+			return self._human_timeout_output(question)
+
+	def _human_timeout_output(self, question: str) -> ToolOutput:
+		"""Return durable guidance after an unanswered question expires. 提问超时后返回可持久化的跳过指引。"""
+		guidance = (
+			f"人工应答等待已超时（{self._ask_human_timeout} 秒），待确认问题：{question}\n"
+			"将依赖该回答的事项视为已跳过；不要猜测答案或立即重复询问。继续完成不依赖该回答的工作，"
+			"并在最终汇报中单独列出该问题以及因此未处理的内容。"
+		)
+		return ToolOutput(
+			content={
+				"status": "skipped",
+				"reason": "human_unavailable",
+				"question": question,
+				"waited_seconds": self._ask_human_timeout,
+			},
+			content_type="json",
+			summary=f"人工应答超时，已跳过待确认事项：{question}",
+			llm_view=guidance,
+			metadata={
+				"durable": True,
+				"durable_summary": guidance,
+				"status": "skipped",
+				"reason": "human_unavailable",
+			},
+		)
+
+
+def _positive_timeout(value: object, name: str) -> float:
+	"""Validate a positive numeric timeout. 校验正数超时值。"""
+	if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0:
+		raise ValueError(f"{name} must be a positive number")
+	return float(value)
 
 
 def _risk_level(risk_name: str) -> int:

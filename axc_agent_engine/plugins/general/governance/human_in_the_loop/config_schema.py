@@ -18,12 +18,20 @@ HUMAN_IN_THE_LOOP_CONFIG_SCHEMA = config_schema(
 			enum=["safe", "moderate", "dangerous", "blocked"],
 		),
 		PluginConfigField(
-			key="timeout",
+			key="approval_timeout",
 			label="审批超时",
 			type="integer",
-			description="等待人工审批或回复的秒数。",
-			label_en="Timeout",
+			description="等待危险工具人工审批的秒数。",
+			label_en="Approval timeout",
 			default=300,
+		),
+		PluginConfigField(
+			key="ask_human_timeout",
+			label="人工应答超时",
+			type="integer",
+			description="ask_human 等待回复的秒数；超时后跳过待确认事项并继续执行。",
+			label_en="Ask human timeout",
+			default=60,
 		),
 		PluginConfigField(
 			key="auto_approve",

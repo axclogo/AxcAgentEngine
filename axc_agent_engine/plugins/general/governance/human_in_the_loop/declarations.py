@@ -10,8 +10,8 @@ TOOL_DECLARATIONS = (
 		"safe",
 		condition="human_in_the_loop.enable_ask_human is true.",
 		description=(
-			"Ask the user a question with optional choices and wait for a reply. Requires host request and "
-			"response queues. Returns the answer or an explicit timeout error."
+			"Ask the user a question with optional choices and wait for a reply through the host InteractionChannel. "
+			"Returns the answer, or a durable skipped result with guidance when the reply times out."
 		),
 	),
 )

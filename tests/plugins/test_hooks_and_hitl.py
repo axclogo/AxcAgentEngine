@@ -124,7 +124,7 @@ async def test_hitl_tools_auto_approval_reject_and_ask_human():
 	plugin.initialize({"ask_human": False}, None)
 	assert plugin.get_tools() == []
 
-	plugin.initialize({"auto_approve": ["safe_tool"], "timeout": 0.01}, None)
+	plugin.initialize({"auto_approve": ["safe_tool"], "approval_timeout": 0.01}, None)
 	allowed, _ = await _hitl_call(plugin, runtime_context(), "safe_tool", {})
 	assert allowed is True
 
@@ -151,7 +151,7 @@ async def test_hitl_tools_auto_approval_reject_and_ask_human():
 
 async def test_hitl_channel_approval_response():
 	plugin = HumanInTheLoopPlugin()
-	plugin.initialize({"timeout": 1}, None)
+	plugin.initialize({"approval_timeout": 1}, None)
 	ctx = runtime_context()
 	ctx.runtime.interaction_channel = interaction_channel()
 	task = asyncio.create_task(_hitl_call(plugin, ctx, "shell_command", {"command": "rm file"}))
@@ -166,7 +166,7 @@ async def test_hitl_channel_approval_response():
 
 async def test_hitl_rejection_and_timeout_close_requests():
 	plugin = HumanInTheLoopPlugin()
-	plugin.initialize({"timeout": 0.01}, None)
+	plugin.initialize({"approval_timeout": 0.01}, None)
 	ctx = runtime_context()
 	ctx.runtime.interaction_channel = interaction_channel()
 	decision = await _hitl_call(plugin, ctx, "shell_command", {"command": "rm -rf /"})
@@ -179,7 +179,7 @@ async def test_hitl_rejection_and_timeout_close_requests():
 	}
 	with pytest.raises(InteractionRequestClosedError):
 		ctx.runtime.interaction_channel.reply_to_request(request["request_id"], reply={"approved": True})
-	plugin.initialize({"timeout": 1}, None)
+	plugin.initialize({"approval_timeout": 1}, None)
 	task = asyncio.create_task(_hitl_call(plugin, ctx, "shell_command", {"command": "rm file"}))
 	request = await anext(ctx.runtime.interaction_channel)
 	ctx.runtime.interaction_channel.reply_to_request(request["request_id"], reply={"approved": False, "reason": "no"})
@@ -189,10 +189,18 @@ async def test_hitl_rejection_and_timeout_close_requests():
 
 async def test_hitl_ask_human_timeout():
 	plugin = HumanInTheLoopPlugin()
-	plugin.initialize({"timeout": 0.01}, None)
+	plugin.initialize({"ask_human_timeout": 0.01}, None)
 	channel = interaction_channel()
 	result = await plugin._ask_human({"question": "Continue?"}, {"interaction_channel": channel})
-	assert result.is_error
+	assert not result.is_error
+	assert result.content == {
+		"status": "skipped",
+		"reason": "human_unavailable",
+		"question": "Continue?",
+		"waited_seconds": 0.01,
+	}
+	assert result.is_durable()
+	assert "继续完成不依赖该回答的工作" in result.context_view()
 	request = await anext(channel)
 	assert request["question"] == "Continue?"
 	assert await anext(channel) == {"type": "request_closed", "request_id": request["request_id"], "reason": "timeout"}
@@ -200,7 +208,7 @@ async def test_hitl_ask_human_timeout():
 
 async def test_approval_rejects_text_false_at_host_boundary():
 	plugin = HumanInTheLoopPlugin()
-	plugin.initialize({"timeout": 1}, None)
+	plugin.initialize({"approval_timeout": 1}, None)
 	ctx = runtime_context()
 	ctx.runtime.interaction_channel = interaction_channel()
 	task = asyncio.create_task(_hitl_call(plugin, ctx, "shell_command", {"command": "rm file"}))
