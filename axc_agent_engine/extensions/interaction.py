@@ -8,7 +8,7 @@ from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any, Literal, NotRequired, TypedDict, cast
 
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict, ValidationError, field_validator
 
 from axc_agent_engine.extensions.errors import ExecutionTimeoutError, InvalidArgumentError, StateConflictError
 
@@ -88,6 +88,13 @@ class _ApprovalReply(BaseModel):
 class _QuestionReply(BaseModel):
 	model_config = ConfigDict(extra="forbid", strict=True)
 	answer: str
+
+	@field_validator("answer")
+	@classmethod
+	def nonblank(cls, value: str) -> str:
+		if not value.strip():
+			raise ValueError("answer must be a nonempty string")
+		return value
 
 
 @dataclass(frozen=True)

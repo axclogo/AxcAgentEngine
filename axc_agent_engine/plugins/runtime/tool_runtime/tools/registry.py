@@ -6,7 +6,7 @@ from typing import Any
 
 from axc_agent_engine.extensions.errors import SchemaError
 from axc_agent_engine.extensions.schema import ToolDefinition
-from axc_agent_engine.extensions.tool_names import ToolNameMappingConfig
+from axc_agent_engine.extensions.tool_names import ToolNameMappingConfig, ToolNameMappingError
 from axc_agent_engine.plugins.runtime.tool_runtime.tools.name_mapping import ToolNameMapper
 from axc_agent_engine.plugins.runtime.tool_runtime.tools.validation import ToolArgumentValidator
 
@@ -97,9 +97,8 @@ class ToolRegistry:
 		plugin_name: str = "",
 		reason: str = "late_registration",
 	) -> None:
-		"""Register a batch after the initial registration phase. 批量后注册。"""
-		for t in tools:
-			self.register_late(t, plugin_name=plugin_name, reason=reason)
+		"""Register a batch atomically after the initial phase. 初始化后原子批量注册。"""
+		self._register_batch(tools, plugin_name or "unknown", reason, late=True)
 
 	def _do_register(
 		self,
@@ -109,6 +108,10 @@ class ToolRegistry:
 	) -> None:
 		"""Internal tool registration. 内部注册逻辑。"""
 		tool = self._resolver.normalize(tool)
+		with self._lock:
+			self._do_register_locked(tool, source, reason)
+
+	def _do_register_locked(self, tool: ToolDefinition, source: str, reason: str) -> None:
 		if self._is_closed():
 			raise RuntimeError("Tool registry is closed")
 		if self._read_only and (
@@ -116,25 +119,48 @@ class ToolRegistry:
 			or (not tool.is_read_only and tool.name != self._reserved_write)
 		):
 			raise ValueError("A read-only overlay only accepts reads and its reserved operation")
-		with self._lock:
-			self._resolver.model_name(tool.name)
-			self._tools[tool.name] = tool
-			self._schema_version += 1
-			self._registration_log.append(
-				{
-					"name": tool.name,
-					"source": source,
-					"reason": reason,
-					"version": self._schema_version,
-					"timestamp": time.time(),
-					"frozen": self._frozen,
-				}
-			)
+		if tool.name in self._visible_tools():
+			raise ValueError(f"Duplicate tool name: {tool.name}")
+		self._resolver.model_name(tool.name)
+		self._tools[tool.name] = tool
+		self._schema_version += 1
+		self._registration_log.append(
+			{
+				"name": tool.name,
+				"source": source,
+				"reason": reason,
+				"version": self._schema_version,
+				"timestamp": time.time(),
+				"frozen": self._frozen,
+			}
+		)
 
 	def register_many(self, tools: list[ToolDefinition], plugin_name: str = "") -> None:
-		"""Register tools in a batch with their owning plugin. 批量注册工具并记录所属插件。"""
-		for t in tools:
-			self.register(t, plugin_name=plugin_name)
+		"""Register tools atomically with their owning plugin. 原子批量注册工具并记录所属插件。"""
+		self._register_batch(tools, plugin_name or "initial", "register", late=False)
+
+	def _register_batch(self, tools: list[ToolDefinition], source: str, reason: str, *, late: bool) -> None:
+		if self._frozen and not late:
+			raise RuntimeError("ToolRegistry is frozen, cannot register tools")
+		normalized = [self._resolver.normalize(tool) for tool in tools]
+		names = [tool.name for tool in normalized]
+		if len(names) != len(set(names)):
+			raise ValueError("Duplicate tool name in registration batch")
+		mapper = self._resolver._name_mapper
+		with self._lock:
+			mapping = mapper.snapshot()
+			registered = dict(self._tools)
+			version = self._schema_version
+			log = list(self._registration_log)
+			try:
+				for tool in normalized:
+					self._do_register_locked(tool, source, reason)
+			except (ValueError, TypeError, RuntimeError, SchemaError, ToolNameMappingError):
+				self._tools = registered
+				self._schema_version = version
+				self._registration_log = log
+				mapper.restore(mapping)
+				raise
 
 	def get(self, name: str) -> ToolDefinition | None:
 		return self._visible_tools().get(self.resolve_name(name))

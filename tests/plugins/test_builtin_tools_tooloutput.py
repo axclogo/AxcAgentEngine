@@ -927,6 +927,8 @@ class TestBuiltinToolsPluginDefaults:
 			"""
 name: tools_agent
 plugins:
+  react:
+    enabled: true
   builtin_tools:
     enabled: true
     load: [file_read, file_list, file_glob, file_tree, file_info]

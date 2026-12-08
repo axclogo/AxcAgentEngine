@@ -323,6 +323,7 @@ Git prepare 取消/失败只回收本次独占创建且未交付的目录；清�
 | `Host.call_tool` | [SDK](SDK.md#manual-tool-call) | [x] |
 | `Host.cancel_run` | [SDK](SDK.md#host-contract) | [x] |
 | `Host.close` | [SDK](SDK.md#host-contract) | [x] |
+| `Host.delete_session` | [SDK](SDK.md#host-contract) | [x] |
 | `Host.find_agent` | [SDK](SDK.md#host-contract) | [x] |
 | `Host.get_agent` | [SDK](SDK.md#host-contract) | [x] |
 | `Host.list_agents` | [SDK](SDK.md#host-contract) | [x] |

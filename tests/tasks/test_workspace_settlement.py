@@ -9,7 +9,7 @@ from types import SimpleNamespace
 import pytest
 
 from axc_agent_engine.adapters.storage.git_workspaces import GitWorktreeProvider
-from axc_agent_engine.bundles.builtin import BuiltinToolsPlugin
+from axc_agent_engine.bundles.builtin import BuiltinToolsPlugin, ReActPlugin
 from axc_agent_engine.extensions.commands import CommandResult
 from axc_agent_engine.extensions.errors import InvalidArgumentError, MissingServiceError
 from axc_agent_engine.extensions.models import AgentModels
@@ -39,7 +39,7 @@ class ConfinedExecutor:
 
 async def engine_for(service, provider, tmp_path, calls):
 	registry = PluginRegistry()
-	registry.register_plugin(BuiltinToolsPlugin)
+	registry.register_plugins([ReActPlugin, BuiltinToolsPlugin])
 	engine = host_engine(
 		runtime_plugins=(task_runtime_plugin(replace(resources(service.store), workspaces=provider)),),
 		plugin_registry=registry,
@@ -49,6 +49,8 @@ async def engine_for(service, provider, tmp_path, calls):
 runtime:
   allowed_capabilities: [file_write, shell]
 plugins:
+  react:
+    enabled: true
   builtin_tools:
     enabled: true
     load: [file_write, file_edit, file_append, shell]

@@ -121,7 +121,9 @@ async def test_engine_concurrency_limit_shared_across_agents(tmp_path):
 	provider = SlowProvider()
 	engine = host_engine(concurrency=ConcurrencyConfig(max_concurrent_runs=1))
 	for name in ("a1", "a2"):
-		(tmp_path / f"{name}.yaml").write_text(f"name: {name}\nsystem_prompt: test\n")
+		(tmp_path / f"{name}.yaml").write_text(
+			f"name: {name}\nsystem_prompt: test\nplugins: {{react: {{enabled: true}}}}\n"
+		)
 	a1 = await engine.load_agent_template(str(tmp_path / "a1.yaml")).instantiate(models=AgentModels(default=provider))
 	a2 = await engine.load_agent_template(str(tmp_path / "a2.yaml")).instantiate(models=AgentModels(default=provider))
 
@@ -192,7 +194,10 @@ async def test_resume_stream_uses_session_gate():
 @pytest.mark.parametrize("cancel", [True, False])
 async def test_session_wait_failure_releases_outer_slots(tmp_path, mock_llm, cancel):
 	path = tmp_path / "slots.yaml"
-	path.write_text("name: test\nruntime:\n  concurrency: {max_agent_concurrent_runs: 1, queue_timeout: 0.03}")
+	path.write_text(
+		"name: test\nruntime:\n  concurrency: {max_agent_concurrent_runs: 1, queue_timeout: 0.03}\n"
+		"plugins: {react: {enabled: true}}\n"
+	)
 	engine = host_engine(concurrency=ConcurrencyConfig(max_concurrent_runs=1, queue_timeout=0.1))
 	agent = await engine.load_agent_template(str(path)).instantiate(models=AgentModels(default=mock_llm))
 	try:

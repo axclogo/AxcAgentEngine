@@ -170,6 +170,12 @@ async def test_human_approval_rejects_unchecked_request_but_strategy_may_approve
 	assert await pending == (True, {"command": "two"})
 
 
+async def test_blank_question_is_a_tool_error_before_channel_validation():
+	plugin = self_check_plugin()
+	result = await plugin._ask_human({"question": "   "}, {"interaction_channel": interaction_channel()})
+	assert result.is_error and result.metadata["error_code"] == "tool.invalid_arguments"
+
+
 async def test_auto_approval_and_manual_calls_bypass_self_check():
 	plugin = self_check_plugin(auto_approve=["shell"])
 	ctx = approval_context()

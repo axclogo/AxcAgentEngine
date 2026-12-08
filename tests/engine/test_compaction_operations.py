@@ -18,9 +18,11 @@ from axc_agent_engine.extensions.host import HostServices
 from axc_agent_engine.extensions.models import AgentModels
 from axc_agent_engine.extensions.schema import LLMStreamChunk
 from axc_agent_engine.plugins.general.context.compress.plugin import CompressPlugin
+from axc_agent_engine.plugins.general.reasoning.react.plugin import ReActPlugin
 from axc_agent_engine.plugins.runtime.agent_runtime.host import Host
 from axc_agent_engine.plugins.runtime.agent_runtime.registry import PluginRegistry
 from tests.host import host_engine
+from tests.models import TextProvider
 
 
 async def make_engine(tmp_path: Path, model: Any, config: dict | None) -> tuple[Host, Any]:
@@ -30,12 +32,16 @@ async def make_engine(tmp_path: Path, model: Any, config: dict | None) -> tuple[
 
 	model.stream = stream
 	registry = PluginRegistry()
-	registry.register_plugin(CompressPlugin)
+	registry.register_plugins([ReActPlugin, CompressPlugin])
 	engine = host_engine(plugin_registry=registry, services=HostServices(kv_store=InMemoryKVStore()))
 	path = tmp_path / "agent.yaml"
-	plugins = {"compress": {"enabled": True, **config}} if config is not None else {}
+	plugins = {"react": {"enabled": True}}
+	if config is not None:
+		plugins["compress"] = {"enabled": True, **config}
 	path.write_text(yaml.safe_dump({"name": "a", "plugins": plugins}))
-	agent = await engine.load_agent_template(str(path)).instantiate(models=AgentModels(default=model))
+	agent = await engine.load_agent_template(str(path)).instantiate(
+		models=AgentModels(default=model, utility=TextProvider(model.ask))
+	)
 	return engine, agent
 
 
@@ -152,7 +158,9 @@ async def test_host_operation_contract_and_identity_errors(
 
 	engine, agent = await make_engine(tmp_path, mock_llm, {})
 	try:
-		assert engine.plugin_registry.get_plugin_declaration("compress").host_operations
+		registry = PluginRegistry()
+		registry.register_plugin(CompressPlugin)
+		assert registry.get_plugin_declaration("compress").host_operations
 		assert engine.resources is not None
 		with pytest.raises(NotFoundError, match="Agent is not loaded"):
 			engine.get_agent("missing")
@@ -203,7 +211,7 @@ async def test_compaction_survives_reloading_agent(tmp_path: Path, mock_llm: Any
 		before = await agent.get_compaction_state("s")
 		await engine.unload_agent("a")
 		agent = await engine.load_agent_template(str(tmp_path / "agent.yaml")).instantiate(
-			models=AgentModels(default=mock_llm)
+			models=AgentModels(default=mock_llm, utility=TextProvider(mock_llm.ask))
 		)
 		assert await agent.get_compaction_state("s") == before
 		state = await agent.compact_session("s")

@@ -24,6 +24,7 @@ from axc_agent_engine.extensions.schema import (
 from axc_agent_engine.extensions.tool_names import ToolNameMappingConfig
 from axc_agent_engine.extensions.tool_output import ToolOutput
 from axc_agent_engine.plugins.general.coordination.collaboration.plugin import CollaborationPlugin
+from axc_agent_engine.plugins.general.reasoning.react.plugin import ReActPlugin
 from axc_agent_engine.plugins.runtime.agent_runtime.registry import PluginRegistry
 from axc_agent_engine.plugins.runtime.task_runtime.plugin import task_runtime_plugin
 from tests.host import host_engine
@@ -62,7 +63,9 @@ description: test
 system_prompt: "you are a test agent"
 runtime:
   max_rounds: 5
-plugins: {{}}
+plugins:
+  react:
+    enabled: true
 """
 	path = os.path.join(tmp_dir, f"{name}.yaml")
 	with open(path, "w") as f:
@@ -140,7 +143,7 @@ async def test_real_engine_nested_tools_work_with_one_execution_slot(tmp_path):
 	from tests.tasks.test_runtime import resources, response
 
 	registry = PluginRegistry()
-	registry.register_plugin(CollaborationPlugin)
+	registry.register_plugins([ReActPlugin, CollaborationPlugin])
 	engine = host_engine(
 		runtime_plugins=(task_runtime_plugin(replace(resources(InMemoryTaskStore()), max_concurrent=1)),),
 		plugin_registry=registry,
@@ -153,6 +156,8 @@ runtime:
   max_rounds: 5
   allowed_capabilities: [agent_call]
 plugins:
+  react:
+    enabled: true
   collaboration:
     enabled: true
 """)
@@ -225,7 +230,7 @@ async def test_task_por_plan_uses_contracts_and_independent_child_verification(t
 	from tests.tasks.test_runtime import resources, response
 
 	registry = PluginRegistry()
-	registry.register_plugin(PORPlugin)
+	registry.register_plugins([ReActPlugin, PORPlugin])
 	engine = host_engine(
 		runtime_plugins=(task_runtime_plugin(resources(InMemoryTaskStore())),), plugin_registry=registry
 	)

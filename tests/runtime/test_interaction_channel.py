@@ -11,9 +11,20 @@ from axc_agent_engine.extensions.run_request import RunOptions
 from tests.interaction_fixtures import interaction_channel, no_interaction
 
 
+async def test_blank_question_answer_is_rejected_without_consuming_the_request():
+	channel = InteractionChannel()
+	channel._bind_run("blank-answer")
+	task = asyncio.create_task(channel.request_interaction("question", {"question": "Continue?"}, 1))
+	request = await anext(channel)
+	with pytest.raises(InvalidArgumentError, match="nonempty"):
+		channel.reply_to_request(request["request_id"], reply={"answer": "   "})
+	channel.reply_to_request(request["request_id"], reply={"answer": "yes"})
+	assert (await task)["answer"] == "yes"
+
+
 async def test_two_concurrent_questions_receive_their_own_answers():
 	plugin = HumanInTheLoopPlugin()
-	plugin.initialize({"timeout": 2}, None)
+	plugin.initialize({"approval_timeout": 2}, None)
 	channel = interaction_channel()
 	tasks = [
 		asyncio.create_task(plugin._ask_human({"question": name}, {"interaction_channel": channel}))

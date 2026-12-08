@@ -155,7 +155,7 @@ def write_model():
 
 async def test_engine_writes_only_isolated_workspace_and_verifies_exported_patch(service, workspace_setup, tmp_path):
 	from axc_agent_engine.extensions.models import AgentModels
-	from axc_agent_engine.host import BuiltinToolsPlugin
+	from axc_agent_engine.host import BuiltinToolsPlugin, ReActPlugin
 	from axc_agent_engine.plugins.runtime.agent_runtime.registry import PluginRegistry
 	from axc_agent_engine.plugins.runtime.task_runtime.verification import VerifierRegistry
 	from tests.tasks.test_runtime import resources, verify_count
@@ -175,7 +175,7 @@ async def test_engine_writes_only_isolated_workspace_and_verifies_exported_patch
 		rule_schema={"type": "object", "additionalProperties": False},
 	)
 	registry = PluginRegistry()
-	registry.register_plugin(BuiltinToolsPlugin)
+	registry.register_plugins([ReActPlugin, BuiltinToolsPlugin])
 	engine = host_engine(
 		runtime_plugins=(
 			task_runtime_plugin(replace(resources(service.store), workspaces=provider, verifiers=verifiers)),
@@ -187,6 +187,8 @@ async def test_engine_writes_only_isolated_workspace_and_verifies_exported_patch
 runtime:
   allowed_capabilities: [file_write]
 plugins:
+  react:
+    enabled: true
   builtin_tools:
     enabled: true
     load: [file_write]

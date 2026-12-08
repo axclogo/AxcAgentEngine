@@ -1,6 +1,7 @@
 """Tests for #17 Tool argument validation."""
 
 import pytest
+from pydantic import BaseModel, TypeAdapter
 
 from axc_agent_engine.extensions.errors import SchemaError
 from axc_agent_engine.extensions.schema import ToolDefinition
@@ -190,6 +191,17 @@ class TestValidateArguments:
 		object.__setattr__(tool.declaration, "parameters", {"type": "object", "properties": {"x": {"type": kind}}})
 		with pytest.raises(SchemaError, match="Invalid tool parameter schema"):
 			self.validator.validate(tool, {"x": "anything"})
+
+	def test_generated_nested_schema_is_fully_enforced(self):
+		class Arguments(BaseModel):
+			items: list[str]
+			count: int | None = None
+
+		tool = self._make_tool(TypeAdapter(Arguments).json_schema())
+		assert self.validator.validate(tool, {"items": ["ok"], "count": None}) is None
+		assert "type mismatch" in self.validator.validate(tool, {"items": [1, {}]})
+		assert self.validator.validate(tool, {"items": [], "count": "bad"}) is not None
+		assert self.validator.validate(tool, {"items": [], "count": {}}) is not None
 
 	def test_extra_fields_ignored(self):
 		tool = self._make_tool(

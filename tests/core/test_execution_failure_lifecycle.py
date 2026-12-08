@@ -12,8 +12,9 @@ from axc_agent_engine.extensions.execution import ExecutionContext, ExecutionSer
 from axc_agent_engine.extensions.runtime_ports import ModelCallerPort
 from axc_agent_engine.extensions.strategy import ExecutionStrategyPlugin
 from axc_agent_engine.extensions.workflow import WorkflowRunRequest, WorkflowStatus
-from axc_agent_engine.plugins.runtime.agent_runtime.executor import Executor, _finish_cleanup
+from axc_agent_engine.plugins.runtime.agent_runtime.executor import Executor
 from axc_agent_engine.plugins.runtime.agent_runtime.plugin_manager import PluginManager
+from axc_agent_engine.plugins.runtime.agent_runtime.runtime.lifecycle import finish_cleanup
 from axc_agent_engine.plugins.runtime.tool_runtime.tools.registry import ToolRegistry
 from axc_agent_engine.plugins.runtime.workflow_runtime.workflow.memory_runtime import MemoryWorkflowRuntime
 from tests.manifests import behavior_manifest
@@ -123,7 +124,7 @@ async def test_control_flow_is_preserved_when_recording_cleanup_fails(control):
 		try:
 			raise control
 		finally:
-			await _finish_cleanup(cleanup(), control)
+			await finish_cleanup(cleanup(), control)
 
 	with pytest.raises(type(control)) as caught:
 		await run()

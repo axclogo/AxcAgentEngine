@@ -125,6 +125,7 @@ async def load_compressed(
 				"name": name,
 				"runtime": {"max_rounds": 20, "allowed_capabilities": ["agent_call"]},
 				"plugins": {
+					"react": {"enabled": True},
 					"collaboration": {"enabled": True},
 					"compress": {
 						"enabled": True,

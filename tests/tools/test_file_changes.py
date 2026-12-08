@@ -86,7 +86,7 @@ def invocation(tmp_path: Path, name: str, args: dict) -> tuple:
 	registry = ToolRegistry()
 	registry.register(builtin_tool_definitions()[name])
 	hitl = HumanInTheLoopPlugin()
-	hitl.initialize({"risk_threshold": "safe", "timeout": 2}, PluginContext())
+	hitl.initialize({"risk_threshold": "safe", "approval_timeout": 2}, PluginContext())
 	ctx = ExecutionContext(
 		config=ExecutionConfig(workspace=str(tmp_path), allowed_capabilities=frozenset({"file_write"}))
 	)

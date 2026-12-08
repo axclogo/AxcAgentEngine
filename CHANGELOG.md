@@ -5,6 +5,10 @@
 - 统一插件声明：manifest 成为名称与用途唯一来源，新增 `category`、完整资源声明、工具参数 JSON Schema、结构化 `availability` 与 `invocation`；运行时工具由声明生成并核对一致性，`ToolDefinition` 只保留执行策略并通过声明读取元数据，删除重复元数据和自由文本条件。
 - 新增人工手动工具调用：`Agent.call_tool` 与 standalone `Host.call_tool` 复用模型调用的参数、授权、审批、钩子、超时、审计和取消管线，不调用模型；返回含错误码、耗时与产物引用的 `ToolCallResult`，可通过 `Host.cancel_run` 停止。
 - 新增按 Agent 配置的人工交互自检：`ask_human` 使用运行内一次性编号，审批支持说明、自检状态、决定来源和需要自检回复；人工手动调用与自动放行绕过自检。
+- 手动调用复用 Agent/会话并发准入；standalone 调用受 Host 并发限制，关闭先停止并等待全部登记执行。工具重名直接拒绝，批量注册原子回滚。
+- 插件声明在注册表和 Agent 查询边界返回深拷贝；`Host.plugin_registry` 移除，standalone 硬插件依赖直接拒绝。`@tool` 支持泛型、nullable 与 Literal 参数，拒绝无法生成的嵌套 Schema。
+- 手动调用在等待并发槽前登记运行和会话身份，排队期间可观察、可取消，调用方随后修改 metadata 不会改变准入身份；超时后仍保留底层运行与 standalone 资源清理所有权，直到真实结束。工具参数改用完整 JSON Schema 校验，批量注册跨线程原子发布或回滚。
+- 新增 `Host.delete_session(name, session_id)`：已加载 Agent 走公开会话重置，未加载 Agent 通过同一会话工厂删除持久历史，不实例化 Agent、不调用模型。
 - 合并 `ask_human` 超时跳过功能：人工审批与提问超时拆分为 `approval_timeout` / `ask_human_timeout`，提问超时返回可持久化的 `skipped` 指引；旧 `timeout` 配置删除。
 - 新增独立 `webfetch` 插件：只读抓取 HTTP/HTTPS 网页，支持文本、Markdown 和 HTML 输出，逐跳复用 SSRF 策略，并可在宿主提供 ArtifactStore 且存在可用附件读取工具时外部化大正文。
 - 修复应用启动期间停止、浏览器桥接操作阻挡关闭，以及生成提交阻挡取消的问题；保留远端未知作业的预算与待核对状态。已持久化的 Agent 失败与后续监控清理失败同时保留。关闭时自有 worker 的取消不会误取消后台消费者；调用者主动取消仍传播，根核对收尾取消仍保留已经结算的原始错误。

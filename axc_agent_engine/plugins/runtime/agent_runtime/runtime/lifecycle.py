@@ -11,6 +11,18 @@ from axc_agent_engine.extensions.events import TERMINAL_EVENTS, Event
 T = TypeVar("T")
 
 
+async def finish_cleanup(operation: Awaitable[None], original: BaseException | None) -> None:
+	"""Report cleanup failures without replacing the original cause. 清理错误不覆盖原始原因。"""
+	result = (await asyncio.gather(operation, return_exceptions=True))[0]
+	if not isinstance(result, BaseException):
+		return
+	if original is None:
+		raise result
+	if isinstance(original, Exception):
+		raise BaseExceptionGroup("Execution and cleanup failed", [original, result]) from None
+	original.add_note(f"Cleanup also failed: {type(result).__name__}: {result}")
+
+
 class RunStreams:
 	"""Stop admission before joining every owned stream. 先停止接收，再等待所有所属流退出。"""
 

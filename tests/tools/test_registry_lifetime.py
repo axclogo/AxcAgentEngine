@@ -94,6 +94,85 @@ def test_alias_failure_leaves_no_partial_registration(late):
 	assert registry.schema_version == 2
 
 
+def test_duplicate_tool_names_are_rejected_without_replacing_the_owner():
+	registry = ToolRegistry()
+	original = _tool("same")
+	registry.register(original)
+	with pytest.raises(ValueError, match="Duplicate tool name"):
+		registry.register(declared_tool("same", display_name="replacement"))
+	assert registry.get("same") is original
+	assert registry.schema_version == 1
+
+
+def test_concurrent_batch_rollback_cannot_erase_another_publisher():
+	import threading
+
+	from axc_agent_engine.extensions.errors import SchemaError
+	from axc_agent_engine.extensions.tool_names import ToolNameMappingConfig, ToolNameMappingError
+
+	registry = ToolRegistry(ToolNameMappingConfig(collision="error"))
+	registry.register(_tool("a.b"))
+	mapper = registry._resolver._name_mapper
+	original_restore = mapper.restore
+	rollback_started = threading.Event()
+	allow_rollback = threading.Event()
+	publisher_done = threading.Event()
+	errors = []
+
+	def blocking_restore(snapshot):
+		rollback_started.set()
+		if not allow_rollback.wait(2):
+			raise RuntimeError("rollback release timed out")
+		original_restore(snapshot)
+
+	def fail_batch():
+		try:
+			registry.register_many([_tool("new"), _tool("a/b")])
+		except ToolNameMappingError:
+			pass
+		except (ValueError, TypeError, RuntimeError, SchemaError) as exc:
+			errors.append(exc)
+
+	def publish_batch():
+		try:
+			registry.register_many([_tool("other")])
+		except (ValueError, TypeError, RuntimeError, SchemaError) as exc:
+			errors.append(exc)
+		finally:
+			publisher_done.set()
+
+	mapper.restore = blocking_restore
+	failing = threading.Thread(target=fail_batch)
+	publisher = threading.Thread(target=publish_batch)
+	try:
+		failing.start()
+		assert rollback_started.wait(1)
+		publisher.start()
+		assert not publisher_done.wait(0.05)
+	finally:
+		allow_rollback.set()
+		failing.join(2)
+		if publisher.ident is not None:
+			publisher.join(2)
+	assert not errors and registry.get("other") is not None
+	assert registry.get("new") is None and registry.resolve_name("a_b") == "a.b"
+
+
+def test_late_batch_failure_rolls_back_tools_aliases_and_provenance():
+	from axc_agent_engine.extensions.tool_names import ToolNameMappingConfig, ToolNameMappingError
+
+	registry = ToolRegistry(ToolNameMappingConfig(collision="error"))
+	registry.register(_tool("a.b"))
+	registry.freeze()
+	before = registry.registration_log()
+	with pytest.raises(ToolNameMappingError, match="collision"):
+		registry.register_late_many([_tool("new"), _tool("a/b")], plugin_name="mcp", reason="discovery")
+	assert registry.get("new") is None
+	assert registry.resolve_name("a_b") == "a.b"
+	assert registry.schema_version == 1
+	assert registry.registration_log() == before
+
+
 @pytest.mark.parametrize("late", [False, True])
 @pytest.mark.parametrize(
 	"schema",

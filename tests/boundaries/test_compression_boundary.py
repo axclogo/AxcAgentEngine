@@ -233,6 +233,7 @@ async def test_reset_excludes_stale_summary_from_next_model_input(tmp_path):
 	from axc_agent_engine.extensions.models import AgentModels
 	from axc_agent_engine.extensions.schema import LLMMessage, LLMResponse
 	from axc_agent_engine.plugins.runtime.agent_runtime.registry import PluginRegistry
+	from tests.models import TextProvider
 
 	class Model:
 		model = "offline"
@@ -271,7 +272,9 @@ async def test_reset_excludes_stale_summary_from_next_model_input(tmp_path):
 				}
 			)
 		)
-		return await engine.load_agent_template(str(path)).instantiate(models=AgentModels(default=model))
+		return await engine.load_agent_template(str(path)).instantiate(
+			models=AgentModels(default=model, utility=TextProvider(model.ask))
+		)
 
 	try:
 		alpha, beta = await agent("alpha", 0), await agent("beta", 1)

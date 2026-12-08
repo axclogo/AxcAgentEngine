@@ -5174,6 +5174,25 @@
         ],
         "return": "None"
       },
+      "delete_session": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "name",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "str"
+          },
+          {
+            "name": "session_id",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "str"
+          }
+        ],
+        "return": "None"
+      },
       "find_agent": {
         "parameters": [
           {

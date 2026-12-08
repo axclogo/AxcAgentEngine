@@ -26,7 +26,11 @@
 | `ask_human` 只有 question/options | 新增 `self_check_token`；开启自检后首次调用返回准则和一次性编号，带有效编号重新提交才向人发布 |
 | `request_closed.reason` 只有 timeout/run_cancelled/run_finished | 新增 `self_check_required`，表示宿主要求 Agent 先自检 |
 
-`ToolCallOptions` 从 `axc_agent_engine.host` 导入，字段为 `run_id`、`interaction_channel`、`initiator="human"` 和 `metadata`。`metadata` 用于宿主可信身份与审计归属，不能授予工具权限；引擎强制人工发起身份。需要会话类工具的宿主提供 `metadata["session_id"]`。手动调用及其审批不触发自检，但仍走正常授权与审批。
+`ToolCallOptions` 从 `axc_agent_engine.host` 导入，字段为 `run_id`、`interaction_channel`、`initiator="human"` 和 `metadata`。`metadata` 用于宿主可信身份与审计归属，不能授予工具权限；引擎强制人工发起身份。需要会话类工具的宿主提供 `metadata["session_id"]`。手动调用及其审批不触发自检，但仍走正常授权、审批与并发准入。运行 ID 和会话身份在等待并发槽前快照并登记；排队期间可查询、可取消，之后修改 `metadata` 不会改变本次调用的准入身份。显式提供非法或空 `session_id` 会失败，只有完全缺省时才使用 `run_id`。
+
+`Host.plugin_registry` 已删除；宿主在 `create_host(plugin_registry=...)` 时保留并显式使用注册表。standalone 插件不得声明硬插件依赖。注册表与 `Agent.tools` 返回的声明是深拷贝，修改嵌套参数 Schema 不会影响后续 Agent。工具重名直接失败，`register_many` / `register_late_many` 要么全部发布要么全部回滚。`@tool` 现在按类型标注生成 Schema，支持泛型、nullable 与 Literal；无法生成的嵌套 Schema 在装饰时失败。
+
+删除单个 Agent 会话使用 `await host.delete_session(name, session_id)`。它不要求 Agent 已加载，也不会实例化 Agent 或调用模型；已加载时复用 Agent 的公开会话重置，未加载时通过同一会话工厂删除持久历史。不要自行拼接会话存储 scope。
 
 完整返回、异常和停止语义见 [SDK](SDK.md#manual-tool-call)，声明字段见[插件声明](PLUGIN_DECLARATIONS.md)。
 

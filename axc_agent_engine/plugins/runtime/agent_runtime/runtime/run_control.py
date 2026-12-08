@@ -49,6 +49,8 @@ class RunControlRegistry:
 	def __init__(self) -> None:
 		self._tokens: dict[str, RunControlToken] = {}
 		self._claimed: set[str] = set()
+		self._claim_tasks: dict[str, asyncio.Task] = {}
+		self._closing = False
 
 	@contextmanager
 	def claim(self, run_id: str) -> Iterator[None]:
@@ -56,10 +58,16 @@ class RunControlRegistry:
 		if run_id in self._claimed or run_id in self._tokens:
 			raise StateConflictError(f"Run ID already active: {run_id}")
 		self._claimed.add(run_id)
+		task = asyncio.current_task()
+		if task is not None:
+			self._claim_tasks[run_id] = task
 		try:
+			if self._closing and task is not None:
+				task.cancel("host_closed")
 			yield
 		finally:
 			self._claimed.remove(run_id)
+			self._claim_tasks.pop(run_id, None)
 
 	def register(self, run_id: str, ctx: ExecutionContext, task: asyncio.Task | None = None) -> RunControlToken:
 		if not run_id:
@@ -73,7 +81,9 @@ class RunControlRegistry:
 		token.contexts.append(ctx)
 		if task:
 			token.tasks.add(task)
-		if token.cancelled:
+		if self._closing:
+			token.cancel("host_closed")
+		elif token.cancelled:
 			ctx.cancel(token.reason)
 		return token
 
@@ -101,3 +111,22 @@ class RunControlRegistry:
 
 	def is_active(self, run_id: str) -> bool:
 		return run_id in self._claimed or run_id in self._tokens
+
+	async def close(self) -> None:
+		"""Cancel and join every claimed or registered execution before disposal. 释放资源前取消并等待全部已占用或已登记执行。"""
+		self._closing = True
+		for token in tuple(self._tokens.values()):
+			token.cancel("host_closed")
+		pending = {task for task in self._claim_tasks.values() if not task.done()}
+		for task in pending:
+			task.cancel("host_closed")
+		tasks = pending | {task for token in self._tokens.values() for task in token.tasks if not task.done()}
+		if tasks:
+			results = await asyncio.gather(*tasks, return_exceptions=True)
+			errors = [
+				result
+				for result in results
+				if isinstance(result, BaseException) and not isinstance(result, asyncio.CancelledError)
+			]
+			if errors:
+				raise BaseExceptionGroup("Run cleanup failed", errors)

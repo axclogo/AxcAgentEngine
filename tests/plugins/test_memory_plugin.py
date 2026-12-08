@@ -523,8 +523,9 @@ async def test_memory_tools_keep_owner_through_parallel_steps_and_restart(tmp_pa
 
 	async def make(interrupt=False):
 		engine = host_engine(plugin_registry=registry, services=HostServices(kv_store=kv, checkpoint_store=checkpoints))
+		model = Model(interrupt)
 		return engine, await engine.load_agent_template(str(path)).instantiate(
-			models=AgentModels(default=Model(interrupt))
+			models=AgentModels(default=model, utility=TextProvider(model.ask))
 		)
 
 	identity = {"region": "east", "tenant_id": "red"}

@@ -35,14 +35,19 @@ class ResourceRegistry:
 		for name, resource in (initial or {}).items():
 			self.register(name, resource)
 
+	@staticmethod
+	def _validate_name(name: str) -> None:
+		if not isinstance(name, str) or not name.strip():
+			raise InvalidArgumentError("resource name must be a nonempty string")
+
 	def register(self, name: str, resource: object, *, replace: bool = False) -> None:
-		if not name:
-			raise ValueError("resource name must not be empty")
+		self._validate_name(name)
 		if name in self._resources and not replace:
 			raise DuplicateResourceError(f"Resource already registered: {name}")
 		self._resources[name] = resource
 
 	def get(self, name: str, expected_type: type | None = None) -> Any | None:
+		self._validate_name(name)
 		resource = self._resources.get(name)
 		if resource is None:
 			return None
@@ -78,6 +83,7 @@ class DeclaredResourceRegistry(ResourceRegistry):
 			source.require(name)
 
 	def _require_declared(self, name: str) -> None:
+		self._validate_name(name)
 		if name not in self._allowed:
 			raise UndeclaredResourceError(f"Resource was not declared by the plugin: {name}")
 

@@ -35,6 +35,12 @@ class ToolNameMapper:
 		self._encoded_to_real.clear()
 		self._real_to_encoded.clear()
 
+	def snapshot(self) -> tuple[dict[str, str], dict[str, str]]:
+		return dict(self._encoded_to_real), dict(self._real_to_encoded)
+
+	def restore(self, snapshot: tuple[dict[str, str], dict[str, str]]) -> None:
+		self._encoded_to_real, self._real_to_encoded = snapshot
+
 	def _dedupe(self, real_name: str, alias: str) -> str:
 		owner = self._encoded_to_real.get(alias)
 		if owner in (None, real_name):

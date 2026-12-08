@@ -13,6 +13,7 @@ from axc_agent_engine.extensions.declarations import ToolDeclaration
 from axc_agent_engine.extensions.models import AgentModels
 from axc_agent_engine.extensions.schema import LLMStreamChunk, LLMUsage, ToolDefinition, ToolExecution
 from axc_agent_engine.extensions.tool_output import ToolOutput
+from axc_agent_engine.plugins.general.reasoning.react.plugin import ReActPlugin
 from axc_agent_engine.plugins.runtime.agent_runtime.registry import PluginRegistry
 from tests.host import host_engine
 from tests.manifests import behavior_manifest
@@ -93,13 +94,15 @@ system_prompt: Use the echo tool when requested.
 runtime:
   max_rounds: 4
 plugins:
+  react:
+    enabled: true
   api_echo:
     enabled: true
 """,
 		encoding="utf-8",
 	)
 	registry = PluginRegistry()
-	registry.register_plugin(APIEchoPlugin)
+	registry.register_plugins([ReActPlugin, APIEchoPlugin])
 	engine = host_engine(plugin_registry=registry)
 	provider = APISequenceProvider()
 	app = create_app(engine, models=AgentModels(default=provider), agents_dir=str(tmp_path))

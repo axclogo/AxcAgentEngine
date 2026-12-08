@@ -73,7 +73,7 @@ def test_run_context_factory_and_options_copy_boundaries():
 
 def test_resource_registry_rejects_bad_names_duplicates_and_types():
 	registry = ResourceRegistry()
-	with pytest.raises(ValueError, match="must not be empty"):
+	with pytest.raises(ValueError, match="nonempty string"):
 		registry.register("", object())
 	registry.register("value", "x")
 	with pytest.raises(DuplicateResourceError):

@@ -78,11 +78,11 @@ phase、priority 排序。同阶段同优先级按广度优先依赖发现顺序
 
 ## 声明含义
 
-以下清单包含全部潜在固定工具，配置或可选资源可以隐藏其中一部分。宿主用 `[item.name for item in declaration.tools if item.loadable]` 生成可配置清单，不能把潜在工具表直接复制到 load。
+以下列出主门面常用插件的潜在固定工具，配置或可选资源可以隐藏其中一部分；完整官方插件以实时声明和[插件目录](PLUGINS.md)为准。宿主用 `[item.name for item in declaration.tools if item.loadable]` 生成可配置清单，不能把潜在工具表直接复制到 load。
 `availability` 是机器可读条件：`ConfigAvailability` 引用配置 schema 中真实存在的键，`ResourceAvailability` 引用已声明资源及其可选能力。注册表拒绝未知键或资源；空条件为 `None`。
 builtin_tools 的 17 个实际工具为 loadable=True，tool_search 为 False、invocation=agent，且仅 defer 非空时自动出现。
 其他插件的固定工具由插件自动注册，loadable=False；sessions 的 create/send/stop、collaboration 的 agent_list 和 human_in_the_loop 的 ask_human 通过配置条件控制。
-`invocation="standalone"` 的工具可由 `Host.call_tool` 直接执行；`invocation="agent"` 必须使用 `Agent.call_tool`，未指定 Agent 直接报错。所有内置插件当前 `depends_on=()`；除 MCP 外均为 `dynamic_tools=False`。
+`invocation="standalone"` 的工具可由 `Host.call_tool` 直接执行；`invocation="agent"` 必须使用 `Agent.call_tool`，未指定 Agent 直接报错。standalone 插件不得声明硬插件依赖，否则调用直接报错。所有内置插件当前 `depends_on=()`；除 MCP 外均为 `dynamic_tools=False`。collaboration/swarm 的静态参数是通用协议 Schema；验收器等运行期资源会进一步细化实际参数，宿主应以 `Agent.tools` 的实例声明为准。
 
 完整官方插件与类别以 `PluginRegistry.get_plugin_declaration()` 的实时结果和[插件目录](PLUGINS.md)为准；本文后续只展开主门面常用插件的固定工具，媒体、视频与游戏工具见各自插件 README 与声明，不维护第二份分组名单。
 

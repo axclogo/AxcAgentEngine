@@ -3,6 +3,7 @@
 from axc_agent_engine.host import AgentModels, BuiltinToolsPlugin, ProgramResult, TracingPlugin, create_host
 from tests.acceptance.test_execution_modes import answer
 from tests.acceptance.test_task_delivery import DeliveryModel, tool
+from tests.host import registry_with
 
 
 async def test_zero_orchestration_timeout_preserves_nested_tool_tracing(tmp_path):
@@ -20,8 +21,10 @@ async def test_zero_orchestration_timeout_preserves_nested_tool_tracing(tmp_path
 		"  tracing: {enabled: true, output: callback}\n"
 	)
 	spans = []
-	host = create_host(resources={"tracing.exporter": spans.append})
-	host.plugin_registry.register_plugins([BuiltinToolsPlugin, TracingPlugin])
+	host = create_host(
+		plugin_registry=registry_with(BuiltinToolsPlugin, TracingPlugin),
+		resources={"tracing.exporter": spans.append},
+	)
 	try:
 		agent = await host.load_agent_template(path).instantiate(
 			models=AgentModels(default=DeliveryModel([tool("run_code", {"code": "read"}), answer("done")])),

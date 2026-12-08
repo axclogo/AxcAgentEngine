@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
+from copy import deepcopy
 
 from axc_agent_engine.extensions.base import BasePlugin, validate_behavior_manifest
 from axc_agent_engine.extensions.config_schema import (
@@ -95,14 +96,15 @@ class PluginRegistry:
 		return {name: self.get_plugin_config_schema(name) for name in self.list_plugin_ids()}
 
 	def get_plugin_declaration(self, plugin_name: str, config: dict | None = None) -> PluginDeclaration:
-		"""Return complete metadata and config-dependent schemas without constructing plugins. 不构造插件，返回完整元数据及配置相关 Schema。"""
+		"""Return complete metadata and config-dependent schemas without constructing plugins.
+		不构造插件，返回完整元数据及配置相关 Schema。"""
 		plugin_cls = self._registered_class(plugin_name)
 		if config is not None:
 			try:
 				validate_plugin_config(plugin_name, config, self._schema_from_class(plugin_name, plugin_cls))
 			except (ConfigError, ValueError) as exc:
 				raise ConfigError(str(exc)) from exc
-		return self._declaration_from_class(plugin_cls, config)
+		return deepcopy(self._declaration_from_class(plugin_cls, config))
 
 	def get_plugin_dependencies(self, plugin_name: str) -> list[str]:
 		"""List transitive prerequisites in stable loader order, excluding self. 按稳定加载顺序列出全部前置插件，不含自身；同阶段同优先级按发现顺序。"""

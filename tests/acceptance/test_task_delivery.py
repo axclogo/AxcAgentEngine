@@ -24,7 +24,10 @@ from axc_agent_engine.extensions.schema import LLMMessage, LLMResponse, LLMStrea
 from axc_agent_engine.host import TaskRunOptionsFactory, Verifier, WorkspaceProvider
 from axc_agent_engine.plugins.general.coordination.collaboration.plugin import CollaborationPlugin
 from axc_agent_engine.plugins.general.coordination.swarm.plugin import SwarmPlugin
+from axc_agent_engine.plugins.general.reasoning.codeact.plugin import CodeActPlugin
+from axc_agent_engine.plugins.general.reasoning.eo.plugin import EOPlugin
 from axc_agent_engine.plugins.general.reasoning.por.plugin import PORPlugin
+from axc_agent_engine.plugins.general.reasoning.ptc.plugin import PTCPlugin
 from axc_agent_engine.plugins.general.reasoning.react.plugin import ReActPlugin
 from axc_agent_engine.plugins.runtime.agent_runtime.registry import PluginRegistry
 from axc_agent_engine.plugins.runtime.task_runtime.models import (
@@ -198,7 +201,17 @@ async def compose(
 		run_options=run_options,
 	)
 	registry = PluginRegistry()
-	for plugin in (BuiltinToolsPlugin, CollaborationPlugin, SwarmPlugin, PORPlugin, ReActPlugin, LedgerPlugin):
+	for plugin in (
+		BuiltinToolsPlugin,
+		CollaborationPlugin,
+		SwarmPlugin,
+		PORPlugin,
+		ReActPlugin,
+		EOPlugin,
+		CodeActPlugin,
+		PTCPlugin,
+		LedgerPlugin,
+	):
 		registry.register_plugin(plugin)
 	host = create_host(
 		plugin_registry=registry,

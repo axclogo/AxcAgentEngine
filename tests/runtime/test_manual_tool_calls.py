@@ -5,13 +5,20 @@ import os
 import shlex
 import sys
 import time
+from copy import deepcopy
 
 import pytest
 
+from axc_agent_engine.extensions.base import BasePlugin
+from axc_agent_engine.extensions.config_schema import config_schema
+from axc_agent_engine.extensions.declarations import ToolDeclaration
 from axc_agent_engine.extensions.policy import CapabilityPolicyEvaluator
+from axc_agent_engine.extensions.tool_output import ToolOutput
 from axc_agent_engine.host import (
 	AgentModels,
 	BuiltinToolsPlugin,
+	ConcurrencyConfig,
+	ExecutionTimeoutError,
 	HostServices,
 	HumanInTheLoopPlugin,
 	InMemoryAuditSink,
@@ -26,6 +33,7 @@ from axc_agent_engine.host import (
 	WorkspaceCommandExecutor,
 	create_host,
 )
+from tests.manifests import behavior_manifest
 
 
 class NoModel:
@@ -40,8 +48,10 @@ class BlockingCommandExecutor:
 	def __init__(self):
 		self.started = asyncio.Event()
 		self.closed = asyncio.Event()
+		self.calls = 0
 
 	async def run(self, spec):
+		self.calls += 1
 		self.started.set()
 		try:
 			await asyncio.Event().wait()
@@ -50,17 +60,47 @@ class BlockingCommandExecutor:
 			raise
 
 
+class UncooperativeCommandExecutor:
+	def __init__(self):
+		self.started = asyncio.Event()
+		self.release = asyncio.Event()
+		self.closed = asyncio.Event()
+
+	async def run(self, spec):
+		self.started.set()
+		try:
+			await asyncio.Event().wait()
+		except asyncio.CancelledError:
+			while not self.release.is_set():
+				try:
+					await self.release.wait()
+				except asyncio.CancelledError:
+					continue
+		finally:
+			self.closed.set()
+
+
 async def compose_agent(
-	tmp_path, *, capabilities=(), command_executor=None, audit=None, strategy="react", workspace=None
+	tmp_path,
+	*,
+	capabilities=(),
+	command_executor=None,
+	audit=None,
+	strategy="react",
+	workspace=None,
+	concurrency=None,
+	session_concurrency=0,
 ):
 	registry = PluginRegistry()
 	registry.register_plugins([ReActPlugin, PORPlugin, BuiltinToolsPlugin])
 	services = HostServices(command_executor=command_executor, audit_sink=audit)
-	host = create_host(plugin_registry=registry, services=services)
+	host = create_host(plugin_registry=registry, services=services, concurrency=concurrency)
 	path = tmp_path / "manual.yaml"
 	runtime = "strategy: " + strategy + ", allowed_capabilities: [" + ", ".join(capabilities) + "]"
 	if workspace is not None:
 		runtime += f", workspace: {workspace}"
+	if session_concurrency:
+		runtime += f", concurrency: {{max_session_concurrent_runs: {session_concurrency}}}"
 	path.write_text(
 		"name: manual\n"
 		f"runtime: {{{runtime}}}\n"
@@ -89,6 +129,17 @@ async def test_agent_manual_call_skips_model_and_records_human_audit(tmp_path):
 		events = await audit.list_events()
 		assert [event.type for event in events] == ["tool_call_started", "tool_call_completed"]
 		assert all(event.actor == "human" and event.metadata["initiator"] == "human" for event in events)
+	finally:
+		await host.close()
+
+
+async def test_agent_tool_inspection_returns_detached_declarations(tmp_path):
+	host, agent = await compose_agent(tmp_path)
+	try:
+		first = agent.tools.get_tool("get_time").declaration
+		before = deepcopy(first.parameters)
+		first.parameters["properties"]["injected"] = {"type": "string"}
+		assert agent.tools.get_tool("get_time").declaration.parameters == before
 	finally:
 		await host.close()
 
@@ -176,6 +227,189 @@ async def test_agent_manual_call_cancellation_returns_terminal_result(tmp_path):
 		assert "stop manual call" in result.error.reason and executor.closed.is_set()
 		assert not host.is_run_active("manual-cancel")
 	finally:
+		await host.close()
+
+
+async def test_manual_calls_share_agent_and_session_concurrency_gates(tmp_path):
+	executor = BlockingCommandExecutor()
+	host, agent = await compose_agent(
+		tmp_path,
+		capabilities=("shell",),
+		command_executor=executor,
+		workspace=str(tmp_path),
+		concurrency=ConcurrencyConfig(max_concurrent_runs=1),
+	)
+
+	def options(run_id):
+		return ToolCallOptions(run_id=run_id, metadata={"session_id": "same-session"})
+
+	try:
+		first = asyncio.create_task(agent.call_tool("shell", {"command": "first"}, options=options("manual-one")))
+		await asyncio.wait_for(executor.started.wait(), 1)
+		second = asyncio.create_task(agent.call_tool("shell", {"command": "second"}, options=options("manual-two")))
+		await asyncio.sleep(0.05)
+		assert executor.calls == 1 and not second.done()
+		host.cancel_run("manual-one", reason="stop first")
+		await asyncio.wait_for(first, 1)
+		async with asyncio.timeout(1):
+			while executor.calls < 2:
+				await asyncio.sleep(0.01)
+		host.cancel_run("manual-two", reason="stop second")
+		await asyncio.wait_for(second, 1)
+	finally:
+		await host.close()
+
+
+async def test_queued_manual_call_is_owned_and_cancellable(tmp_path):
+	executor = BlockingCommandExecutor()
+	host, agent = await compose_agent(
+		tmp_path,
+		capabilities=("shell",),
+		command_executor=executor,
+		workspace=str(tmp_path),
+		concurrency=ConcurrencyConfig(max_concurrent_runs=1),
+	)
+	try:
+		first = asyncio.create_task(
+			agent.call_tool("shell", {"command": "first"}, options=ToolCallOptions(run_id="manual-first"))
+		)
+		await asyncio.wait_for(executor.started.wait(), 1)
+		second = asyncio.create_task(
+			agent.call_tool("shell", {"command": "second"}, options=ToolCallOptions(run_id="manual-queued"))
+		)
+		async with asyncio.timeout(1):
+			while not host.is_run_active("manual-queued"):
+				await asyncio.sleep(0)
+		cancellation = host.cancel_run("manual-queued", reason="cancel queued")
+		assert cancellation.run_id == "manual-queued"
+		result = await asyncio.wait_for(second, 1)
+		host.cancel_run("manual-first", reason="stop first")
+		await asyncio.wait_for(first, 1)
+		assert result.error.code == "tool.call_cancelled" and executor.calls == 1
+	finally:
+		await host.close()
+
+
+async def test_manual_session_identity_is_snapshotted_before_queueing(tmp_path):
+	release = asyncio.Event()
+	seen = []
+	active = 0
+
+	async def execute(args, context):
+		nonlocal active
+		seen.append(context["session_id"])
+		active += 1
+		try:
+			await release.wait()
+			return ToolOutput.text("ok")
+		finally:
+			active -= 1
+
+	host, agent = await compose_agent(tmp_path, capabilities=("shell",), workspace=str(tmp_path), session_concurrency=1)
+	agent._registry.get("shell").execute = execute
+	first_options = ToolCallOptions(run_id="session-first", metadata={"session_id": "A"})
+	second_options = ToolCallOptions(run_id="session-second", metadata={"session_id": "A"})
+	third_options = ToolCallOptions(run_id="session-third", metadata={"session_id": "B"})
+	try:
+		first = asyncio.create_task(agent.call_tool("shell", {"command": "first"}, options=first_options))
+		async with asyncio.timeout(1):
+			while len(seen) < 1:
+				await asyncio.sleep(0)
+		second = asyncio.create_task(agent.call_tool("shell", {"command": "second"}, options=second_options))
+		async with asyncio.timeout(1):
+			while not host.is_run_active("session-second"):
+				await asyncio.sleep(0)
+		second_options.metadata["session_id"] = "B"
+		third = asyncio.create_task(agent.call_tool("shell", {"command": "third"}, options=third_options))
+		async with asyncio.timeout(1):
+			while len(seen) < 2:
+				await asyncio.sleep(0)
+		assert active == 2
+		host.cancel_run("session-first", reason="stop first")
+		await asyncio.wait_for(first, 1)
+		async with asyncio.timeout(1):
+			while len(seen) < 3:
+				await asyncio.sleep(0)
+		assert seen == ["A", "B", "A"]
+		release.set()
+		await asyncio.gather(second, third)
+	finally:
+		release.set()
+		await host.close()
+
+
+@pytest.mark.parametrize("session_id", [0, False, [], "", None])
+async def test_manual_call_rejects_invalid_session_identity(tmp_path, session_id):
+	host, agent = await compose_agent(tmp_path)
+	try:
+		with pytest.raises(InvalidArgumentError, match="session_id"):
+			await agent.call_tool("get_time", {}, options=ToolCallOptions(metadata={"session_id": session_id}))
+	finally:
+		await host.close()
+
+
+async def test_uncooperative_standalone_call_retains_cleanup_ownership(tmp_path):
+	executor = UncooperativeCommandExecutor()
+	registry = PluginRegistry()
+	registry.register_plugin(BuiltinToolsPlugin)
+	host = create_host(
+		plugin_registry=registry,
+		services=HostServices(command_executor=executor, policy_evaluator=CapabilityPolicyEvaluator({"shell"})),
+	)
+	closed = False
+	original_close = host._close_standalone
+
+	async def observe_close(*args, **kwargs):
+		nonlocal closed
+		closed = True
+		return await original_close(*args, **kwargs)
+
+	host._close_standalone = observe_close
+	try:
+		pending = asyncio.create_task(
+			host.call_tool(
+				"builtin_tools",
+				"shell",
+				{"command": "ignored"},
+				config={"load": ["shell"]},
+				workspace=str(tmp_path),
+				options=ToolCallOptions(run_id="standalone-uncooperative"),
+			)
+		)
+		await asyncio.wait_for(executor.started.wait(), 1)
+		host.cancel_run("standalone-uncooperative", reason="stop")
+		with pytest.raises(ExecutionTimeoutError, match="did not stop within 5 seconds"):
+			await asyncio.wait_for(pending, 6)
+		assert host.is_run_active("standalone-uncooperative") and not closed
+		executor.release.set()
+		async with asyncio.timeout(2):
+			while host.is_run_active("standalone-uncooperative") or not closed:
+				await asyncio.sleep(0.01)
+	finally:
+		executor.release.set()
+		await host.close()
+
+
+async def test_uncooperative_manual_call_remains_owned_after_timeout(tmp_path):
+	executor = UncooperativeCommandExecutor()
+	host, agent = await compose_agent(
+		tmp_path, capabilities=("shell",), command_executor=executor, workspace=str(tmp_path)
+	)
+	try:
+		pending = asyncio.create_task(
+			agent.call_tool("shell", {"command": "ignored"}, options=ToolCallOptions(run_id="manual-uncooperative"))
+		)
+		await asyncio.wait_for(executor.started.wait(), 1)
+		host.cancel_run("manual-uncooperative", reason="stop")
+		with pytest.raises(ExecutionTimeoutError, match="did not stop within 5 seconds"):
+			await asyncio.wait_for(pending, 6)
+		assert host.is_run_active("manual-uncooperative")
+		executor.release.set()
+		async with asyncio.timeout(1):
+			while host.is_run_active("manual-uncooperative"):
+				await asyncio.sleep(0.01)
+	finally:
+		executor.release.set()
 		await host.close()
 
 
@@ -284,6 +518,56 @@ async def test_host_close_waits_for_standalone_manual_call_cleanup(tmp_path):
 		assert executor.closed.is_set()
 	finally:
 		await host.close()
+
+
+async def test_host_close_stops_standalone_tool_before_disposing_its_resource(tmp_path):
+	started = asyncio.Event()
+	resource = type("Resource", (), {"closed": False})()
+	observed = []
+
+	class ResourcePlugin(BasePlugin):
+		category = "capability"
+		manifest = behavior_manifest("standalone_resource")
+		config_schema = config_schema([])
+		required_resources = ("test.resource",)
+		tool_declarations = (
+			ToolDeclaration(
+				"wait",
+				"Wait",
+				"Wait",
+				description="Wait for cancellation.",
+				parameters={"type": "object", "properties": {}},
+				invocation="standalone",
+				availability=None,
+			),
+		)
+
+		async def close(self):
+			resource.closed = True
+
+		def get_tools(self):
+			from axc_agent_engine.extensions.schema import ToolDefinition, ToolExecution
+
+			async def wait(args, context):
+				started.set()
+				try:
+					await asyncio.Event().wait()
+					return ToolOutput.text("done")
+				except asyncio.CancelledError:
+					observed.append(resource.closed)
+					raise
+
+			return [ToolDefinition.from_declaration(self.tool_declarations[0], ToolExecution(execute=wait))]
+
+	registry = PluginRegistry()
+	registry.register_plugin(ResourcePlugin)
+	host = create_host(plugin_registry=registry, resources={"test.resource": resource})
+	pending = asyncio.create_task(host.call_tool("standalone_resource", "wait", {}, config={}, workspace=str(tmp_path)))
+	await asyncio.wait_for(started.wait(), 1)
+	await host.close()
+	with pytest.raises(asyncio.CancelledError):
+		await pending
+	assert observed == [False] and resource.closed is True
 
 
 def test_manual_options_only_accept_human_initiator():

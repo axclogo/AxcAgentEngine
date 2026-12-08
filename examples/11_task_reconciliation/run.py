@@ -89,7 +89,9 @@ class DisconnectProbe(BasePlugin):
 			"Write probe ledger",
 			"probe_write",
 			"moderate",
-			description="Write value to the external ledger. Call only once. A connection error does not prove no write.",
+			description=(
+				"Write value to the external ledger. Call only once. A connection error does not prove no write."
+			),
 			parameters={
 				"type": "object",
 				"properties": {"value": {"type": "string"}},

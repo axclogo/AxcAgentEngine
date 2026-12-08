@@ -4,7 +4,7 @@ from copy import deepcopy
 
 import pytest
 
-from axc_agent_engine.host import GraphPlugin, MemoryPlugin, SkillPlugin
+from axc_agent_engine.host import BuiltinToolsPlugin, GraphPlugin, MemoryPlugin, PluginRegistry, SkillPlugin
 from axc_agent_engine.plugins.general.context.graph.tool_factory import GraphToolFactory
 from axc_agent_engine.plugins.general.integration.builtin_tools.tool_definitions import builtin_tool_definitions
 
@@ -34,6 +34,17 @@ def test_tool_schemas_are_fresh_across_instances_and_invocations(kind):
 		)
 		if kind != "builtin":
 			assert left.execute.__self__ is not right.execute.__self__
+
+
+def test_registry_declarations_do_not_expose_live_parameter_schemas():
+	registry = PluginRegistry()
+	registry.register_plugin(BuiltinToolsPlugin)
+	first = registry.get_plugin_declaration("builtin_tools")
+	second = registry.get_plugin_declaration("builtin_tools")
+	before = deepcopy(second.tools[0].parameters)
+	first.tools[0].parameters["properties"]["injected"] = {"type": "string"}
+	assert second.tools[0].parameters == before
+	assert registry.get_plugin_declaration("builtin_tools").tools[0].parameters == before
 
 
 def test_graph_schema_defaults_and_handlers_belong_to_the_factory():

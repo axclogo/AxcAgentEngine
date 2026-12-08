@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import uuid
-from collections.abc import AsyncGenerator, Awaitable
+from collections.abc import AsyncGenerator
 from contextlib import aclosing
 from copy import deepcopy
 from dataclasses import replace
@@ -33,6 +33,7 @@ from axc_agent_engine.plugins.runtime.agent_runtime.execution_run import (
 	StreamLLMBridge,
 )
 from axc_agent_engine.plugins.runtime.agent_runtime.runtime.inbox import RunInbox
+from axc_agent_engine.plugins.runtime.agent_runtime.runtime.lifecycle import finish_cleanup
 from axc_agent_engine.plugins.runtime.agent_runtime.strategy_runtime import BoundStrategyRuntime
 from axc_agent_engine.plugins.runtime.agent_runtime.strategy_selection import select_strategy
 
@@ -205,7 +206,7 @@ class Executor:
 					while self._ctx.runtime.pending_events:
 						yield self._ctx.runtime.pending_events.pop(0)
 				if isinstance(failure, (GeneratorExit, Exception)):
-					await _finish_cleanup(self._record_stream_failure(failure), failure)
+					await finish_cleanup(self._record_stream_failure(failure), failure)
 			finally:
 				if parent:
 					parent.remove_child(self._run_id)
@@ -278,7 +279,7 @@ class Executor:
 			if isinstance(failure, Exception):
 				error = str(failure)
 			self._inbox.open = False
-			await _finish_cleanup(self._lifecycle.end(result, error), failure)
+			await finish_cleanup(self._lifecycle.end(result, error), failure)
 		event.metadata["usage"] = _usage_metadata(self._ctx)
 		yield event
 
@@ -422,15 +423,3 @@ def _usage_metadata(ctx: ExecutionContext) -> dict[str, int]:
 		"output_tokens": ctx.state.total_output_tokens,
 		"total_tokens": ctx.state.total_input_tokens + ctx.state.total_output_tokens,
 	}
-
-
-async def _finish_cleanup(operation: Awaitable[None], original: BaseException | None) -> None:
-	"""Report cleanup failures without replacing the original cause. 清理错误不覆盖原始原因。"""
-	result = (await asyncio.gather(operation, return_exceptions=True))[0]
-	if not isinstance(result, BaseException):
-		return
-	if original is None:
-		raise result
-	if isinstance(original, Exception):
-		raise BaseExceptionGroup("Execution and cleanup failed", [original, result]) from None
-	original.add_note(f"Cleanup also failed: {type(result).__name__}: {result}")

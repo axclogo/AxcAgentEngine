@@ -21,6 +21,7 @@ from axc_agent_engine.host import (
 	create_host,
 )
 from tests.acceptance.test_task_delivery import DeliveryModel, tool
+from tests.host import registry_with
 
 
 def answer(text):
@@ -156,8 +157,7 @@ async def test_codeact_executes_and_repairs_python(tmp_path):
 
 
 async def test_ptc_nested_tools_use_pipeline_without_slot_deadlock(tmp_path):
-	host = create_host()
-	host.plugin_registry.register_plugin(BuiltinToolsPlugin)
+	host = create_host(plugin_registry=registry_with(BuiltinToolsPlugin))
 	(tmp_path / "source.txt").write_text("hello")
 	try:
 		code = (
@@ -187,8 +187,7 @@ async def _collect(agent):
 
 
 async def test_ptc_denied_child_is_not_executed(tmp_path):
-	host = create_host()
-	host.plugin_registry.register_plugin(BuiltinToolsPlugin)
+	host = create_host(plugin_registry=registry_with(BuiltinToolsPlugin))
 	try:
 		code = "r=tools.call('file_write',path='denied.txt',content='no')\nassert not r['success']\nprint(r['error'])"
 		agent = await load(
@@ -247,9 +246,9 @@ def test_five_plugins_have_distinct_published_descriptions():
 
 
 async def test_default_registry_exposes_exactly_five_mode_descriptions():
-	host = create_host()
+	registry = registry_with()
+	host = create_host(plugin_registry=registry)
 	try:
-		registry = host.plugin_registry
 		assert set(registry.list_plugin_ids()) == {"react", "por", "eo", "codeact", "ptc"}
 		manifests = [registry.get_plugin_manifest(name) for name in registry.list_plugin_ids()]
 		assert {manifest.name_en for manifest in manifests} == {"ReAct", "POR", "EO", "CodeAct", "PTC"}

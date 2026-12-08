@@ -1,5 +1,6 @@
 """Expose version-bound document reading for capable indexes. 为支持阅读的索引提供版本绑定的原文工具。"""
 
+import inspect
 import json
 from collections.abc import Awaitable, Callable
 from dataclasses import replace
@@ -36,6 +37,8 @@ def reading_tools(index: Any, declaration: ToolDeclaration) -> list[ToolDefiniti
 		return []
 	if not callable(reader):
 		raise TypeError("knowledge.index.read_document must be callable")
+	if not inspect.iscoroutinefunction(reader) and not inspect.iscoroutinefunction(type(reader).__call__):
+		raise TypeError("knowledge.index.read_document must be asynchronous")
 	return [
 		ToolDefinition.from_declaration(declaration, ToolExecution(execute=_read_executor(reader), is_read_only=True))
 	]

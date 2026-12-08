@@ -205,7 +205,7 @@ class HumanInTheLoopPlugin(BasePlugin):
 	async def _ask_human(self, args: dict, context: dict) -> ToolOutput:
 		question = args.get("question", "")
 		options = args.get("options", [])
-		if not question:
+		if not question.strip():
 			return _tool_error("question cannot be empty", "tool.invalid_arguments")
 		exec_ctx = context.get("exec_ctx")
 		if self._question_requires_self_check(context, exec_ctx):

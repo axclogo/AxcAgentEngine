@@ -693,7 +693,8 @@ def _trace_llm_view(trace_id: str, spans: list[dict[str, Any]]) -> str:
 	for index, span in enumerate(spans, start=1):
 		lines.append(
 			f"{index}. {span.get('span_id', '')} {span.get('type', '')}:{span.get('name', '')} "
-			f"status={span.get('status', '')} success={span.get('success', '')} duration_ms={span.get('duration_ms', '')}"
+			f"status={span.get('status', '')} success={span.get('success', '')} "
+			f"duration_ms={span.get('duration_ms', '')}"
 		)
 		parent = span.get("parent_span_id")
 		if parent:

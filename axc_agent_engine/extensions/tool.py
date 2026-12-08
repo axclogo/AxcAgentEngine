@@ -6,6 +6,8 @@ from collections.abc import Callable, Coroutine
 from dataclasses import dataclass
 from typing import Any, get_type_hints
 
+from pydantic import TypeAdapter
+
 from axc_agent_engine.extensions.declarations import (
 	DeclarationRisk,
 	ToolAvailability,
@@ -14,15 +16,6 @@ from axc_agent_engine.extensions.declarations import (
 )
 from axc_agent_engine.extensions.schema import ToolDefinition, ToolExecution
 from axc_agent_engine.extensions.tool_output import ToolOutput
-
-_PYTHON_TYPE_TO_JSON = {
-	str: "string",
-	int: "integer",
-	float: "number",
-	bool: "boolean",
-	list: "array",
-	dict: "object",
-}
 
 
 @dataclass(frozen=True)
@@ -109,8 +102,9 @@ def _build_parameters_schema(fn: Callable) -> dict[str, Any]:
 		if param_name in ("args", "context", "self", "cls"):
 			continue
 		param_type = hints.get(param_name, str)
-		json_type = _PYTHON_TYPE_TO_JSON.get(param_type, "string")
-		prop: dict[str, Any] = {"type": json_type}
+		prop = TypeAdapter(param_type).json_schema()
+		if "$defs" in prop or "$ref" in prop:
+			raise TypeError(f"Tool parameter {param_name!r} requires an unsupported nested schema")
 		properties[param_name] = prop
 		if param.default is inspect.Parameter.empty:
 			required.append(param_name)

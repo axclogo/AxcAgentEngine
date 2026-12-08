@@ -23,6 +23,7 @@ from axc_agent_engine.extensions.resources import ResourceRegistry
 from axc_agent_engine.extensions.run_request import RunOptions, RunRequest
 from axc_agent_engine.extensions.schema import LLMMessage
 from axc_agent_engine.plugins.general.context.compress.plugin import CompressPlugin
+from axc_agent_engine.plugins.general.reasoning.react.plugin import ReActPlugin
 from axc_agent_engine.plugins.runtime.agent_runtime.agent import Agent
 from axc_agent_engine.plugins.runtime.agent_runtime.registry import PluginRegistry
 from axc_agent_engine.plugins.runtime.workflow_runtime.workflow import WorkflowResumePlan, WorkflowStatus
@@ -45,6 +46,8 @@ runtime:
   max_rounds: 10
   thinking: auto
 plugins:
+  react:
+    enabled: true
   compress:
     enabled: true
 """
@@ -56,7 +59,7 @@ plugins:
 @pytest.fixture
 def compress_registry():
 	registry = PluginRegistry()
-	registry.register_plugin(CompressPlugin)
+	registry.register_plugins([ReActPlugin, CompressPlugin])
 	return registry
 
 
@@ -119,6 +122,9 @@ def agent_yaml_with_prompt_file(tmp_path):
 	yaml_content = """
 name: prompt_file_agent
 system_prompt_file: prompt.txt
+plugins:
+  react:
+    enabled: true
 """
 	path = tmp_path / "agent.yaml"
 	path.write_text(yaml_content)
@@ -225,6 +231,8 @@ system_prompt: base
 runtime:
   max_rounds: 3
 plugins:
+  react:
+    enabled: true
   capture:
     enabled: true
     value: from_yaml
@@ -232,7 +240,7 @@ plugins:
 			encoding="utf-8",
 		)
 		registry = PluginRegistry()
-		registry.register_plugin(CapturePlugin)
+		registry.register_plugins([ReActPlugin, CapturePlugin])
 		engine = host_engine(resources={"shared": "engine"}, plugin_registry=registry)
 		template = engine.load_agent_template(str(path))
 		mounts = ResourceRegistry({"shared": "mount", "knowledge.index": object()})
@@ -292,7 +300,9 @@ plugins:
 
 	async def test_instantiate_rejects_invalid_metadata_type(self, mock_llm, tmp_path):
 		path = tmp_path / "agent.yaml"
-		path.write_text("name: metadata_agent\nsystem_prompt: base\n", encoding="utf-8")
+		path.write_text(
+			"name: metadata_agent\nsystem_prompt: base\nplugins: {react: {enabled: true}}\n", encoding="utf-8"
+		)
 		template = host_engine().load_agent_template(str(path))
 		with pytest.raises(InvalidArgumentError, match="dictionaries"):
 			await template.instantiate(models=AgentModels(default=mock_llm), metadata=[("tenant", "t")])
@@ -300,7 +310,9 @@ plugins:
 	@pytest.mark.asyncio
 	async def test_resume_stream_rejects_conflicting_metadata_run_id(self, mock_llm, tmp_path):
 		path = tmp_path / "agent.yaml"
-		path.write_text("name: metadata_agent\nsystem_prompt: base\n", encoding="utf-8")
+		path.write_text(
+			"name: metadata_agent\nsystem_prompt: base\nplugins: {react: {enabled: true}}\n", encoding="utf-8"
+		)
 		agent = await host_engine().load_agent_template(str(path)).instantiate(models=AgentModels(default=mock_llm))
 		with pytest.raises(ValueError, match="conflicts with resume run"):
 			[event async for event in agent.stream_resume_run("run-1", options=RunOptions(run_id="other"))]
@@ -308,7 +320,9 @@ plugins:
 	@pytest.mark.asyncio
 	async def test_resume_stream_rejects_conflicting_run_options_run_id(self, mock_llm, tmp_path):
 		path = tmp_path / "agent.yaml"
-		path.write_text("name: metadata_agent\nsystem_prompt: base\n", encoding="utf-8")
+		path.write_text(
+			"name: metadata_agent\nsystem_prompt: base\nplugins: {react: {enabled: true}}\n", encoding="utf-8"
+		)
 		agent = await host_engine().load_agent_template(str(path)).instantiate(models=AgentModels(default=mock_llm))
 		with pytest.raises(ValueError, match="conflicts with resume run"):
 			[event async for event in agent.stream_resume_run("run-1", options=RunOptions(run_id="other"))]
@@ -316,7 +330,9 @@ plugins:
 	@pytest.mark.asyncio
 	async def test_resume_stream_rejects_invalid_context_types(self, mock_llm, tmp_path):
 		path = tmp_path / "agent.yaml"
-		path.write_text("name: metadata_agent\nsystem_prompt: base\n", encoding="utf-8")
+		path.write_text(
+			"name: metadata_agent\nsystem_prompt: base\nplugins: {react: {enabled: true}}\n", encoding="utf-8"
+		)
 		agent = await host_engine().load_agent_template(str(path)).instantiate(models=AgentModels(default=mock_llm))
 		with pytest.raises(InvalidArgumentError, match="dictionaries"):
 			[
@@ -329,7 +345,9 @@ plugins:
 	@pytest.mark.asyncio
 	async def test_stream_with_messages_passes_metadata_to_run_request(self, mock_llm, tmp_path):
 		path = tmp_path / "agent.yaml"
-		path.write_text("name: metadata_agent\nsystem_prompt: base\n", encoding="utf-8")
+		path.write_text(
+			"name: metadata_agent\nsystem_prompt: base\nplugins: {react: {enabled: true}}\n", encoding="utf-8"
+		)
 		agent = await host_engine().load_agent_template(str(path)).instantiate(models=AgentModels(default=mock_llm))
 		seen = {}
 
@@ -356,7 +374,9 @@ plugins:
 	@pytest.mark.asyncio
 	async def test_chat_with_messages_extracts_text_and_preserves_host_metadata(self, mock_llm, tmp_path):
 		path = tmp_path / "agent.yaml"
-		path.write_text("name: messages_agent\nsystem_prompt: base\n", encoding="utf-8")
+		path.write_text(
+			"name: messages_agent\nsystem_prompt: base\nplugins: {react: {enabled: true}}\n", encoding="utf-8"
+		)
 		agent = await host_engine().load_agent_template(str(path)).instantiate(models=AgentModels(default=mock_llm))
 		from unittest.mock import patch
 
@@ -380,7 +400,9 @@ plugins:
 
 	async def test_run_request_metadata_reaches_execution_context(self, mock_llm, tmp_path):
 		path = tmp_path / "agent.yaml"
-		path.write_text("name: metadata_agent\nsystem_prompt: base\n", encoding="utf-8")
+		path.write_text(
+			"name: metadata_agent\nsystem_prompt: base\nplugins: {react: {enabled: true}}\n", encoding="utf-8"
+		)
 		agent = await host_engine().load_agent_template(str(path)).instantiate(models=AgentModels(default=mock_llm))
 		request = RunRequest.create(
 			input=[LLMMessage(role="user", content="hello")],
@@ -403,7 +425,7 @@ plugins:
 	@pytest.mark.asyncio
 	async def test_done_event_contains_aggregated_usage(self, mock_llm, tmp_path):
 		path = tmp_path / "agent.yaml"
-		path.write_text("name: usage_agent\nsystem_prompt: base\n", encoding="utf-8")
+		path.write_text("name: usage_agent\nsystem_prompt: base\nplugins: {react: {enabled: true}}\n", encoding="utf-8")
 		agent = await host_engine().load_agent_template(str(path)).instantiate(models=AgentModels(default=mock_llm))
 		events = [
 			event async for event in agent.stream_run("hello", options=RunOptions(run_id="usage-run", stream=False))
@@ -436,7 +458,9 @@ plugins:
 				pass
 
 		path = tmp_path / "agent.yaml"
-		path.write_text("name: cancel_agent\nsystem_prompt: base\n", encoding="utf-8")
+		path.write_text(
+			"name: cancel_agent\nsystem_prompt: base\nplugins: {react: {enabled: true}}\n", encoding="utf-8"
+		)
 		engine = host_engine()
 		agent = await engine.load_agent_template(str(path)).instantiate(models=AgentModels(default=SlowLLM()))
 
@@ -493,7 +517,7 @@ plugins:
 		from axc_agent_engine.extensions.errors import ProviderError
 
 		path = tmp_path / "agent.yaml"
-		path.write_text("name: input_agent\nsystem_prompt: base\n", encoding="utf-8")
+		path.write_text("name: input_agent\nsystem_prompt: base\nplugins: {react: {enabled: true}}\n", encoding="utf-8")
 		agent = (
 			await host_engine(services=HostServices(input_provider=MetadataInputProvider()))
 			.load_agent_template(str(path))
@@ -533,7 +557,7 @@ plugins:
 	@pytest.mark.asyncio
 	async def test_sessions_remain_isolated_when_public_name_changes(self, mock_llm, tmp_path):
 		path = tmp_path / "agent.yaml"
-		path.write_text("name: base\nsystem_prompt: base\n", encoding="utf-8")
+		path.write_text("name: base\nsystem_prompt: base\nplugins: {react: {enabled: true}}\n", encoding="utf-8")
 		persistence = InMemoryMessagePersistence()
 		engine = host_engine(services=HostServices(message_store=persistence))
 		template = engine.load_agent_template(str(path))
@@ -571,7 +595,7 @@ plugins:
 	@pytest.mark.asyncio
 	async def test_agent_session_restores_from_scoped_persistence(self, mock_llm, tmp_path):
 		path = tmp_path / "agent.yaml"
-		path.write_text("name: persistent\nsystem_prompt: base\n", encoding="utf-8")
+		path.write_text("name: persistent\nsystem_prompt: base\nplugins: {react: {enabled: true}}\n", encoding="utf-8")
 		persistence = InMemoryMessagePersistence()
 		first_engine = host_engine(services=HostServices(message_store=persistence))
 		first_agent = await first_engine.load_agent_template(str(path)).instantiate(
@@ -592,11 +616,28 @@ plugins:
 		await second_engine.close()
 
 	@pytest.mark.asyncio
+	async def test_delete_session_uses_public_lifecycle_loaded_or_not(self, mock_llm, tmp_path):
+		path = tmp_path / "persistent.yaml"
+		path.write_text("name: persistent\nsystem_prompt: base\nplugins: {react: {enabled: true}}\n", encoding="utf-8")
+		persistence = InMemoryMessagePersistence()
+		engine = host_engine(services=HostServices(message_store=persistence))
+		first = await engine.load_agent_template(str(path)).instantiate(models=AgentModels(default=type(mock_llm)()))
+		await first.run("remember me", session_id="s1")
+		await engine.delete_session("persistent", "s1")
+		assert await first.find_session("s1") is None
+		await engine.unload_agent("persistent")
+		second = await engine.load_agent_template(str(path)).instantiate(models=AgentModels(default=type(mock_llm)()))
+		await second.run("fresh", session_id="s1")
+		contents = [message.get("content") for message in second._default_model.chat.call_args.args[0]]
+		assert "remember me" not in contents
+		await engine.close()
+
+	@pytest.mark.asyncio
 	async def test_concurrent_agents_isolate_same_session_id(self, mock_llm, tmp_path):
 		import asyncio
 
 		path = tmp_path / "agent.yaml"
-		path.write_text("name: base\nsystem_prompt: base\n", encoding="utf-8")
+		path.write_text("name: base\nsystem_prompt: base\nplugins: {react: {enabled: true}}\n", encoding="utf-8")
 		persistence = InMemoryMessagePersistence()
 		engine = host_engine(services=HostServices(message_store=persistence))
 		template = engine.load_agent_template(str(path))
@@ -633,7 +674,7 @@ plugins:
 	@pytest.mark.asyncio
 	async def test_reset_all_sessions_clears_only_current_scope(self, mock_llm, tmp_path):
 		path = tmp_path / "agent.yaml"
-		path.write_text("name: base\nsystem_prompt: base\n", encoding="utf-8")
+		path.write_text("name: base\nsystem_prompt: base\nplugins: {react: {enabled: true}}\n", encoding="utf-8")
 		persistence = InMemoryMessagePersistence()
 		engine = host_engine(services=HostServices(message_store=persistence))
 		template = engine.load_agent_template(str(path))
@@ -654,7 +695,9 @@ plugins:
 	@pytest.mark.asyncio
 	async def test_agent_resume_missing_error_and_close_failures(self, mock_llm, tmp_path):
 		path = tmp_path / "agent.yaml"
-		path.write_text("name: resume_agent\nsystem_prompt: base\n", encoding="utf-8")
+		path.write_text(
+			"name: resume_agent\nsystem_prompt: base\nplugins: {react: {enabled: true}}\n", encoding="utf-8"
+		)
 		agent = await host_engine().load_agent_template(str(path)).instantiate(models=AgentModels(default=mock_llm))
 		agent._workflow_runtime = MissingWorkflowRuntime()
 		with pytest.raises(MissingServiceError, match="checkpoint_store"):

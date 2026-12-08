@@ -7,6 +7,7 @@ from axc_agent_engine.extensions.base import BasePlugin
 from axc_agent_engine.extensions.config_schema import config_schema
 from axc_agent_engine.extensions.errors import PluginInitError
 from axc_agent_engine.extensions.models import AgentModels
+from axc_agent_engine.plugins.general.reasoning.por.plugin import PORPlugin
 from axc_agent_engine.plugins.runtime.agent_runtime.registry import PluginRegistry
 from tests.host import host_engine
 from tests.manifests import behavior_manifest
@@ -47,10 +48,15 @@ def host(tmp_path, log, *, failure="", circular=False):
 
 	path = tmp_path / "agent.yaml"
 	path.write_text(
-		yaml.safe_dump({"name": "lifecycle", "plugins": {"child": {"enabled": True}, "dep": {"enabled": True}}})
+		yaml.safe_dump(
+			{
+				"name": "lifecycle",
+				"plugins": {"por": {"enabled": True}, "child": {"enabled": True}, "dep": {"enabled": True}},
+			}
+		)
 	)
 	registry = PluginRegistry()
-	registry.register_plugins([Child, Dependency])
+	registry.register_plugins([PORPlugin, Child, Dependency])
 	engine = host_engine(plugin_registry=registry)
 	return engine, engine.load_agent_template(str(path))
 

@@ -196,8 +196,6 @@ class BasePlugin:
 		for name, tool in actual.items():
 			declaration = expected.get(name)
 			if declaration is None and self.dynamic_tools:
-				if tool.declaration is None:
-					raise PluginInitError(f"Dynamic tool {name} must carry a declaration")
 				continue
 			if tool.declaration != declaration:
 				raise PluginInitError(f"Plugin {self.name} tool {name} does not match its declaration")
@@ -290,7 +288,7 @@ class BasePlugin:
 	async def transform_messages(
 		self, messages: list[dict], exec_ctx: ExecutionContext, current_message: str = ""
 	) -> list[dict]:
-		"""LLM 调用前转换消息列表。"""
+		"""Transform messages before the LLM call. LLM 调用前转换消息列表。"""
 		return messages
 
 	def get_tools(self) -> list[ToolDefinition]:
@@ -300,7 +298,7 @@ class BasePlugin:
 	def pre_llm_call(
 		self, exec_ctx: ExecutionContext, messages: list[dict], tools: list[dict] | None
 	) -> tuple[list[dict], list[dict] | None]:
-		"""LLM 调用前 hook，返回 (messages, tools)。"""
+		"""Pre-LLM hook returning (messages, tools). LLM 调用前 hook，返回 (messages, tools)。"""
 		return messages, tools
 
 	def should_stop(self, exec_ctx: ExecutionContext) -> tuple[bool, str]:

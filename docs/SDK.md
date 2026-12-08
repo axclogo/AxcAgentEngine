@@ -45,6 +45,7 @@ answer = await agent.run("你好")
 | `host.get_agent(name)` | `Agent` | 不存在：`NotFoundError`；非法标识：`InvalidArgumentError` | 无 |
 | `host.find_agent(name)` | `Agent \| None` | 非法标识：`InvalidArgumentError` | 无；仅缺失返回 None |
 | `host.list_agents()` | `list[Agent]` | 无额外查询失败分支 | 返回当前已加载实例列表 |
+| `await host.delete_session(name, session_id)` | `None` | 任意标识非法：`InvalidArgumentError` | Agent 已加载时重置其公开会话；未加载时通过同一会话工厂删除持久历史，不实例化 Agent 或调用模型 |
 | `host.cancel_run(run_id, *, reason)` | `RunCancellation` | ID/reason 非法：`InvalidArgumentError`；非活动运行：`NotFoundError` | 请求停止；结果含 run_id、reason、already_cancelled，不等待外部效果回滚 |
 | `await host.unload_agent(name)` | `None` | 非法 name：`InvalidArgumentError`；不存在：`NotFoundError`；活动运行内部卸载自身 Agent：`StateConflictError`；清理异常传播并保留失败对象 | 关闭指定 Agent 并解除登记 |
 | `await host.close()` | `None` | 活动运行/宿主操作内部关闭其所属 Host：`StateConflictError`；清理失败传播，多个失败可组成 BaseExceptionGroup；再次调用重试失败资源 | 停止运行和任务工作，关闭自有插件；不接管注入模型/外部数据库 |
@@ -155,7 +156,7 @@ channel.reply_to_request(request_id, reply={"approved": False, "decision_source"
 channel.reply_to_request(request_id, reply={"answer": "继续"})
 ```
 
-`self_check_required=True` 只能由策略回复，表示当前请求先关闭并由 Agent 自检；通道随后发出 `request_closed(reason="self_check_required")`，不是人工批准或拒绝。自动放行使用 `decision_source="strategy"` 且不要求自检；人决定的回复只接受已自检请求。完整往返流程见[插件声明](PLUGIN_DECLARATIONS.md#人工交互自检)。审批等待期限由插件配置决定，到期抛 `InteractionTimeoutError`；审批不代替工具权限和文件版本校验。请求发起接口属于插件开发场景，普通宿主不手动绑定或关闭通道。
+`self_check_required=True` 只能由策略回复，表示当前请求先关闭并由 Agent 自检；通道随后发出 `request_closed(reason="self_check_required")`，不是人工批准或拒绝。自动放行使用 `decision_source="strategy"` 且不要求自检；人决定的回复只接受已自检请求。完整往返流程见[插件声明](PLUGIN_DECLARATIONS.md#人工交互自检)。审批等待期限由插件配置决定；通道到期抛 `InteractionTimeoutError`，`human_in_the_loop` 将其转换为明确的审批拒绝工具结果。审批不代替工具权限和文件版本校验。请求发起接口属于插件开发场景，普通宿主不手动绑定或关闭通道。
 
 <a id="task-contract"></a>
 

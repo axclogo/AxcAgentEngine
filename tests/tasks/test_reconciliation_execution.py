@@ -7,7 +7,7 @@ from dataclasses import replace
 
 import pytest
 
-from axc_agent_engine.bundles.builtin import CollaborationPlugin, HumanInTheLoopPlugin
+from axc_agent_engine.bundles.builtin import CollaborationPlugin, HumanInTheLoopPlugin, ReActPlugin
 from axc_agent_engine.extensions.base import BasePlugin
 from axc_agent_engine.extensions.config_schema import config_schema
 from axc_agent_engine.extensions.declarations import ToolDeclaration
@@ -173,13 +173,13 @@ async def root_engine(service, tmp_path, monkeypatch, applied, conclude):
 
 	monkeypatch.setattr(ExternalProbe, "get_tools", tools)
 	registry = PluginRegistry()
-	registry.register_plugins([ExternalProbe, CollaborationPlugin])
+	registry.register_plugins([ReActPlugin, ExternalProbe, CollaborationPlugin])
 	engine = host_engine(runtime_plugins=(task_runtime_plugin(resources(service.store)),), plugin_registry=registry)
 	model = ReconcileModel(applied, conclude)
 	path = tmp_path / "worker.yaml"
 	path.write_text(
 		"name: worker\nruntime:\n  max_rounds: 6\n  allowed_capabilities: [task_reconcile, agent_call]\n"
-		"plugins:\n  external_probe: {enabled: true}\n  collaboration: {enabled: true}\n"
+		"plugins:\n  react: {enabled: true}\n  external_probe: {enabled: true}\n  collaboration: {enabled: true}\n"
 	)
 	await engine.load_agent_template(path).instantiate(models=AgentModels(default=model))
 	await engine.capabilities.require(TASKS).submit_task(contract(policy=ExecutionPolicy(max_attempts=2)), "root")
@@ -254,7 +254,7 @@ async def test_approval_denial_then_retry_preserves_evidence_and_request_identit
 	registry = ToolRegistry()
 	registry.register(reconciliation_tool())
 	hitl = HumanInTheLoopPlugin()
-	hitl.initialize({"risk_threshold": "moderate", "timeout": 2}, None)
+	hitl.initialize({"risk_threshold": "moderate", "approval_timeout": 2}, None)
 	for approved in [False, True]:
 		pending = asyncio.create_task(call_tool(binding, ctx, registry, hitl, request, str(approved)))
 		payload = await asyncio.wait_for(anext(ctx.runtime.interaction_channel), 1)
@@ -304,7 +304,7 @@ async def test_task_version_change_during_approval_is_not_recalculated(service):
 	registry = ToolRegistry()
 	registry.register(reconciliation_tool())
 	hitl = HumanInTheLoopPlugin()
-	hitl.initialize({"risk_threshold": "moderate", "timeout": 2}, None)
+	hitl.initialize({"risk_threshold": "moderate", "approval_timeout": 2}, None)
 	args = (await proposal(service, effect)).model_dump(mode="json")
 	pending = asyncio.create_task(call_tool(binding, ctx, registry, hitl, args, "approve"))
 	request = await asyncio.wait_for(anext(ctx.runtime.interaction_channel), 1)
@@ -330,7 +330,7 @@ async def test_root_run_receives_host_approval_options(service, tmp_path, monkey
 		return RunOptions(interaction_channel=channel)
 
 	registry = PluginRegistry()
-	registry.register_plugins([ExternalProbe, CollaborationPlugin, HumanInTheLoopPlugin])
+	registry.register_plugins([ReActPlugin, ExternalProbe, CollaborationPlugin, HumanInTheLoopPlugin])
 	engine = host_engine(
 		runtime_plugins=(task_runtime_plugin(replace(resources(service.store), run_options=options)),),
 		plugin_registry=registry,

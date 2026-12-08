@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
 from sys import exception
 from typing import TYPE_CHECKING, Any
+from uuid import uuid4
 
 import yaml
 from pydantic import ValidationError
@@ -20,6 +21,7 @@ from axc_agent_engine.extensions.config_validation import AgentConfigIssue
 from axc_agent_engine.extensions.context import PluginContext, agent_info_from_runtime, model_info_from_models
 from axc_agent_engine.extensions.errors import (
 	ConfigError,
+	ExecutionTimeoutError,
 	HostActionRequiredError,
 	InvalidArgumentError,
 	MissingServiceError,
@@ -131,6 +133,7 @@ class Host:
 		self._pending_plugin_closes: set[PluginCleanup] = set()
 		self._pending_scopes: set[Scope] = set()
 		self._standalone_calls: set[asyncio.Task] = set()
+		self._standalone_cleanups: set[asyncio.Task] = set()
 		self._bind_kernel(kernel)
 
 	def _bind_kernel(self, kernel: Kernel) -> None:
@@ -146,6 +149,7 @@ class Host:
 	def _provide_host(self, scope: Scope) -> None:
 		scope.provide(AGENT_LOOKUP, self.find_agent)
 		scope.before_close(self._finish_plugin_closes)
+		scope.before_close(self._close_standalone_calls)
 		scope.defer(self._close_resources)
 
 	def _bind_host_ports(self, services: HostServices) -> None:
@@ -167,11 +171,6 @@ class Host:
 	def resources(self) -> ResourceRegistry:
 		"""Resources shared with plugins. 注入插件的共享资源。"""
 		return self._resources
-
-	@property
-	def plugin_registry(self) -> PluginRegistryPort:
-		"""Plugins allowed by this host. 宿主允许加载的插件。"""
-		return self._plugin_registry
 
 	def validate_agent_config(self, config: dict[str, Any]) -> list[AgentConfigIssue]:
 		"""Validate schema and selection without I/O or instantiation. 校验结构及策略选择，不读取文件或构造实例。"""
@@ -288,6 +287,17 @@ class Host:
 	def list_agents(self) -> list[Agent]:
 		return list(self._agents.values())
 
+	async def delete_session(self, name: str, session_id: str) -> None:
+		"""Delete one Agent session through its public lifecycle, loaded or not. 通过公开生命周期删除单个 Agent 会话。"""
+		require_identifier(name, "agent name")
+		require_identifier(session_id, "session_id")
+		agent = self.find_agent(name)
+		if agent is not None:
+			await agent.reset_session(session_id)
+			return
+		manager = self._kernel.require(SESSION_FACTORY)(name, persistence=self._message_persistence)
+		await manager.remove(session_id)
+
 	async def call_tool(
 		self,
 		plugin: str,
@@ -306,8 +316,11 @@ class Host:
 		require_text(workspace, "workspace")
 		if not isinstance(config, dict):
 			raise InvalidArgumentError("config must be a dictionary")
-		if options is not None and not isinstance(options, ToolCallOptions):
+		options = ToolCallOptions() if options is None else options
+		if not isinstance(options, ToolCallOptions):
 			raise InvalidArgumentError("options must be ToolCallOptions or None")
+		if options.run_id is None:
+			options = replace(options, run_id=uuid4().hex)
 		self._require_standalone_tool(plugin, name)
 		call = _StandaloneToolCall(plugin, name, arguments, self._standalone_config(config), workspace, options)
 		task = asyncio.create_task(self._call_standalone(call))
@@ -322,12 +335,21 @@ class Host:
 			raise NotFoundError(f"Plugin {plugin!r} does not declare tool {name!r}")
 		if tool.invocation != "standalone":
 			raise InvalidArgumentError(f"Tool {plugin}.{name} requires an Agent")
+		if declaration.depends_on:
+			raise InvalidArgumentError(f"Standalone plugin {plugin} declares hard plugin dependencies")
 
 	@staticmethod
 	def _standalone_config(config: dict) -> dict:
 		if "enabled" in config and config["enabled"] is not True:
 			raise ConfigError("Standalone tool calls require an enabled plugin configuration")
 		return {"enabled": True, **config}
+
+	@asynccontextmanager
+	async def _standalone_slot(self, _session_id):
+		async with self._engine_limiter.slot():
+			if self._closed:
+				raise StateConflictError("Host is closed")
+			yield
 
 	async def _call_standalone(self, call: _StandaloneToolCall) -> ToolCallResult:
 		registry, scope, plugin_ctx, ctx = self._standalone_context(call.workspace)
@@ -344,14 +366,29 @@ class Host:
 					plugin.validate_tools(tools)
 					registry.register_many(tools, plugin_name=plugin.name)
 				registry.freeze()
-				execution = ManualToolExecution(registry, manager, ctx, call.options, self._run_control)
+				execution = ManualToolExecution(
+					registry,
+					manager,
+					ctx,
+					call.options,
+					self._run_control,
+					self._standalone_slot,
+				)
 				return await execute_manual_tool(call.name, call.arguments, execution)
 		finally:
 			original = exception()
-			errors = await self._close_standalone(pending, registry, scope)
-			if errors:
-				group = [original, *errors] if original is not None else errors
-				raise BaseExceptionGroup("Standalone tool cleanup failed", group) from None
+			run_id = call.options.run_id if call.options is not None else None
+			token = self._run_control.token(run_id) if run_id is not None else None
+			if token is not None and any(not task.done() for task in token.tasks):
+				assert run_id is not None
+				cleanup = asyncio.create_task(self._close_standalone_after_run(pending, registry, scope, run_id))
+				self._standalone_cleanups.add(cleanup)
+				cleanup.add_done_callback(self._standalone_cleanup_finished)
+			else:
+				errors = await self._close_standalone(pending, registry, scope)
+				if errors:
+					group = [original, *errors] if original is not None else errors
+					raise BaseExceptionGroup("Standalone tool cleanup failed", group) from None
 
 	def _standalone_context(self, workspace: str) -> tuple[ToolRegistryPort, Scope, PluginContext, ExecutionContext]:
 		registry = self._kernel.require(TOOL_REGISTRY_FACTORY)()
@@ -377,20 +414,36 @@ class Host:
 		ctx.runtime.model_info = plugin_ctx.model_info
 		return registry, scope, plugin_ctx, ctx
 
+	def _standalone_cleanup_finished(self, task: asyncio.Task) -> None:
+		error = None if task.cancelled() else task.exception()
+		if error is None:
+			self._standalone_cleanups.discard(task)
+
+	async def _close_standalone_after_run(
+		self, pending: set[PluginCleanup], registry: ToolRegistryPort, scope: Scope, run_id: str
+	) -> None:
+		token = self._run_control.token(run_id)
+		tasks = tuple(token.tasks) if token is not None else ()
+		if tasks:
+			await asyncio.gather(*tasks, return_exceptions=True)
+		errors = await self._close_standalone(pending, registry, scope)
+		if errors:
+			raise BaseExceptionGroup("Standalone tool cleanup failed", errors)
+
 	@staticmethod
 	async def _close_standalone(
 		pending: set[PluginCleanup], registry: ToolRegistryPort, scope: Scope
 	) -> list[BaseException]:
-		async def close_registry() -> None:
+		errors: list[BaseException] = []
+		results = await asyncio.gather(*(cleanup.finish() for cleanup in tuple(pending)), return_exceptions=True)
+		errors.extend(result for result in results if isinstance(result, BaseException))
+		try:
 			registry.close()
-
-		results = await asyncio.gather(
-			*(cleanup.finish() for cleanup in tuple(pending)),
-			close_registry(),
-			scope.close(),
-			return_exceptions=True,
-		)
-		return [result for result in results if isinstance(result, BaseException)]
+		except (RuntimeError, ValueError, TypeError) as exc:
+			errors.append(exc)
+		result = await asyncio.gather(scope.close(), return_exceptions=True)
+		errors.extend(item for item in result if isinstance(item, BaseException))
+		return errors
 
 	def is_run_active(self, run_id: str) -> bool:
 		"""Include queued runs until cleanup finishes. 从排队占用到清理完成均视为活动运行。"""
@@ -443,9 +496,9 @@ class Host:
 
 	async def _close_resources(self) -> None:
 		self._stop_admission()
+		await self._close_standalone_calls()
 		operations = [self.unload_agent(name) for name in tuple(self._agents)]
 		operations.append(self._finish_plugin_closes())
-		operations.append(self._close_standalone_calls())
 		results = await asyncio.gather(*operations, return_exceptions=True)
 		errors = [error for error in results if isinstance(error, BaseException)]
 		if errors:
@@ -456,14 +509,35 @@ class Host:
 		for task in tasks:
 			task.cancel()
 		if tasks:
-			results = await asyncio.gather(*tasks, return_exceptions=True)
+			try:
+				results = await asyncio.wait_for(asyncio.gather(*tasks, return_exceptions=True), 5)
+			except TimeoutError as exc:
+				raise ExecutionTimeoutError("Standalone tool calls did not stop within 5 seconds") from exc
 			errors = [
-				item
-				for item in results
-				if isinstance(item, BaseException) and not isinstance(item, asyncio.CancelledError)
+				result
+				for result in results
+				if isinstance(result, BaseException) and not isinstance(result, asyncio.CancelledError)
 			]
 			if errors:
 				raise BaseExceptionGroup("Standalone tool cleanup failed", errors)
+		try:
+			await asyncio.wait_for(self._run_control.close(), 5)
+		except TimeoutError as exc:
+			raise ExecutionTimeoutError("Registered runs did not stop within 5 seconds") from exc
+		cleanups = tuple(self._standalone_cleanups)
+		if cleanups:
+			try:
+				results = await asyncio.wait_for(asyncio.gather(*cleanups, return_exceptions=True), 5)
+			except TimeoutError as exc:
+				raise ExecutionTimeoutError("Standalone tool cleanup did not finish within 5 seconds") from exc
+			errors = [
+				result
+				for result in results
+				if isinstance(result, BaseException) and not isinstance(result, asyncio.CancelledError)
+			]
+			if errors:
+				raise BaseExceptionGroup("Standalone tool cleanup failed", errors)
+			self._standalone_cleanups.difference_update(cleanups)
 
 	async def _finish_plugin_closes(self) -> None:
 		pending = tuple(self._pending_plugin_closes)

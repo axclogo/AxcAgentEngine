@@ -275,7 +275,8 @@ async def test_preflight_rejections_do_not_leave_durable_write_intent(service, i
 				await plugin._delegate(proposal(), {})
 			if invalid == "verifier":
 				result = await pipeline.execute_single({"id": "bad", "name": name, "arguments": args})
-				assert not result.success and "Verifier not registered" in result.error
+				assert not result.success and result.error_code == "tool.invalid_arguments"
+				assert "must be one of" in result.error
 			else:
 				with pytest.raises(TaskError):
 					await pipeline.execute_single({"id": "bad", "name": name, "arguments": args})

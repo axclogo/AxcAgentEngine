@@ -148,9 +148,9 @@ plugins:
 
 def make_engine(task_resources: TaskResources) -> Host:
 	registry = PluginRegistry()
-	from axc_agent_engine.host import PORPlugin
+	from axc_agent_engine.host import PORPlugin, ReActPlugin
 
-	registry.register_plugin(PORPlugin)
+	registry.register_plugins([ReActPlugin, PORPlugin])
 	registry.register_plugin(CollaborationPlugin)
 	registry.register_plugin(CompressPlugin)
 	return host_engine(runtime_plugins=(task_runtime_plugin(task_resources),), plugin_registry=registry)

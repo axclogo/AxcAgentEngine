@@ -24,6 +24,7 @@ from axc_agent_engine.plugins.runtime.agent_runtime.registry import PluginRegist
 from axc_agent_engine.plugins.runtime.task_runtime.plugin import task_runtime_plugin
 from tests.engine.test_engine_task_lifecycle import SequenceLLMProvider, _response
 from tests.host import host_engine
+from tests.models import TextProvider
 from tests.planning.test_routing_integration import PLAN_CONTENT
 from tests.plugins.sessions_fake import FakeSessionService
 from tests.plugins.test_mcp_plugin import SERVER_CODE
@@ -68,7 +69,7 @@ async def test_official_plugins_run_together(builtin_host, strategy):
 		else '{"action":"done","step_ok":true,"goal_achieved":true}'
 	)
 	agent = await builtin_host.instantiate(
-		models=AgentModels(default=provider),
+		models=AgentModels(default=provider, utility=TextProvider(provider.ask)),
 		mounts={
 			"graph.store": InMemoryGraphStore(),
 			"program.executor": LocalPythonProgramExecutor(),

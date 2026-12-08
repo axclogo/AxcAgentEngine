@@ -110,6 +110,15 @@ async def test_reader_is_optional_and_only_marks_its_own_search_hits():
 	with pytest.raises(TypeError, match="read_document"):
 		plugin.get_tools()
 
+	class SyncIndex(RankedIndex):
+		def read_document(self, **args):
+			return None
+
+	sync = KnowledgePlugin()
+	sync.initialize({}, PluginContext(resources=ResourceRegistry({"knowledge.index": SyncIndex()})))
+	with pytest.raises(TypeError, match="asynchronous"):
+		sync.get_tools()
+
 
 async def test_missing_optional_sdk_fails_without_creating_a_resource(monkeypatch):
 	import builtins

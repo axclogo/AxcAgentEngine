@@ -260,7 +260,7 @@ async def test_engine_state_uses_host_registry_and_directory(tmp_path, mock_llm)
 	root = tmp_path / "templates"
 	root.mkdir()
 	allowed = root / "first.yaml"
-	allowed.write_text("name: configured\ndescription: local")
+	allowed.write_text("name: configured\ndescription: local\nplugins: {react: {enabled: true}}")
 	outside = tmp_path / "external.yaml"
 	outside.write_text("name: other")
 	(root / "external-link.yaml").symlink_to(outside)
@@ -290,7 +290,7 @@ def test_create_app_routes_and_error_handler(tmp_path, mock_llm):
 	from axc_agent_engine.extensions.models import AgentModels
 
 	agent_file = tmp_path / "agent.yaml"
-	agent_file.write_text("name: agent\n", encoding="utf-8")
+	agent_file.write_text("name: agent\nplugins: {react: {enabled: true}}\n", encoding="utf-8")
 	app = create_app(host_engine(), models=AgentModels(default=mock_llm), agents_dir=str(tmp_path))
 	client = TestClient(app)
 	assert client.get("/health").json() == {"status": "ok"}
@@ -329,13 +329,17 @@ def test_http_por_stream_and_completion_agree_on_final_answer_and_usage(tmp_path
 		async def stream(self, messages, tools=None, **kwargs):
 			yield LLMStreamChunk(content_delta="answer", usage=LLMUsage(input_tokens=3, output_tokens=2))
 
-		async def ask(self, prompt, **kwargs):
-			return '{"action":"done","step_ok":true,"goal_achieved":true}'
+	class Observer:
+		model = "observer"
+
+		async def chat(self, messages, tools=None, **kwargs):
+			observation = {"step_ok": True, "goal_achieved": True, "action": "done"}
+			return LLMResponse(message=LLMMessage(content=json.dumps(observation)))
 
 	registry = PluginRegistry()
 	registry.register_plugin(PORPlugin)
 	engine = host_engine(plugin_registry=registry)
-	models = AgentModels(default=Model())
+	models = AgentModels(default=Model(), utility=Observer())
 	(tmp_path / "report.yaml").write_text("name: report\nplugins: {por: {enabled: true}}")
 	app = create_app(engine, models=models, agents_dir=str(tmp_path))
 	request = {"model": "report", "messages": [{"role": "user", "content": "prepare report"}]}

@@ -1,5 +1,7 @@
 """Tests for @tool decorator ToolOutput enforcement."""
 
+from typing import Literal
+
 import pytest
 
 from axc_agent_engine.extensions.tool import ToolOptions, tool
@@ -119,6 +121,16 @@ class TestDecoratorToolOutputEnforcement:
 			return ToolOutput.text("ok")
 
 		assert deferred_tool.tool_definition.deferred is True
+
+	def test_parameters_schema_supports_generics_nullable_and_literals(self):
+		@tool(name="typed", display_name="Typed")
+		async def typed_tool(items: list[str], count: int | None = None, mode: Literal["a", "b"] = "a") -> ToolOutput:
+			return ToolOutput.text("ok")
+
+		props = typed_tool.tool_definition.parameters["properties"]
+		assert props["items"]["type"] == "array" and props["items"]["items"]["type"] == "string"
+		assert props["count"]["anyOf"] == [{"type": "integer"}, {"type": "null"}]
+		assert props["mode"]["enum"] == ["a", "b"]
 
 	def test_parameters_schema_generated(self):
 		@tool(name="params", display_name="测试工具")

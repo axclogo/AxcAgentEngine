@@ -184,6 +184,8 @@ class Host(Protocol):
 
 	def list_agents(self) -> list[Agent]: ...
 
+	async def delete_session(self, name: str, session_id: str) -> None: ...
+
 	async def call_tool(
 		self,
 		plugin: str,

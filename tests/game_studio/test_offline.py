@@ -63,6 +63,19 @@ async def suite(tmp_path):
 		sources.close()
 
 
+def test_game_tool_model_descriptions_keep_operational_warnings():
+	registry = PluginRegistry()
+	registry.register_plugin(GameStudioPlugin)
+	declarations = {tool.name: tool for tool in registry.get_plugin_declaration("game_studio").tools}
+	from axc_agent_engine.plugins.game.game_studio.tools import BINDINGS
+
+	assert set(declarations) == {binding[0] for binding in BINDINGS}
+	assert all(tool.description.strip() for tool in declarations.values())
+	assert "unknown write" in declarations["release_reconcile"].description
+	assert "only when the host explicitly allows" in declarations["release_publish"].description
+	assert declarations["source_commit"].description != declarations["source_read"].description
+
+
 async def test_owned_handle_closed_without_closing_host_driver(suite, tmp_path):
 	host, driver, _, _ = suite
 	service = host.capabilities.require(RUNTIME)

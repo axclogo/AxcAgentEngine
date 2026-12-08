@@ -32,6 +32,7 @@ from tests.acceptance.test_task_delivery import (
 	requirement,
 	tool,
 )
+from tests.host import registry_with
 
 
 @pytest.mark.parametrize("mode,call", [("codeact", "execute_code"), ("ptc", "run_code")])
@@ -150,7 +151,6 @@ async def test_new_modes_deliver_task_through_independent_verifier(tmp_path, mod
 		program_executor_factory=lambda contract, root: LocalPythonProgramExecutor(),
 	)
 	host, artifacts = await compose(tmp_path, workspace_provider=provider)
-	host.plugin_registry.register_plugin(plugin)
 	try:
 		if mode == "eo":
 			action = tool("file_write", {"path": "src/a.txt", "content": "2\n"})
@@ -232,8 +232,7 @@ async def test_ptc_rejects_hidden_native_calls_and_recursive_sdk_calls(tmp_path)
 		(tool("file_read", {"path": "any"}), "not exposed"),
 		(tool("run_code", {"code": "tools.call('run_code',code='print(1)')"}), "unavailable"),
 	]:
-		host = create_host()
-		host.plugin_registry.register_plugin(BuiltinToolsPlugin)
+		host = create_host(plugin_registry=registry_with(BuiltinToolsPlugin))
 		try:
 			agent = await load(
 				host,
@@ -267,8 +266,7 @@ async def test_program_round_budget_returns_error_terminal(tmp_path, mode, call)
 
 
 async def test_ptc_subcall_budget_rejects_batch_before_writes(tmp_path):
-	host = create_host()
-	host.plugin_registry.register_plugin(BuiltinToolsPlugin)
+	host = create_host(plugin_registry=registry_with(BuiltinToolsPlugin))
 	try:
 		code = "tools.batch([{'name':'file_write','arguments':{'path':'out','content':'x'}}]*2)"
 		agent = await load(
@@ -337,8 +335,7 @@ async def test_ptc_cancellation_joins_active_child_tool(tmp_path):
 				)
 			]
 
-	host = create_host()
-	host.plugin_registry.register_plugin(HeldPlugin)
+	host = create_host(plugin_registry=registry_with(HeldPlugin))
 	try:
 		agent = await load(
 			host,
@@ -358,8 +355,7 @@ async def test_ptc_cancellation_joins_active_child_tool(tmp_path):
 
 
 async def test_ptc_rejects_deferred_native_tool_configuration_before_model_call(tmp_path):
-	host = create_host()
-	host.plugin_registry.register_plugin(BuiltinToolsPlugin)
+	host = create_host(plugin_registry=registry_with(BuiltinToolsPlugin))
 	model = DeliveryModel([])
 	try:
 		agent = await load(

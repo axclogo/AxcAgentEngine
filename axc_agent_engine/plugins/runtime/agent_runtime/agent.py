@@ -7,6 +7,7 @@ import logging
 import sys
 from collections.abc import AsyncGenerator, AsyncIterator, Callable
 from contextlib import aclosing, asynccontextmanager
+from copy import deepcopy
 from dataclasses import dataclass, replace
 from typing import Any, Literal
 from uuid import uuid4
@@ -39,7 +40,6 @@ from axc_agent_engine.extensions.errors import (
 	MessageDeliveryError,
 	MissingServiceError,
 	NotFoundError,
-	PluginInitError,
 	ProviderError,
 	StateConflictError,
 )
@@ -253,11 +253,9 @@ class Agent:
 		descriptions = []
 		sources = {item["name"]: item["source"] for item in self._registry.registration_log()}
 		for tool in self._registry.get_all():
-			if tool.declaration is None:
-				raise PluginInitError(f"Tool {tool.name} does not carry a complete declaration")
 			descriptions.append(
 				ToolDescription(
-					declaration=tool.declaration,
+					declaration=deepcopy(tool.declaration),
 					capability_allowed=policy.allows_capability(tool.capability)
 					if isinstance(policy, CapabilityInspector)
 					else None,
@@ -283,7 +281,12 @@ class Agent:
 			options=RunOptions(run_id=options.run_id, interaction_channel=options.interaction_channel),
 		)
 		execution = ManualToolExecution(
-			self._registry, self._plugin_manager, self._execution_context(request), options, self._run_control
+			self._registry,
+			self._plugin_manager,
+			self._execution_context(request),
+			options,
+			self._run_control,
+			lambda session_id: self._slots(session_id),
 		)
 		return await self._streams.call(lambda: execute_manual_tool(name, arguments, execution))
 
