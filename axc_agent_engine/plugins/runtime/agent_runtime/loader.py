@@ -9,10 +9,11 @@ from functools import partial
 from typing import Never, TypeVar
 
 from axc_agent_engine.extensions.base import BasePlugin, validate_behavior_manifest
-from axc_agent_engine.extensions.config_schema import normalize_plugin_config_schema, validate_plugin_config
+from axc_agent_engine.extensions.config_schema import validate_plugin_config
 from axc_agent_engine.extensions.context import PluginContext
 from axc_agent_engine.extensions.errors import ConfigError, ExecutionTimeoutError, PluginInitError
 from axc_agent_engine.extensions.registry import PluginRegistryPort
+from axc_agent_engine.extensions.resources import DeclaredResourceRegistry
 from axc_agent_engine.kernel import Kernel, Plugin, Scope
 from axc_agent_engine.kernel.contracts import Cleanup
 
@@ -26,10 +27,7 @@ def _prepare(configs: dict[str, dict], registry: PluginRegistryPort) -> list[Bas
 		if plugin is None:
 			raise PluginInitError(f"Plugin {name} is configured but not registered")
 		try:
-			schema = normalize_plugin_config_schema(
-				plugin.config_schema, plugin_name=name, display_name=plugin.display_name
-			)
-			validate_plugin_config(name, config, schema)
+			validate_plugin_config(name, config, registry.get_plugin_config_schema(name))
 		except ConfigError:
 			raise
 		except ValueError as exc:
@@ -66,7 +64,13 @@ class BehaviorPlugins(list[BasePlugin]):
 		scope.defer(partial(self._close_one, plugin))
 		complete = False
 		try:
-			plugin.initialize(config, replace(ctx, capabilities=scope))
+			resources = DeclaredResourceRegistry(
+				ctx.resources, plugin.required_resources, plugin.optional_resources_for(config)
+			)
+			plugin_ctx = replace(ctx, capabilities=scope, resources=resources)
+			plugin._plugin_ctx = plugin_ctx
+			plugin._set_declaration_context(config)
+			plugin.initialize(config, plugin_ctx)
 			complete = True
 		finally:
 			error = sys.exception()

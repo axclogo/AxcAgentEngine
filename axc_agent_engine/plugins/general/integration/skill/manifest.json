@@ -2,7 +2,9 @@
   "schema_version": 1,
   "id": "skill",
   "name": "技能系统",
-  "description": "Discover skills from mounted catalogs or paths and execute permitted scripts.",
+  "name_en": "Skill",
+  "description": "从挂载目录或路径发现技能，并执行受控脚本。",
+  "description_en": "Discover skills from mounted catalogs or paths and execute permitted scripts.",
   "version": "2.0.0",
   "entrypoints": {
     "behavior": {

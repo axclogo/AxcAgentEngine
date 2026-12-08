@@ -43,7 +43,7 @@ plugins:
 
 声明工具：`session_list`, `session_read`, `session_send`, `session_stop`, `session_create`, `session_watch`, `session_wait`
 
-清单的 `behavior` 入口未声明硬插件依赖；所需运行时接口以 [manifest.json](manifest.json) 为准，在 Agent 初始化前校验。宿主资源通过独立注入入口提供。
+清单的 `behavior` 入口未声明硬插件依赖；所需运行时接口以 [manifest.json](manifest.json) 为准，在 Agent 初始化前校验。宿主资源通过独立注入入口提供。插件声明必需资源 `sessions.service`；未挂载就启用会在初始化时失败，服务仍由宿主持有，并在所有消费者退出后关闭。
 
 ## 源码与验证
 

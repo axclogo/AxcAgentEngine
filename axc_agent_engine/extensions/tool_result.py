@@ -21,6 +21,7 @@ class ToolResult:
 	error: str = ""
 	success: bool = True
 	duration_ms: int = 0
+	error_code: str = ""
 
 	def __post_init__(self) -> None:
 		self.arguments = deepcopy(self.arguments)

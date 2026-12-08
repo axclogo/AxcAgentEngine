@@ -1,8 +1,10 @@
 {
   "schema_version": 1,
   "id": "media_review",
-  "name": "Media Review",
-  "description": "Explicit optional media review service and Agent tools.",
+  "name": "媒体审查",
+  "name_en": "Media review",
+  "description": "提供显式的可选媒体审查服务和 Agent 工具。",
+  "description_en": "Explicit optional media review service and Agent tools.",
   "version": "1.0.0",
   "entrypoints": {
     "runtime": {

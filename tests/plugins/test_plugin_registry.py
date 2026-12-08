@@ -60,8 +60,18 @@ def test_register_requires_base_plugin_subclass():
 		registry.register_plugin(StructuralPlugin)
 
 
+def test_register_requires_category():
+	class MissingCategoryPlugin(BasePlugin):
+		manifest = behavior_manifest("missing_category")
+		config_schema = config_schema([])
+
+	with pytest.raises(PluginInitError, match="category"):
+		PluginRegistry().register_plugin(MissingCategoryPlugin)
+
+
 def test_register_requires_config_schema():
 	class MissingSchemaPlugin(BasePlugin):
+		category = "capability"
 		manifest = behavior_manifest("missing_schema")
 
 	registry = PluginRegistry()
@@ -77,8 +87,9 @@ def test_registered_factory_must_return_base_plugin():
 
 def test_registered_factory_must_return_matching_plugin_name():
 	class CustomPlugin(BasePlugin):
+		category = "capability"
 		manifest = behavior_manifest("actual")
-		config_schema = config_schema("actual", "测试插件", "测试用插件配置。", [])
+		config_schema = config_schema([])
 
 	registry = PluginRegistry()
 	with pytest.raises(PluginInitError, match="Plugin name mismatch"):
@@ -99,7 +110,7 @@ def test_get_plugin_config_schema_returns_builtin_schema():
 	registry = PluginRegistry()
 	registry.register_plugin(SafetyPlugin)
 	schema = registry.get_plugin_config_schema("safety")
-	assert schema.plugin_name == "safety"
+	assert set(schema.model_dump()) == {"fields"}
 	assert any(field.key == "prompt_injection" for field in schema.fields)
 
 

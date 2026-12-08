@@ -21,6 +21,14 @@
     "StrategyDescription",
     "ToolDescription",
     "ToolCatalog",
+    "ToolCallOptions",
+    "ToolCallError",
+    "ToolCallResult",
+    "ConfigAvailability",
+    "PluginCategory",
+    "ResourceAvailability",
+    "ToolInvocation",
+    "UndeclaredResourceError",
     "PluginRegistry",
     "BUILTIN_PLUGINS",
     "LLMConfig",
@@ -640,15 +648,15 @@
       }
     },
     "ToolDescription": {
-      "name": {
-        "type": "str",
+      "declaration": {
+        "type": "ToolDeclaration",
         "init": true,
         "keyword_only": false,
         "required": true,
         "default": null,
         "factory": null
       },
-      "capability": {
+      "plugin_name": {
         "type": "str",
         "init": true,
         "keyword_only": false,
@@ -658,14 +666,6 @@
       },
       "capability_allowed": {
         "type": "None | bool",
-        "init": true,
-        "keyword_only": false,
-        "required": true,
-        "default": null,
-        "factory": null
-      },
-      "risk_level": {
-        "type": "str",
         "init": true,
         "keyword_only": false,
         "required": true,
@@ -682,6 +682,176 @@
       }
     },
     "ToolCatalog": {},
+    "ToolCallOptions": {
+      "run_id": {
+        "type": "None | str",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "None",
+        "factory": null
+      },
+      "interaction_channel": {
+        "type": "InteractionChannel | None",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "None",
+        "factory": null
+      },
+      "initiator": {
+        "type": "Literal['human']",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "'human'",
+        "factory": null
+      },
+      "metadata": {
+        "type": "dict[str, Any]",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": null,
+        "factory": "dict"
+      }
+    },
+    "ToolCallError": {
+      "code": {
+        "type": "str",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "reason": {
+        "type": "str",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      }
+    },
+    "ToolCallResult": {
+      "run_id": {
+        "type": "str",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "tool_call_id": {
+        "type": "str",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "tool_name": {
+        "type": "str",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "arguments": {
+        "type": "dict[str, Any]",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "success": {
+        "type": "bool",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "content": {
+        "type": "None | dict | list | str",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "error": {
+        "type": "None | ToolCallError",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "duration_ms": {
+        "type": "int",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "artifacts": {
+        "type": "list[ToolArtifactRef]",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      }
+    },
+    "ConfigAvailability": {
+      "key": {
+        "type": "str",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "value": {
+        "type": "Any",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "None",
+        "factory": null
+      },
+      "operator": {
+        "type": "Literal['eq', 'ne', 'non_empty', 'empty']",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "'eq'",
+        "factory": null
+      }
+    },
+    "ResourceAvailability": {
+      "resource": {
+        "type": "str",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "attribute": {
+        "type": "str",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "''",
+        "factory": null
+      }
+    },
     "LLMConfig": {
       "base_url": {
         "type": "str",
@@ -1458,6 +1628,14 @@
       "reconciliation": {
         "type": "NotRequired[dict[str, Any]]",
         "required": false
+      },
+      "explanation": {
+        "type": "NotRequired[str]",
+        "required": false
+      },
+      "self_checked": {
+        "type": "NotRequired[bool]",
+        "required": false
       }
     },
     "QuestionRequest": {
@@ -1488,7 +1666,7 @@
         "required": true
       },
       "reason": {
-        "type": "Literal['timeout', 'run_cancelled', 'run_finished']",
+        "type": "Literal['timeout', 'run_cancelled', 'run_finished', 'self_check_required']",
         "required": true
       }
     },
@@ -1505,6 +1683,14 @@
       },
       "reason": {
         "type": "NotRequired[str]",
+        "required": false
+      },
+      "decision_source": {
+        "type": "NotRequired[Literal['human', 'strategy']]",
+        "required": false
+      },
+      "self_check_required": {
+        "type": "NotRequired[bool]",
         "required": false
       }
     },
@@ -1529,6 +1715,14 @@
       },
       "answer": {
         "type": "NotRequired[str]",
+        "required": false
+      },
+      "decision_source": {
+        "type": "NotRequired[Literal['human', 'strategy']]",
+        "required": false
+      },
+      "self_check_required": {
+        "type": "NotRequired[bool]",
         "required": false
       }
     },
@@ -3583,10 +3777,10 @@
         "default": null,
         "factory": null
       },
-      "description": {
+      "display_name_en": {
         "type": "str",
         "init": true,
-        "keyword_only": true,
+        "keyword_only": false,
         "required": true,
         "default": null,
         "factory": null
@@ -3615,20 +3809,44 @@
         "default": "False",
         "factory": null
       },
+      "description": {
+        "type": "str",
+        "init": true,
+        "keyword_only": true,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "parameters": {
+        "type": "dict[str, Any]",
+        "init": true,
+        "keyword_only": true,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "invocation": {
+        "type": "ToolInvocation",
+        "init": true,
+        "keyword_only": true,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "availability": {
+        "type": "ConfigAvailability | None | ResourceAvailability",
+        "init": true,
+        "keyword_only": true,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
       "loadable": {
         "type": "bool",
         "init": true,
         "keyword_only": true,
         "required": false,
         "default": "False",
-        "factory": null
-      },
-      "condition": {
-        "type": "str",
-        "init": true,
-        "keyword_only": true,
-        "required": false,
-        "default": "''",
         "factory": null
       }
     },
@@ -3667,6 +3885,30 @@
         "default": null,
         "factory": null
       },
+      "display_name_en": {
+        "type": "str",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "description": {
+        "type": "str",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
+      "description_en": {
+        "type": "str",
+        "init": true,
+        "keyword_only": false,
+        "required": true,
+        "default": null,
+        "factory": null
+      },
       "tools": {
         "type": "tuple[ToolDeclaration, Ellipsis]",
         "init": true,
@@ -3691,12 +3933,12 @@
         "default": null,
         "factory": null
       },
-      "kind": {
-        "type": "Literal['behavior', 'strategy']",
+      "category": {
+        "type": "PluginCategory",
         "init": true,
         "keyword_only": false,
-        "required": false,
-        "default": "'behavior'",
+        "required": true,
+        "default": null,
         "factory": null
       },
       "required_services": {
@@ -3708,6 +3950,14 @@
         "factory": null
       },
       "required_resources": {
+        "type": "tuple[str, Ellipsis]",
+        "init": true,
+        "keyword_only": false,
+        "required": false,
+        "default": "()",
+        "factory": null
+      },
+      "optional_resources": {
         "type": "tuple[str, Ellipsis]",
         "init": true,
         "keyword_only": false,
@@ -4525,6 +4775,11 @@
           "type": "str"
         },
         {
+          "name": "display_name_en",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "str"
+        },
+        {
           "name": "capability",
           "kind": "POSITIONAL_OR_KEYWORD",
           "type": "str",
@@ -4548,16 +4803,25 @@
           "type": "str"
         },
         {
+          "name": "parameters",
+          "kind": "KEYWORD_ONLY",
+          "type": "dict[str, Any]"
+        },
+        {
+          "name": "invocation",
+          "kind": "KEYWORD_ONLY",
+          "type": "ToolInvocation"
+        },
+        {
+          "name": "availability",
+          "kind": "KEYWORD_ONLY",
+          "type": "ConfigAvailability | None | ResourceAvailability"
+        },
+        {
           "name": "loadable",
           "kind": "KEYWORD_ONLY",
           "type": "bool",
           "default": "False"
-        },
-        {
-          "name": "condition",
-          "kind": "KEYWORD_ONLY",
-          "type": "str",
-          "default": "''"
         }
       ],
       "return": "None"
@@ -4590,6 +4854,21 @@
           "type": "str"
         },
         {
+          "name": "display_name_en",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "str"
+        },
+        {
+          "name": "description",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "str"
+        },
+        {
+          "name": "description_en",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "str"
+        },
+        {
           "name": "tools",
           "kind": "POSITIONAL_OR_KEYWORD",
           "type": "tuple[ToolDeclaration, Ellipsis]"
@@ -4605,10 +4884,9 @@
           "type": "tuple[str, Ellipsis]"
         },
         {
-          "name": "kind",
+          "name": "category",
           "kind": "POSITIONAL_OR_KEYWORD",
-          "type": "Literal['behavior', 'strategy']",
-          "default": "'behavior'"
+          "type": "PluginCategory"
         },
         {
           "name": "required_services",
@@ -4618,6 +4896,12 @@
         },
         {
           "name": "required_resources",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "tuple[str, Ellipsis]",
+          "default": "()"
+        },
+        {
+          "name": "optional_resources",
           "kind": "POSITIONAL_OR_KEYWORD",
           "type": "tuple[str, Ellipsis]",
           "default": "()"
@@ -4639,6 +4923,138 @@
           "kind": "POSITIONAL_OR_KEYWORD",
           "type": "tuple[str, Ellipsis]",
           "default": "()"
+        }
+      ],
+      "return": "None"
+    },
+    "ConfigAvailability": {
+      "parameters": [
+        {
+          "name": "key",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "str"
+        },
+        {
+          "name": "value",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "Any",
+          "default": "None"
+        },
+        {
+          "name": "operator",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "Literal['eq', 'ne', 'non_empty', 'empty']",
+          "default": "'eq'"
+        }
+      ],
+      "return": "None"
+    },
+    "ResourceAvailability": {
+      "parameters": [
+        {
+          "name": "resource",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "str"
+        },
+        {
+          "name": "attribute",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "str",
+          "default": "''"
+        }
+      ],
+      "return": "None"
+    },
+    "ToolCallOptions": {
+      "parameters": [
+        {
+          "name": "run_id",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "None | str",
+          "default": "None"
+        },
+        {
+          "name": "interaction_channel",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "InteractionChannel | None",
+          "default": "None"
+        },
+        {
+          "name": "initiator",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "Literal['human']",
+          "default": "'human'"
+        },
+        {
+          "name": "metadata",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "dict[str, Any]",
+          "default": "<factory>"
+        }
+      ],
+      "return": "None"
+    },
+    "ToolCallError": {
+      "parameters": [
+        {
+          "name": "code",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "str"
+        },
+        {
+          "name": "reason",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "str"
+        }
+      ],
+      "return": "None"
+    },
+    "ToolCallResult": {
+      "parameters": [
+        {
+          "name": "run_id",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "str"
+        },
+        {
+          "name": "tool_call_id",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "str"
+        },
+        {
+          "name": "tool_name",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "str"
+        },
+        {
+          "name": "arguments",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "dict[str, Any]"
+        },
+        {
+          "name": "success",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "bool"
+        },
+        {
+          "name": "content",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "None | dict | list | str"
+        },
+        {
+          "name": "error",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "None | ToolCallError"
+        },
+        {
+          "name": "duration_ms",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "int"
+        },
+        {
+          "name": "artifacts",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "type": "list[ToolArtifactRef]"
         }
       ],
       "return": "None"
@@ -4690,6 +5106,46 @@
       "attributes": {}
     },
     "Host": {
+      "call_tool": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "plugin",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "str"
+          },
+          {
+            "name": "name",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "str"
+          },
+          {
+            "name": "arguments",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "dict"
+          },
+          {
+            "name": "config",
+            "kind": "KEYWORD_ONLY",
+            "type": "dict"
+          },
+          {
+            "name": "workspace",
+            "kind": "KEYWORD_ONLY",
+            "type": "str"
+          },
+          {
+            "name": "options",
+            "kind": "KEYWORD_ONLY",
+            "type": "None | ToolCallOptions",
+            "default": "None"
+          }
+        ],
+        "return": "ToolCallResult"
+      },
       "cancel_run": {
         "parameters": [
           {
@@ -4825,6 +5281,31 @@
       }
     },
     "Agent": {
+      "call_tool": {
+        "parameters": [
+          {
+            "name": "self",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "name",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "str"
+          },
+          {
+            "name": "arguments",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "dict"
+          },
+          {
+            "name": "options",
+            "kind": "KEYWORD_ONLY",
+            "type": "None | ToolCallOptions",
+            "default": "None"
+          }
+        ],
+        "return": "ToolCallResult"
+      },
       "can_rewind": {
         "parameters": [
           {
@@ -5618,6 +6099,12 @@
             "name": "plugin_name",
             "kind": "POSITIONAL_OR_KEYWORD",
             "type": "str"
+          },
+          {
+            "name": "config",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "type": "None | dict",
+            "default": "None"
           }
         ],
         "return": "PluginDeclaration"

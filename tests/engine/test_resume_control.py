@@ -12,27 +12,24 @@ from axc_agent_engine.extensions.errors import (
 )
 from axc_agent_engine.extensions.events import Event, EventType
 from axc_agent_engine.extensions.run_request import RunOptions
-from axc_agent_engine.extensions.schema import ToolDefinition
 from axc_agent_engine.extensions.tool_output import ToolOutput
 from axc_agent_engine.plugins.general.reasoning.por.planning.checkpointing import plan_to_state
 from axc_agent_engine.plugins.general.reasoning.por.planning.planner import Plan, PlanStep
 from tests.docs.models import ScriptedModel
 from tests.engine.test_live_input import EXAMPLES, CountPlugin, PausedModel, collect, host
+from tests.engine.test_strategy_plugins import ToolPlugin, declared_tool
 
 
 @pytest.mark.parametrize("session", [None, "account"])
-async def test_concurrent_resume_cannot_repeat_write(tmp_path, session):
+async def test_concurrent_resume_cannot_repeat_write(tmp_path, session, monkeypatch):
 	entered, release = asyncio.Event(), asyncio.Event()
 	writes = []
 
+	async def pay(args, ctx):
+		writes.append(ctx["tool_call_id"])
+		return ToolOutput.text("paid")
+
 	class PaymentPlugin(CountPlugin):
-		def get_tools(self):
-			async def pay(args, ctx):
-				writes.append(ctx["tool_call_id"])
-				return ToolOutput.text("paid")
-
-			return [ToolDefinition(name="pay", execute=pay, display_name="测试工具")]
-
 		def create_loop(self, runtime):
 			class Loop:
 				async def run(self, message, state):
@@ -46,8 +43,11 @@ async def test_concurrent_resume_cannot_repeat_write(tmp_path, session):
 
 			return Loop()
 
+	tool = declared_tool("pay", pay)
+	monkeypatch.setattr(ToolPlugin, "get_tools", lambda _: [tool])
 	store = InMemoryCheckpointStore()
-	async with host(tmp_path, {"count": {"enabled": True}}, ScriptedModel([]), store, PaymentPlugin) as (_, agent):
+	config = {"count": {"enabled": True}, "tool_probe": {"enabled": True}}
+	async with host(tmp_path, config, ScriptedModel([]), store, PaymentPlugin) as (_, agent):
 		task = asyncio.create_task(collect(agent.stream_run("pay", session_id=session, options=RunOptions(run_id="r"))))
 		try:
 			await asyncio.wait_for(entered.wait(), 2)

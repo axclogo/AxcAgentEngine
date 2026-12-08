@@ -4,9 +4,6 @@ from axc_agent_engine.extensions.config_schema import PluginConfigField, config_
 from axc_agent_engine.plugin_support.schema_items import _string_item
 
 SWARM_CONFIG_SCHEMA = config_schema(
-	"swarm",
-	"并行调度",
-	"任务依赖图批量提交；并发与预算由宿主资源和任务契约控制。",
 	[
 		PluginConfigField(
 			key="allowed_agents",
@@ -25,5 +22,4 @@ SWARM_CONFIG_SCHEMA = config_schema(
 			default=[],
 		),
 	],
-	display_name_en="Swarm",
 )

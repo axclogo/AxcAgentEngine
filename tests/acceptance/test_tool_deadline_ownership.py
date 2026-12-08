@@ -2,12 +2,13 @@
 
 import asyncio
 from pathlib import Path
-from typing import ClassVar
 
 import pytest
 
 from axc_agent_engine.extensions.base import BasePlugin
-from axc_agent_engine.extensions.schema import ToolDefinition
+from axc_agent_engine.extensions.config_schema import config_schema
+from axc_agent_engine.extensions.declarations import ToolDeclaration
+from axc_agent_engine.extensions.schema import ToolDefinition, ToolExecution
 from axc_agent_engine.extensions.tool_output import ToolOutput
 from axc_agent_engine.host import (
 	AgentModels,
@@ -49,20 +50,36 @@ class WriteProbe:
 
 
 class DeadlineWriter(BasePlugin):
+	category = "capability"
 	manifest = behavior_manifest("deadline_writer")
-	config_schema: ClassVar = {"type": "object", "properties": {"enabled": {"type": "boolean"}}}
+	config_schema = config_schema([])
+	required_resources = ("write_probe",)
+	tool_declarations = (
+		ToolDeclaration(
+			"write",
+			"Write",
+			"Write",
+			description="Write a probe value.",
+			parameters={"type": "object", "properties": {}},
+			invocation="agent",
+			availability=None,
+		),
+	)
 
 	def initialize(self, config, context):
 		self.probe = context.resources.require("write_probe")
 
 	def get_tools(self):
 		return [
-			ToolDefinition(
-				name="write",
-				display_name="Write",
-				execute=self.write,
-				timeout=0.02 if self.probe.scope == "execution" else None,
-				orchestration_timeout=(lambda _: 0.02) if self.probe.scope in {"orchestration", "post_hook"} else None,
+			ToolDefinition.from_declaration(
+				self.tool_declarations[0],
+				ToolExecution(
+					execute=self.write,
+					timeout=0.02 if self.probe.scope == "execution" else None,
+					orchestration_timeout=(lambda _: 0.02)
+					if self.probe.scope in {"orchestration", "post_hook"}
+					else None,
+				),
 			)
 		]
 

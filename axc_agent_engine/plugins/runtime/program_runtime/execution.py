@@ -3,10 +3,11 @@
 import json
 import uuid
 
+from axc_agent_engine.extensions.declarations import ToolDeclaration
 from axc_agent_engine.extensions.events import Event
 from axc_agent_engine.extensions.execution_hooks import current_execution_hooks
 from axc_agent_engine.extensions.programs import ProgramExecutor, ProgramRequest
-from axc_agent_engine.extensions.schema import ToolDefinition
+from axc_agent_engine.extensions.schema import ToolDefinition, ToolExecution
 from axc_agent_engine.extensions.strategy import StrategyRuntime
 from axc_agent_engine.extensions.tool_output import ToolOutput
 from axc_agent_engine.plugin_support.tool_events import tool_result_event
@@ -23,20 +24,28 @@ class ProgramExecution:
 		self.records: dict[str, dict] = {}
 
 	def definition(self) -> ToolDefinition:
-		return ToolDefinition(
-			name=self.name,
-			display_name="程序执行",
+		declaration = ToolDeclaration(
+			self.name,
+			"程序执行",
+			"Program execution",
 			description=PROGRAM_DESCRIPTION,
 			parameters={
 				"type": "object",
 				"properties": {"code": {"type": "string", "minLength": 1}},
 				"required": ["code"],
 			},
-			execute=self.execute,
 			capability="python_exec",
 			risk_level="dangerous",
-			timeout=self.settings["program_timeout"],
-			orchestrates_tools=True,
+			invocation="agent",
+			availability=None,
+		)
+		return ToolDefinition.from_declaration(
+			declaration,
+			ToolExecution(
+				execute=self.execute,
+				timeout=self.settings["program_timeout"],
+				orchestrates_tools=True,
+			),
 		)
 
 	def schemas(self) -> list[dict]:
@@ -51,7 +60,7 @@ class ProgramExecution:
 		assert program is not None
 		schema = program.to_openai_schema()
 		schema["function"]["description"] += (
-			" 使用 tools.call(name, **arguments) 或 tools.batch([{name, arguments}, ...])。 "
+			" 使用 tools.call(name, **arguments) 或 tools.batch([{name, arguments, explanation?}, ...])。 "
 			"结果含 success/content/error/artifacts，使用 content 前检查 success。 "
 			"工具 SDK: " + json.dumps(catalog, ensure_ascii=False)
 		)
@@ -102,10 +111,15 @@ class ProgramExecution:
 		]
 
 	def _call(self, call: dict) -> dict:
-		if not isinstance(call, dict) or set(call) != {"name", "arguments"}:
-			raise ValueError("Program tool calls require name and arguments")
+		if not isinstance(call, dict) or set(call) not in (
+			{"name", "arguments"},
+			{"name", "arguments", "explanation"},
+		):
+			raise ValueError("Program tool calls require name and arguments with optional explanation")
 		if call["name"] not in self.allowed or not isinstance(call["arguments"], dict):
 			raise ValueError("Program requested an unavailable tool or invalid arguments")
+		if "explanation" in call and not isinstance(call["explanation"], str):
+			raise ValueError("Program tool explanation must be a string")
 		return {**call, "id": uuid.uuid4().hex}
 
 	def _emit(self, event: Event) -> None:

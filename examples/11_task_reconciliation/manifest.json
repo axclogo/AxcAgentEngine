@@ -2,7 +2,9 @@
   "schema_version": 1,
   "id": "disconnect_probe",
   "name": "写入断连测试",
-  "description": "Real-model write-disconnect reconciliation against an isolated ledger. 真实模型针对隔离账本核对写入后断连。",
+  "name_en": "Write disconnect probe",
+  "description": "真实模型针对隔离账本核对写入后断连。",
+  "description_en": "Real-model write-disconnect reconciliation against an isolated ledger.",
   "version": "1.0.0",
   "entrypoints": {
     "behavior": {

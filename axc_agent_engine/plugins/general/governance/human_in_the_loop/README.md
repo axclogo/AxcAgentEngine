@@ -32,6 +32,8 @@ Register the class in the host plugin registry before enabling it in Agent YAML.
 | `ask_human_timeout` | `60` | Seconds to wait for a question reply before returning skipped guidance |
 | `auto_approve` | `[]` | Auto approve |
 | `ask_human` | `true` | Ask human |
+| `self_check.enabled` | `false` | Require Agent self-check before questions and human approval requests |
+| `self_check.guideline` | `""` | Agent-specific review guideline; required and nonblank when self-check is enabled |
 
 ## Tools and dependencies
 
@@ -39,7 +41,17 @@ Declared tools: `ask_human`
 
 The `behavior` entrypoint declares no hard plugin dependencies. Required runtime interfaces, if any, come from [manifest.json](manifest.json) and are checked before Agent initialization; host resources are injected separately.
 
-The behavior manifest requires `RISK_CLASSIFIER` and `TOOL_PREVIEW`. Pass a host `InteractionChannel` through `RunOptions(interaction_channel=channel)` and answer its requests with `channel.reply_to_request(request_id, reply={"approved": True})` or `reply={"answer": "..."}`. Missing channels or approval timeouts reject calls requiring approval; they never approve implicitly. A missing question channel is a tool error; an expired question returns durable `skipped` guidance so the Agent can continue unrelated work and report the unresolved item.
+The behavior manifest requires `RISK_CLASSIFIER` and `TOOL_PREVIEW`. Pass a host `InteractionChannel` through `RunOptions(interaction_channel=channel)` and answer its requests with `channel.reply_to_request(request_id, reply={"approved": True, "decision_source": "human"})` or `reply={"answer": "..."}`. Missing channels or approval timeouts reject calls requiring approval; they never approve implicitly. A missing question channel is a tool error; an expired question returns durable `skipped` guidance so the Agent can continue unrelated work and report the unresolved item.
+
+### Human interaction self-check
+
+Self-check is configured per Agent and is off by default. The plugin supplies no checklist of its own; `self_check.guideline` is the complete Agent-specific instruction.
+
+For an Agent-initiated `ask_human` call, the first invocation returns `status="self_check_required"`, the guideline, the question, and a one-time `self_check_token` without publishing a question. The Agent must review the question and call `ask_human` again with that token. A valid token is consumed once and publishes the question. Invalid, reused, or other-run tokens return `tool.invalid_self_check_token`.
+
+For approval, the host first decides whether a request should be shown to a person. To require self-check, reply with `{"approved": false, "decision_source": "strategy", "self_check_required": true}`. The channel emits `request_closed` with reason `self_check_required`, and the tool returns correctable error `tool.self_check_required` with the guideline. The Agent must explain what it will do, why, and the impact in its next reply, then repeat the same tool name and arguments. The next approval request carries `explanation` and `self_checked=true`. An empty explanation returns `tool.self_check_explanation_required` without publishing approval.
+
+When self-check is enabled, approval replies must include `decision_source="human"` or `decision_source="strategy"`. A human decision is accepted only for a self-checked request; a strategy decision may approve without self-check. Auto-approved tools and human-initiated manual tool calls bypass self-check. The same rules apply to task reconciliation approval because it uses the shared tool pipeline.
 
 ## Source and validation
 

@@ -6,7 +6,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from axc_agent_engine.extensions.declarations import ToolDeclaration
-from axc_agent_engine.extensions.schema import ToolDefinition
+from axc_agent_engine.extensions.schema import ToolDefinition, ToolExecution
 from axc_agent_engine.extensions.tool_output import ToolOutput
 
 from .contracts import RenderSpec, Timeline
@@ -39,15 +39,35 @@ DECLARATIONS = tuple(
 	ToolDeclaration(
 		name,
 		title,
-		capability="media_processing_read",
-		risk_level="safe",
+		title_en,
+		"media_processing_read",
 		description=description,
-		produces_file_changes=False,
+		parameters=model.model_json_schema(),
+		invocation="agent",
+		availability=None,
 	)
-	for name, title, description in (
-		("media_timeline_edit", "Edit timeline", "执行拆分、修剪、移动、波纹增删和轨道修改，返回待保存文档"),
-		("media_captions_convert", "Convert captions", "导入导出 SRT/VTT/JSON 时间字幕，可按字符数重新分段"),
-		("media_timeline_export", "Export FCPXML", "核对素材并返回可编辑 FCPXML，宿主负责保存 XML 与保留引用素材"),
+	for name, title, title_en, description, model in (
+		(
+			"media_timeline_edit",
+			"编辑时间线",
+			"Edit timeline",
+			"Split, trim, move and ripple-edit tracks, returning a document to save.",
+			EditRequest,
+		),
+		(
+			"media_captions_convert",
+			"转换字幕",
+			"Convert captions",
+			"Import or export SRT, VTT or JSON captions with optional resegmentation.",
+			CaptionRequest,
+		),
+		(
+			"media_timeline_export",
+			"导出 FCPXML",
+			"Export FCPXML",
+			"Validate assets and return editable FCPXML for the host to save.",
+			ExportRequest,
+		),
 	)
 )
 
@@ -83,16 +103,6 @@ def tools(service):
 		(ExportRequest, export),
 	)
 	return [
-		ToolDefinition(
-			name=declaration.name,
-			display_name=declaration.display_name,
-			description=declaration.description,
-			parameters=model.model_json_schema(),
-			execute=execute,
-			is_read_only=True,
-			capability=declaration.capability,
-			risk_level=declaration.risk_level,
-			timeout=360,
-		)
-		for declaration, (model, execute) in zip(DECLARATIONS, bindings, strict=True)
+		ToolDefinition.from_declaration(declaration, ToolExecution(execute=execute, is_read_only=True, timeout=360))
+		for declaration, (_, execute) in zip(DECLARATIONS, bindings, strict=True)
 	]

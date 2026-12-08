@@ -5,7 +5,7 @@ from typing import Any
 
 from axc_agent_engine.extensions.base import BasePlugin
 from axc_agent_engine.extensions.context import PluginContext
-from axc_agent_engine.extensions.schema import ToolDefinition
+from axc_agent_engine.extensions.schema import ToolDefinition, ToolExecution
 from axc_agent_engine.extensions.tool_output import ToolOutput
 from axc_agent_engine.kernel import load_manifest
 from axc_agent_engine.plugins.general.integration.webfetch.client import (
@@ -18,13 +18,13 @@ from axc_agent_engine.plugins.general.integration.webfetch.config_schema import 
 from axc_agent_engine.plugins.general.integration.webfetch.declarations import (
 	CAPABILITY_DECLARATIONS,
 	TOOL_DECLARATIONS,
-	TOOL_DESCRIPTIONS,
 )
 
 MAX_INLINE_LINES = 2000
 
 
 class WebFetchPlugin(BasePlugin):
+	category = "capability"
 	manifest = load_manifest(Path(__file__).with_name("manifest.json"), entrypoint="behavior")
 	config_schema = WEBFETCH_CONFIG_SCHEMA
 	tool_declarations = TOOL_DECLARATIONS
@@ -42,34 +42,7 @@ class WebFetchPlugin(BasePlugin):
 
 	def get_tools(self) -> list[ToolDefinition]:
 		return [
-			ToolDefinition(
-				name="webfetch",
-				display_name="抓取网页",
-				description=TOOL_DESCRIPTIONS["webfetch"],
-				parameters={
-					"type": "object",
-					"properties": {
-						"url": {"type": "string", "description": "要抓取的 HTTP 或 HTTPS URL"},
-						"format": {
-							"type": "string",
-							"enum": ["text", "markdown", "html"],
-							"default": "markdown",
-						},
-						"timeout": {
-							"type": "integer",
-							"minimum": 1,
-							"maximum": 120,
-							"description": "可选的总超时秒数",
-						},
-					},
-					"required": ["url"],
-				},
-				capability="webfetch_read",
-				risk_level="safe",
-				is_read_only=True,
-				timeout=120,
-				execute=self._webfetch,
-			)
+			self._tool_definition("webfetch", ToolExecution(execute=self._webfetch, is_read_only=True, timeout=120))
 		]
 
 	async def _webfetch(self, args: dict[str, Any], context: dict[str, Any]) -> ToolOutput:

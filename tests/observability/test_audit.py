@@ -5,12 +5,13 @@ from __future__ import annotations
 from axc_agent_engine.adapters.storage.audit import InMemoryAuditSink
 from axc_agent_engine.extensions.audit import AuditEvent, AuditEventType
 from axc_agent_engine.extensions.execution import ExecutionConfig, ExecutionContext, ExecutionServices
-from axc_agent_engine.extensions.schema import Capability, ToolDefinition
+from axc_agent_engine.extensions.schema import Capability
 from axc_agent_engine.extensions.tool_call import ToolCallRuntime
 from axc_agent_engine.extensions.tool_output import ToolOutput
 from axc_agent_engine.plugins.runtime.tool_runtime.tools.audit import audit_runtime
 from axc_agent_engine.plugins.runtime.tool_runtime.tools.registry import ToolRegistry
 from tests.tool_host import host_tool_calls as execute_tool_calls
+from tests.tooling import declared_tool
 
 
 def test_audit_event_to_dict_copies_error_and_metadata():
@@ -45,7 +46,7 @@ async def test_audit_runtime_copies_metadata_before_recording():
 	metadata["nested"]["v"] = 2
 
 	events = await audit.list_events()
-	assert events[0].metadata == {"nested": {"v": 1}}
+	assert events[0].metadata == {"nested": {"v": 1}, "initiator": "agent"}
 
 
 async def test_tool_success_records_started_and_completed_audit_events():
@@ -54,7 +55,7 @@ async def test_tool_success_records_started_and_completed_audit_events():
 
 	registry = ToolRegistry()
 	registry.register(
-		ToolDefinition(
+		declared_tool(
 			name="echo", execute=echo, capability=Capability.FILE_READ, risk_level="safe", display_name="测试工具"
 		)
 	)
@@ -91,7 +92,7 @@ async def test_capability_rejection_records_policy_error():
 
 	registry = ToolRegistry()
 	registry.register(
-		ToolDefinition(
+		declared_tool(
 			name="shell", execute=shell, capability=Capability.SHELL, risk_level="dangerous", display_name="测试工具"
 		)
 	)
@@ -123,7 +124,7 @@ async def test_tool_failure_records_failed_audit_event():
 		return ToolOutput.error("boom")
 
 	registry = ToolRegistry()
-	registry.register(ToolDefinition(name="fail", execute=fail, display_name="测试工具"))
+	registry.register(declared_tool(name="fail", execute=fail, display_name="测试工具"))
 	audit = InMemoryAuditSink()
 	ctx = ExecutionContext(services=ExecutionServices(audit_sink=audit))
 

@@ -15,14 +15,13 @@ from typing import TYPE_CHECKING, Any
 
 from axc_agent_engine.extensions.base import BasePlugin
 from axc_agent_engine.extensions.errors import ConfigError, ErrorCategory, ErrorEnvelope
-from axc_agent_engine.extensions.schema import ToolDefinition
+from axc_agent_engine.extensions.schema import ToolDefinition, ToolExecution
 from axc_agent_engine.kernel import load_manifest
 from axc_agent_engine.plugin_support.common import bounded_int, strict_bounded_int
 from axc_agent_engine.plugins.general.observability.tracing.config_schema import TRACING_CONFIG_SCHEMA
 from axc_agent_engine.plugins.general.observability.tracing.declarations import (
 	CAPABILITY_DECLARATIONS,
 	TOOL_DECLARATIONS,
-	TOOL_DESCRIPTIONS,
 )
 from axc_agent_engine.plugins.general.observability.tracing.host import TraceExporter
 
@@ -150,11 +149,13 @@ class SpanOutcome:
 class TracingPlugin(BasePlugin):
 	"""Emit traces through host-owned stores and callbacks. 通过宿主持有的存储与回调导出追踪。"""
 
+	category = "capability"
 	manifest = load_manifest(Path(__file__).with_name("manifest.json"), entrypoint="behavior")
 	priority = 1
 	config_schema = TRACING_CONFIG_SCHEMA
 	tool_declarations = TOOL_DECLARATIONS
 	capability_declarations = CAPABILITY_DECLARATIONS
+	optional_resources = ("tracing.exporter",)
 
 	def initialize(self, config: dict, plugin_ctx: PluginContext) -> None:
 		super().initialize(config, plugin_ctx)
@@ -186,48 +187,9 @@ class TracingPlugin(BasePlugin):
 
 	def get_tools(self) -> list[ToolDefinition]:
 		return [
-			ToolDefinition(
-				name="trace_status",
-				display_name="查看追踪状态",
-				description=TOOL_DESCRIPTIONS["trace_status"],
-				parameters={"type": "object", "properties": {}},
-				is_read_only=True,
-				capability="trace_read",
-				risk_level="safe",
-				execute=self._tool_trace_status,
-			),
-			ToolDefinition(
-				name="get_trace",
-				display_name="读取执行追踪",
-				description=TOOL_DESCRIPTIONS["get_trace"],
-				parameters={
-					"type": "object",
-					"properties": {
-						"trace_id": {"type": "string", "description": "追踪 ID"},
-					},
-					"required": ["trace_id"],
-				},
-				is_read_only=True,
-				capability="trace_read",
-				risk_level="safe",
-				execute=self._tool_get_trace,
-			),
-			ToolDefinition(
-				name="list_traces",
-				display_name="列出执行追踪",
-				description=TOOL_DESCRIPTIONS["list_traces"],
-				parameters={
-					"type": "object",
-					"properties": {
-						"session_id": {"type": "string", "description": "可选会话 ID", "default": ""},
-						"limit": {"type": "integer", "description": "返回数量", "default": 20},
-					},
-				},
-				is_read_only=True,
-				capability="trace_read",
-				risk_level="safe",
-				execute=self._tool_list_traces,
-			),
+			self._tool_definition("trace_status", ToolExecution(execute=self._tool_trace_status, is_read_only=True)),
+			self._tool_definition("get_trace", ToolExecution(execute=self._tool_get_trace, is_read_only=True)),
+			self._tool_definition("list_traces", ToolExecution(execute=self._tool_list_traces, is_read_only=True)),
 		]
 
 	def _state(self, exec_ctx: ExecutionContext) -> dict[str, Any]:

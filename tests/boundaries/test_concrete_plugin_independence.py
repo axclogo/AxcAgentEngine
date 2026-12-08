@@ -2,7 +2,6 @@
 
 import ast
 from pathlib import Path
-from typing import ClassVar
 
 import pytest
 
@@ -49,13 +48,15 @@ def test_tool_and_task_artifact_types_are_explicitly_distinct():
 
 def test_exclusive_host_operation_must_be_declared():
 	from axc_agent_engine.extensions.base import BasePlugin
+	from axc_agent_engine.extensions.config_schema import config_schema as make_config_schema
 	from axc_agent_engine.extensions.errors import PluginInitError
 	from axc_agent_engine.plugins.runtime.agent_runtime.registry import PluginRegistry
 
 	class Invalid(BasePlugin):
+		category = "capability"
 		manifest = behavior_manifest("invalid")
 		exclusive_host_operations = ("undeclared",)
-		config_schema: ClassVar = {"type": "object"}
+		config_schema = make_config_schema([])
 
 	with pytest.raises(PluginInitError, match="exclusive_host_operations"):
 		PluginRegistry().register_plugin(Invalid)

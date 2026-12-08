@@ -1,19 +1,19 @@
 """BuiltinTools plugin shell. 内置工具插件入口。"""
 
+from dataclasses import replace
 from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from axc_agent_engine.extensions.base import BasePlugin
 from axc_agent_engine.extensions.risk import SHELL_RISK_CLASSIFIER
-from axc_agent_engine.extensions.schema import ToolDefinition
+from axc_agent_engine.extensions.schema import ToolDefinition, ToolExecution
 from axc_agent_engine.extensions.tool_output import ToolOutput
 from axc_agent_engine.kernel import load_manifest
 from axc_agent_engine.plugins.general.integration.builtin_tools.config_schema import BUILTIN_TOOLS_CONFIG_SCHEMA
 from axc_agent_engine.plugins.general.integration.builtin_tools.declarations import (
 	CAPABILITY_DECLARATIONS,
 	TOOL_DECLARATIONS,
-	TOOL_DESCRIPTIONS,
 )
 
 from .registry import DEFAULT_TOOL_NAMES
@@ -24,6 +24,7 @@ if TYPE_CHECKING:
 
 
 class BuiltinToolsPlugin(BasePlugin):
+	category = "capability"
 	manifest = load_manifest(Path(__file__).with_name("manifest.json"), entrypoint="behavior")
 	services = (SHELL_RISK_CLASSIFIER,)
 	priority = 30
@@ -32,6 +33,7 @@ class BuiltinToolsPlugin(BasePlugin):
 	capability_declarations = CAPABILITY_DECLARATIONS
 
 	def initialize(self, config: dict, plugin_ctx: Any = None) -> None:  # type: ignore[override]
+		self._set_declaration_context(config)
 		self._load: list[str] = config.get("load", [])
 		self._defer: list[str] = config.get("defer", [])
 		self._plugin_ctx: Any = plugin_ctx
@@ -66,40 +68,14 @@ class BuiltinToolsPlugin(BasePlugin):
 		for name in names_to_load:
 			tool = self._tools[name]
 			if name in self._defer:
-				tools.append(
-					ToolDefinition(
-						name=tool.name,
-						display_name=tool.display_name,
-						description=tool.description,
-						parameters=tool.parameters,
-						execute=tool.execute,
-						preview=tool.preview,
-						validate_arguments=tool.validate_arguments,
-						on_call=tool.on_call,
-						ends_run=tool.ends_run,
-						tracks_effects=tool.tracks_effects,
-						is_read_only=tool.is_read_only,
-						timeout=tool.timeout,
-						deferred=True,
-						capability=tool.capability,
-						risk_level=tool.risk_level,
-					)
-				)
+				tools.append(replace(tool, deferred=True))
 			else:
 				tools.append(tool)
 		if self._defer:
+			declaration = next(item for item in TOOL_DECLARATIONS if item.name == "tool_search")
 			tools.append(
-				ToolDefinition(
-					name="tool_search",
-					display_name="搜索延迟工具",
-					description=TOOL_DESCRIPTIONS["tool_search"],
-					parameters={
-						"type": "object",
-						"properties": {"query": {"type": "string", "description": "搜索关键词"}},
-						"required": ["query"],
-					},
-					execute=self._tool_search,
-					is_read_only=True,
+				ToolDefinition.from_declaration(
+					declaration, ToolExecution(execute=self._tool_search, is_read_only=True)
 				)
 			)
 		return tools

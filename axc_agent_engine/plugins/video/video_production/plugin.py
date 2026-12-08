@@ -40,9 +40,10 @@ def production_plugin(store: SQLiteProductionStore) -> Plugin:
 
 
 class VideoProductionPlugin(BasePlugin):
+	category = "capability"
 	manifest = load_manifest(Path(__file__).with_name("manifest.json"), "behavior")
 	services = (PRODUCTION,)
-	config_schema = config_schema(manifest.id, manifest.name, manifest.description, [])
+	config_schema = config_schema([])
 	tool_declarations = DECLARATIONS
 	capability_declarations = CAPABILITIES
 	supports_session_fork = False

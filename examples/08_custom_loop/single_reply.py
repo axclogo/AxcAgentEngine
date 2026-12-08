@@ -30,7 +30,8 @@ class SingleReplyLoop:
 
 class SingleReplyPlugin(ExecutionStrategyPlugin):
 	manifest = load_manifest(Path(__file__).with_name("manifest.json"), entrypoint="behavior")
-	config_schema = config_schema(manifest.id, manifest.name, "单次调用模型并返回回复。", [])
+	category = "strategy"
+	config_schema = config_schema([])
 
 	def create_loop(self, runtime: StrategyRuntime) -> SingleReplyLoop:
 		return SingleReplyLoop(runtime)

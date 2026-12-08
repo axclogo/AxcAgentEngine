@@ -4,9 +4,6 @@ from axc_agent_engine.extensions.config_schema import PluginConfigField, config_
 from axc_agent_engine.plugins.general.integration.webfetch.client import DEFAULT_USER_AGENT
 
 WEBFETCH_CONFIG_SCHEMA = config_schema(
-	"webfetch",
-	"网页抓取",
-	"配置网页请求超时、响应上限、重定向和正文外部化阈值。",
 	[
 		PluginConfigField(
 			key="timeout",
@@ -48,5 +45,4 @@ WEBFETCH_CONFIG_SCHEMA = config_schema(
 			description="网页请求使用的 User-Agent。",
 		),
 	],
-	display_name_en="Webfetch",
 )

@@ -86,6 +86,7 @@ class PORLoop:
 
 
 class PORPlugin(ExecutionStrategyPlugin):
+	category = "strategy"
 	defer_resume_input = True
 	manifest = load_manifest(Path(__file__).with_name("manifest.json"), entrypoint="behavior")
 	services = (
@@ -98,9 +99,6 @@ class PORPlugin(ExecutionStrategyPlugin):
 	tool_declarations = ()
 	capability_declarations = ()
 	config_schema = config_schema(
-		manifest.id,
-		manifest.name,
-		manifest.description,
 		[
 			PluginConfigField(
 				key="mode",

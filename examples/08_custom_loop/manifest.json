@@ -1,8 +1,10 @@
 {
   "schema_version": 1,
   "id": "single_reply",
-  "name": "Single reply",
-  "description": "A host-defined single model turn. 宿主实现的单轮回答策略。",
+  "name": "单轮回答",
+  "name_en": "Single reply",
+  "description": "宿主实现的单轮回答策略。",
+  "description_en": "A host-defined single model turn.",
   "version": "1.0.0",
   "entrypoints": {
     "behavior": {

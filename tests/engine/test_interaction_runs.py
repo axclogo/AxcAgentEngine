@@ -23,6 +23,7 @@ async def test_agent_closes_outstanding_requests_and_then_channel(exit_kind):
 	entered = asyncio.Event()
 
 	class Requests(BasePlugin):
+		category = "capability"
 		manifest = behavior_manifest("requests")
 
 		async def on_execution_start(self, ctx):
@@ -89,6 +90,7 @@ async def test_early_stream_close_terminates_pending_question():
 	pending = []
 
 	class Questions(BasePlugin):
+		category = "capability"
 		manifest = behavior_manifest("questions")
 
 		async def on_execution_start(self, ctx):

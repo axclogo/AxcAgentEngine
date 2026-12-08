@@ -10,7 +10,7 @@ from axc_agent_engine.extensions.base import BasePlugin
 from axc_agent_engine.extensions.config_schema import config_schema
 from axc_agent_engine.extensions.declarations import CapabilityDeclaration, ToolDeclaration
 from axc_agent_engine.extensions.model_calls import AUXILIARY_MODEL, auxiliary_text
-from axc_agent_engine.extensions.schema import ToolDefinition
+from axc_agent_engine.extensions.schema import ToolExecution
 from axc_agent_engine.extensions.tool_output import ToolOutput
 from axc_agent_engine.kernel import load_manifest
 from axc_agent_engine.plugins.media.media_processing.contracts import Caption
@@ -37,17 +37,25 @@ class CreativeResult(BaseModel):
 
 DECLARATION = ToolDeclaration(
 	"video_creative_draft",
+	"创作草稿",
 	"Creative draft",
 	capability="video_creative_generate",
 	risk_level="moderate",
-	description="复用当前引擎模型提出提示词、分镜、素材清单或字幕译文；不覆盖原稿或授权媒体生成",
+	description=(
+		"Draft prompts, storyboards, asset lists or caption translations with the selected model "
+		"without overwriting sources or authorizing generation."
+	),
+	parameters=CreativeRequest.model_json_schema(),
+	invocation="agent",
+	availability=None,
 )
 
 
 class VideoCreativePlugin(BasePlugin):
+	category = "capability"
 	manifest = load_manifest(Path(__file__).with_name("manifest.json"), "behavior")
 	services = (AUXILIARY_MODEL,)
-	config_schema = config_schema(manifest.id, manifest.name, manifest.description, [])
+	config_schema = config_schema([])
 	tool_declarations = (DECLARATION,)
 	capability_declarations = (CapabilityDeclaration("video_creative_generate", "moderate"),)
 	supports_session_fork = False
@@ -97,15 +105,5 @@ class VideoCreativePlugin(BasePlugin):
 
 	def get_tools(self):
 		return [
-			ToolDefinition(
-				name=DECLARATION.name,
-				display_name=DECLARATION.display_name,
-				description=DECLARATION.description,
-				parameters=CreativeRequest.model_json_schema(),
-				execute=self._draft,
-				is_read_only=False,
-				capability=DECLARATION.capability,
-				risk_level=DECLARATION.risk_level,
-				timeout=360,
-			)
+			self._tool_definition(DECLARATION.name, ToolExecution(execute=self._draft, is_read_only=False, timeout=360))
 		]

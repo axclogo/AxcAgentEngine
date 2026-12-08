@@ -20,8 +20,10 @@ def _package(root: Path, relative: str, identifier: str = "example") -> Path:
 	data = {
 		"schema_version": 1,
 		"id": identifier,
-		"name": "Example",
-		"description": "Fixture plugin.",
+		"name": "示例插件",
+		"name_en": "Example",
+		"description": "测试插件夹具。",
+		"description_en": "Fixture plugin.",
 		"version": "1.0.0",
 		"entrypoints": {
 			label: {"id": f"{identifier}.{label}", "dependencies": [], "provides": [], "requires": []}

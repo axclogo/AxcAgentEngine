@@ -2,7 +2,9 @@
   "schema_version": 1,
   "id": "safety",
   "name": "安全防护",
-  "description": "Sanitize input and optionally detect prompt injection or mask sensitive output.",
+  "name_en": "Safety",
+  "description": "清洗输入，可选检测提示注入并脱敏输出。",
+  "description_en": "Sanitize input and optionally detect prompt injection or mask sensitive output.",
   "version": "1.0.0",
   "entrypoints": {
     "behavior": {

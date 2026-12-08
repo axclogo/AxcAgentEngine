@@ -3,7 +3,6 @@
 import pytest
 
 from axc_agent_engine.extensions.execution import ExecutionContext
-from axc_agent_engine.extensions.schema import ToolDefinition
 from axc_agent_engine.plugins.runtime.agent_runtime.plugin_manager import PluginManager
 from axc_agent_engine.plugins.runtime.task_runtime.contracts import TASKS
 from axc_agent_engine.plugins.runtime.task_runtime.domain.binding import TaskBinding, bind_task
@@ -12,6 +11,7 @@ from axc_agent_engine.plugins.runtime.tool_runtime.tools.executor import SingleT
 from axc_agent_engine.plugins.runtime.tool_runtime.tools.orchestrator import ToolExecutionPipeline
 from axc_agent_engine.plugins.runtime.tool_runtime.tools.registry import ToolRegistry
 from tests.task_fixtures import candidate_response, contract, submitted_event, task_scope
+from tests.tooling import declared_tool
 
 
 async def test_invalid_write_arguments_do_not_create_an_unsettled_effect(service):
@@ -23,7 +23,7 @@ async def test_invalid_write_arguments_do_not_create_an_unsettled_effect(service
 
 	registry = ToolRegistry()
 	registry.register(
-		ToolDefinition(
+		declared_tool(
 			name="write",
 			display_name="写入",
 			execute=write,
@@ -45,7 +45,7 @@ async def test_task_protocol_failures_are_not_converted_to_retryable_tool_text()
 		calls.append("called")
 		raise TaskError(TaskErrorCode.OWNERSHIP_CONFLICT, "network callback has an expired owner")
 
-	tool = ToolDefinition(name="inspect", execute=inspect, is_read_only=True)
+	tool = declared_tool(name="inspect", execute=inspect, is_read_only=True)
 	with pytest.raises(TaskError):
 		await SingleToolExecutor().execute(tool, {})
 	assert calls == ["called"]
@@ -214,7 +214,7 @@ async def test_domain_preflight_error_preserves_identity_and_never_begins_write(
 		raise error
 
 	write, before = AsyncMock(), AsyncMock()
-	tool = ToolDefinition(name="checked", execute=write, validate_arguments=validate)
+	tool = declared_tool(name="checked", execute=write, validate_arguments=validate)
 	with pytest.raises(TaskError) as caught:
 		await SingleToolExecutor().execute(tool, {}, before_execute=before)
 	assert caught.value is error

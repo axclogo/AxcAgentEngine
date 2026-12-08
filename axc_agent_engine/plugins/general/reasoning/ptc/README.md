@@ -28,4 +28,4 @@ Tasks require WorkspaceHandle.program_executor; GitWorktreeProvider accepts prog
 
 PTC rejects deferred native tools before calling the model. Explicitly load required tools so discovery hooks cannot add native actions outside the program interface. The run-scoped name `run_code` is reserved; collisions with host tools fail.
 
-Static discovery through PluginRegistry.get_plugin_declaration exposes kind="strategy", required_resources=("program.executor",), and the manifest-owned required_services. This query never constructs an executor.
+Static discovery through PluginRegistry.get_plugin_declaration exposes category="strategy", required_resources=("program.executor",), and the manifest-owned required_services. This query never constructs an executor.

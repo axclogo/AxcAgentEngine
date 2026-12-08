@@ -11,7 +11,9 @@ def behavior_manifest(
 			"schema_version": 1,
 			"id": identifier,
 			"name": name or identifier,
-			"description": "Behavior fixture for regression tests.",
+			"name_en": name or identifier,
+			"description": "行为插件回归测试夹具。",
+			"description_en": "Behavior fixture for regression tests.",
 			"version": version,
 			"entrypoints": {
 				"behavior": {

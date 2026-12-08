@@ -4,9 +4,6 @@ from axc_agent_engine.extensions.config_schema import PluginConfigField, config_
 from axc_agent_engine.plugin_support.schema_items import _string_item
 
 TRACING_CONFIG_SCHEMA = config_schema(
-	"tracing",
-	"链路追踪",
-	"标准化 trace/span 采集、采样、脱敏和导出配置。",
 	[
 		PluginConfigField(
 			key="output",
@@ -91,5 +88,4 @@ TRACING_CONFIG_SCHEMA = config_schema(
 			default=False,
 		),
 	],
-	display_name_en="Tracing",
 )

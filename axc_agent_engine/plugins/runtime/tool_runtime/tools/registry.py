@@ -76,11 +76,11 @@ class ToolRegistry:
 		"""Freeze registration while permitting explicit late registration. 初始化后锁定注册表；仍允许通过 register_late() 后注册。"""
 		self._frozen = True
 
-	def register(self, tool: ToolDefinition) -> None:
-		"""Register a tool. 注册工具。"""
+	def register(self, tool: ToolDefinition, plugin_name: str = "") -> None:
+		"""Register a tool with its owning plugin. 注册工具并记录所属插件。"""
 		if self._frozen:
 			raise RuntimeError("ToolRegistry is frozen, cannot register tools")
-		self._do_register(tool)
+		self._do_register(tool, source=plugin_name or "initial")
 
 	def register_late(
 		self,
@@ -131,10 +131,10 @@ class ToolRegistry:
 				}
 			)
 
-	def register_many(self, tools: list[ToolDefinition]) -> None:
-		"""Register tools in a batch. 批量注册。"""
+	def register_many(self, tools: list[ToolDefinition], plugin_name: str = "") -> None:
+		"""Register tools in a batch with their owning plugin. 批量注册工具并记录所属插件。"""
 		for t in tools:
-			self.register(t)
+			self.register(t, plugin_name=plugin_name)
 
 	def get(self, name: str) -> ToolDefinition | None:
 		return self._visible_tools().get(self.resolve_name(name))

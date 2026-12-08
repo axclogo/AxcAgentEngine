@@ -2,7 +2,9 @@
   "schema_version": 1,
   "id": "swarm",
   "name": "并行调度",
-  "description": "Submit batches of dependent contract tasks; host resources control concurrency.",
+  "name_en": "Swarm",
+  "description": "原子提交带依赖关系的任务批次；并发与预算由宿主资源和任务契约控制。",
+  "description_en": "Submit batches of dependent contract tasks; host resources control concurrency.",
   "version": "4.0.0",
   "entrypoints": {
     "behavior": {

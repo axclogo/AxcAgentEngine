@@ -23,6 +23,10 @@ class DuplicateResourceError(ResourceError, StateConflictError):
 	"""Raised when registering a duplicate resource without replace=True. 重复注册资源且未显式允许替换。"""
 
 
+class UndeclaredResourceError(ResourceError, InvalidArgumentError):
+	"""Raised when a plugin accesses a resource outside its declaration. 插件访问未声明资源。"""
+
+
 class ResourceRegistry:
 	"""Small typed-name container for host-owned shared resources. 按名称和类型查找宿主持有的共享资源。"""
 
@@ -62,6 +66,37 @@ class ResourceRegistry:
 			expected = expected_type.__name__
 			actual = type(resource).__name__
 			raise ResourceTypeError(f"Resource '{name}' expected {expected}, got {actual}")
+
+
+class DeclaredResourceRegistry(ResourceRegistry):
+	"""Read-only resource view limited to one plugin's declaration. 仅限于单个插件声明范围的只读资源视图。"""
+
+	def __init__(self, source: ResourceRegistry, required: tuple[str, ...], optional: tuple[str, ...]) -> None:
+		self._source = source
+		self._allowed = frozenset(required) | frozenset(optional)
+		for name in required:
+			source.require(name)
+
+	def _require_declared(self, name: str) -> None:
+		if name not in self._allowed:
+			raise UndeclaredResourceError(f"Resource was not declared by the plugin: {name}")
+
+	def register(self, name: str, resource: object, *, replace: bool = False) -> None:
+		raise UndeclaredResourceError("Plugin resource views cannot register host resources")
+
+	def get(self, name: str, expected_type: type | None = None) -> Any | None:
+		self._require_declared(name)
+		return self._source.get(name, expected_type)
+
+	def require(self, name: str, expected_type: type | None = None) -> Any:
+		self._require_declared(name)
+		return self._source.require(name, expected_type)
+
+	def names(self) -> tuple[str, ...]:
+		return tuple(name for name in self._source.names() if name in self._allowed)
+
+	def as_dict(self) -> dict[str, object]:
+		return {name: self._source.require(name) for name in self.names()}
 
 
 def ensure_resource_registry(resources: dict[str, object] | ResourceRegistry | None) -> ResourceRegistry:

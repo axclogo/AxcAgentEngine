@@ -4,9 +4,6 @@ from axc_agent_engine.extensions.config_schema import PluginConfigField, config_
 from axc_agent_engine.plugin_support.schema_items import _string_item
 
 HUMAN_IN_THE_LOOP_CONFIG_SCHEMA = config_schema(
-	"human_in_the_loop",
-	"人工审批",
-	"危险工具调用审批和 ask_human 工具配置。",
 	[
 		PluginConfigField(
 			key="risk_threshold",
@@ -50,6 +47,31 @@ HUMAN_IN_THE_LOOP_CONFIG_SCHEMA = config_schema(
 			label_en="Ask human",
 			default=True,
 		),
+		PluginConfigField(
+			key="self_check",
+			label="人工交互自检",
+			label_en="Interaction self-check",
+			type="object",
+			description="交给人决策前，由 Agent 按本实例的询问准则自检；开启时准则必填。",
+			default={},
+			children=[
+				PluginConfigField(
+					key="enabled",
+					label="启用自检",
+					label_en="Enable self-check",
+					type="boolean",
+					description="是否要求 Agent 发起的人工交互先完成自检；人工手动调用不参与。",
+					default=False,
+				),
+				PluginConfigField(
+					key="guideline",
+					label="询问准则",
+					label_en="Question guideline",
+					type="string",
+					description="本 Agent 的询问准则全文；开启自检时不能为空。",
+					default="",
+				),
+			],
+		),
 	],
-	display_name_en="Human in the loop",
 )

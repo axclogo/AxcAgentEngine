@@ -4,9 +4,8 @@ from __future__ import annotations
 
 from axc_agent_engine.extensions.execution import ExecutionContext
 from axc_agent_engine.extensions.execution_hooks import current_execution_hooks
-from axc_agent_engine.extensions.policy import PolicyDecision, PolicyRequest
+from axc_agent_engine.extensions.policy import CapabilityPolicyEvaluator, PolicyDecision, PolicyRequest
 from axc_agent_engine.extensions.tool_call import ToolCallRuntime
-from axc_agent_engine.plugins.runtime.tool_runtime.capability_policy import CapabilityPolicyEvaluator
 
 
 def evaluate_tool_policy(ctx: ExecutionContext, runtime: ToolCallRuntime) -> PolicyDecision:
@@ -21,7 +20,7 @@ def evaluate_tool_policy(ctx: ExecutionContext, runtime: ToolCallRuntime) -> Pol
 		session_id=runtime.session_id,
 		tool_name=runtime.name,
 		capability=runtime.tool_def.capability,
-		risk_level=runtime.tool_def.risk_level,
+		risk_level=runtime.effective_risk_level,
 		workspace=ctx.config.workspace,
 		arguments=runtime.arguments,
 	)

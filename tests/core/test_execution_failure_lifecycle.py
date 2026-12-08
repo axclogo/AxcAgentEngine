@@ -20,6 +20,7 @@ from tests.manifests import behavior_manifest
 
 
 class CallbackStrategy(ExecutionStrategyPlugin):
+	category = "strategy"
 	manifest = behavior_manifest("lifecycle_test")
 
 	def __init__(self, callback):
@@ -33,6 +34,7 @@ class CallbackStrategy(ExecutionStrategyPlugin):
 
 
 class RecordingHooks(BasePlugin):
+	category = "capability"
 	manifest = behavior_manifest("lifecycle_observer")
 
 	def __init__(self, cleanup_error=None):

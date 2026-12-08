@@ -2,12 +2,13 @@
 
 import asyncio
 from functools import partial
-from typing import ClassVar
 
 import pytest
 
 from axc_agent_engine.extensions.base import BasePlugin
-from axc_agent_engine.extensions.schema import ToolDefinition
+from axc_agent_engine.extensions.config_schema import config_schema
+from axc_agent_engine.extensions.declarations import ToolDeclaration
+from axc_agent_engine.extensions.schema import ToolExecution
 from axc_agent_engine.extensions.tool_output import ToolOutput
 from axc_agent_engine.host import (
 	AgentModels,
@@ -45,20 +46,31 @@ class ReadProbe:
 
 
 class ParallelReader(BasePlugin):
+	category = "capability"
 	manifest = behavior_manifest("parallel_reader")
-	config_schema: ClassVar = {"type": "object", "properties": {"enabled": {"type": "boolean"}}}
+	config_schema = config_schema([])
+	required_resources = ("read_probe",)
 
 	def initialize(self, config, context):
 		self.probe = context.resources.require("read_probe")
+		self._declared_tools = tuple(
+			ToolDeclaration(
+				f"read{index}",
+				f"Read {index}",
+				f"Read {index}",
+				description="Read a probe value.",
+				parameters={"type": "object", "properties": {}},
+				invocation="agent",
+				availability=None,
+			)
+			for index in range(2)
+		)
 
 	def get_tools(self):
 		return [
-			ToolDefinition(
-				name=f"read{index}",
-				display_name=f"Read {index}",
-				execute=partial(self.probe.read, index),
-				is_read_only=True,
-				timeout=None,
+			self._tool_definition(
+				f"read{index}",
+				ToolExecution(execute=partial(self.probe.read, index), is_read_only=True, timeout=None),
 			)
 			for index in range(2)
 		]

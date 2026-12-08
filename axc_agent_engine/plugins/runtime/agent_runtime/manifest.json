@@ -1,8 +1,10 @@
 {
   "schema_version": 1,
   "id": "agent_runtime",
-  "name": "Agent runtime",
-  "description": "This plugin implements `AgentHost`, Agent execution, request driving, behavior-plugin loading, and run lifecycle management. These implementations live in this directory; the kernel contains no Agent behavior.",
+  "name": "Agent 运行时",
+  "name_en": "Agent runtime",
+  "description": "实现 AgentHost、Agent 执行、请求驱动、行为插件加载和运行生命周期；内核不包含 Agent 行为。",
+  "description_en": "Implement AgentHost, Agent execution, behavior-plugin loading and run lifecycle without placing Agent behavior in the kernel.",
   "version": "0.1.0",
   "entrypoints": {
     "runtime": {

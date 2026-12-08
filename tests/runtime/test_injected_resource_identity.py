@@ -7,11 +7,12 @@ from axc_agent_engine.adapters.commands.provider import LocalSandboxProvider
 from axc_agent_engine.extensions.commands import CommandResult, CommandSpec
 from axc_agent_engine.extensions.execution import ExecutionContext, ExecutionServices
 from axc_agent_engine.extensions.policy import PolicyDecision
-from axc_agent_engine.extensions.schema import RiskLevel, ToolDefinition
+from axc_agent_engine.extensions.schema import RiskLevel
 from axc_agent_engine.extensions.tool_call import ToolCallRuntime
 from axc_agent_engine.host import WorkspaceCommandExecutor
 from axc_agent_engine.plugins.general.governance.risk_guard.risk import RiskAssessment
 from axc_agent_engine.plugins.runtime.tool_runtime.tools.policy import evaluate_tool_policy
+from tests.tooling import declared_tool
 
 
 class DenyPolicy:
@@ -49,7 +50,7 @@ async def test_workspace_wrapper_keeps_falsey_host_executor(tmp_path):
 
 def test_falsey_tool_policy_cannot_be_replaced_with_capability_default():
 	ctx = ExecutionContext(services=ExecutionServices(policy_evaluator=DenyPolicy()))
-	runtime = ToolCallRuntime("test", {}, "call", "agent", "session", ToolDefinition(name="test", display_name="测试"))
+	runtime = ToolCallRuntime("test", {}, "call", "agent", "session", declared_tool(name="test", display_name="测试"))
 	decision = evaluate_tool_policy(ctx, runtime)
 	assert not decision.allowed and decision.reason == "host denies"
 

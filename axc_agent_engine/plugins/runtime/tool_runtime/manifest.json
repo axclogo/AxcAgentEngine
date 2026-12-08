@@ -1,8 +1,10 @@
 {
   "schema_version": 1,
   "id": "tool_runtime",
-  "name": "Tool registration and execution",
-  "description": "Provides `TOOL_REGISTRY_FACTORY` and `TOOL_EXECUTOR`. Tool execution applies policy, concurrency, hooks, receipts, and write settlement. The host supplies tools and external execution resources.",
+  "name": "工具注册与执行",
+  "name_en": "Tool registration and execution",
+  "description": "提供工具注册表与执行器，执行策略、并发、钩子、回执和写入结算；外部执行资源由宿主提供。",
+  "description_en": "Provide tool registration and execution with policy, concurrency, hooks, receipts and write settlement; hosts supply external execution resources.",
   "version": "0.1.0",
   "entrypoints": {
     "runtime": {

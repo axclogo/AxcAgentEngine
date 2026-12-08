@@ -4,8 +4,7 @@ from copy import deepcopy
 
 import pytest
 
-from axc_agent_engine.host import MemoryPlugin, SkillPlugin
-from axc_agent_engine.plugins.general.context.graph.host import GraphConfig
+from axc_agent_engine.host import GraphPlugin, MemoryPlugin, SkillPlugin
 from axc_agent_engine.plugins.general.context.graph.tool_factory import GraphToolFactory
 from axc_agent_engine.plugins.general.integration.builtin_tools.tool_definitions import builtin_tool_definitions
 
@@ -47,8 +46,8 @@ def test_graph_schema_defaults_and_handlers_belong_to_the_factory():
 			return execute
 
 	left_handlers, right_handlers = Handlers(), Handlers()
-	left = GraphToolFactory(GraphConfig(default_limit=7), left_handlers)
-	right = GraphToolFactory(GraphConfig(default_limit=31), right_handlers)
+	left = GraphToolFactory(GraphPlugin.tool_declarations_for({"default_limit": 7}), left_handlers)
+	right = GraphToolFactory(GraphPlugin.tool_declarations_for({"default_limit": 31}), right_handlers)
 	first, second = left.tools(), right.tools()
 	for item in first:
 		assert item.execute is left_handlers[item.name]

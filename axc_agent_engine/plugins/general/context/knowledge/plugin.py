@@ -3,39 +3,55 @@
 from __future__ import annotations
 
 import json
+from copy import deepcopy
+from dataclasses import replace
 from pathlib import Path
 
 from axc_agent_engine.extensions.base import BasePlugin
-from axc_agent_engine.extensions.schema import ToolDefinition
+from axc_agent_engine.extensions.declarations import ToolDeclaration
+from axc_agent_engine.extensions.schema import ToolDefinition, ToolExecution
 from axc_agent_engine.extensions.tool_output import ToolOutput
 from axc_agent_engine.kernel import load_manifest
 
 from ._support.retrieval import KnowledgeFilter, KnowledgeSearchRequest, KnowledgeSearchResponse, normalize_filter
 from .config_schema import KNOWLEDGE_CONFIG_SCHEMA, RETRIEVAL_MODES
-from .declarations import CAPABILITY_DECLARATIONS, TOOL_DECLARATIONS, TOOL_DESCRIPTIONS
+from .declarations import CAPABILITY_DECLARATIONS, TOOL_DECLARATIONS
 from .reading import reading_response, reading_tools
 
 
 class KnowledgePlugin(BasePlugin):
+	category = "resource"
 	manifest = load_manifest(Path(__file__).with_name("manifest.json"), entrypoint="behavior")
 	priority = 20
 	config_schema = KNOWLEDGE_CONFIG_SCHEMA
 	tool_declarations = TOOL_DECLARATIONS
 	capability_declarations = CAPABILITY_DECLARATIONS
+	required_resources = ("knowledge.index",)
+
+	@classmethod
+	def tool_declarations_for(cls, config: dict) -> tuple[ToolDeclaration, ...]:
+		candidate_k = config.get("candidate_k", 30)
+		include_trace = config.get("include_trace", False)
+		declarations = []
+		for item in TOOL_DECLARATIONS:
+			parameters = deepcopy(item.parameters)
+			properties = parameters.get("properties", {})
+			if "candidate_k" in properties:
+				properties["candidate_k"]["default"] = candidate_k
+			if "include_trace" in properties:
+				properties["include_trace"]["default"] = include_trace
+			declarations.append(replace(item, parameters=parameters))
+		return tuple(declarations)
 
 	def initialize(self, config: dict, plugin_ctx) -> None:
 		super().initialize(config, plugin_ctx)
+		self._set_declaration_context(config)
 		unknown = set(config) - {"enabled", "mode", "namespace", "filters", "candidate_k", "include_trace"}
 		if unknown:
 			raise ValueError(f"Unknown knowledge configuration: {sorted(unknown)}")
 		self._mode = config.get("mode", "WenSuo-BGE")
 		if self._mode not in RETRIEVAL_MODES:
 			raise ValueError(f"Unsupported knowledge mode: {self._mode}")
-		unused = [
-			name for name in plugin_ctx.resources.names() if name.startswith("knowledge.") and name != "knowledge.index"
-		]
-		if unused:
-			raise ValueError(f"Unsupported knowledge resources: {unused}; mount only knowledge.index")
 		self._index = plugin_ctx.resources.require("knowledge.index")
 		if getattr(self._index, "mode", None) != self._mode:
 			raise ValueError(f"knowledge.index must declare mode {self._mode}")
@@ -48,40 +64,11 @@ class KnowledgePlugin(BasePlugin):
 		self._include_trace_default = config.get("include_trace", False)
 
 	def get_tools(self) -> list[ToolDefinition]:
-		return [
-			ToolDefinition(
-				name="knowledge_search",
-				display_name="搜索知识库",
-				description=TOOL_DESCRIPTIONS["knowledge_search"],
-				parameters={
-					"type": "object",
-					"properties": {
-						"query": {"type": "string", "description": "搜索关键词或问题"},
-						"top_k": {"type": "integer", "description": "返回结果数量", "default": 5, "minimum": 1},
-						"candidate_k": {
-							"type": "integer",
-							"description": "候选召回数量",
-							"default": self._default_candidate_k,
-							"minimum": 1,
-						},
-						"namespace": {"type": "string", "description": "知识库命名空间"},
-						"filters": {"type": "object", "description": '元数据过滤条件，如 {"document_id": "..."}'},
-						"allowed_acl_tags": {
-							"type": "array",
-							"items": {"type": "string"},
-							"description": "调用方已授权的 ACL tag",
-						},
-						"min_score": {"type": "number", "description": "显式最低分；文索仅支持重排概率阈值"},
-						"include_trace": {"type": "boolean", "description": "是否返回检索 trace", "default": False},
-					},
-					"required": ["query"],
-				},
-				is_read_only=True,
-				capability="knowledge_read",
-				risk_level="safe",
-				execute=self._tool_knowledge_search,
-			)
-		] + reading_tools(self._index)
+		search = self._tool_definition(
+			"knowledge_search", ToolExecution(execute=self._tool_knowledge_search, is_read_only=True)
+		)
+		read = next(item for item in self.get_tool_declarations() if item.name == "knowledge_read")
+		return [search, *reading_tools(self._index, read)]
 
 	async def _tool_knowledge_search(self, args: dict, context: dict) -> ToolOutput:
 		query = args["query"].strip()

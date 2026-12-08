@@ -21,6 +21,7 @@ from axc_agent_engine.plugins.general.governance.safety.plugin import (
 	sanitize_input,
 )
 from tests.models import scripted_text_model
+from tests.tooling import declared_tool
 
 pytestmark = pytest.mark.usefixtures("auxiliary_services")
 
@@ -239,9 +240,8 @@ async def test_repetition_limits_are_typed_and_per_tool():
 
 
 async def _risk_call(plugin, ctx, name, arguments):
-	from axc_agent_engine.extensions.schema import ToolDefinition
 	from axc_agent_engine.extensions.tool_call import ToolCallRuntime
 
-	runtime = ToolCallRuntime(name, arguments, "call", "agent", "session", tool_def=ToolDefinition(name))
+	runtime = ToolCallRuntime(name, arguments, "call", "agent", "session", tool_def=declared_tool(name))
 	ctx.runtime.plugin_states["_tool_runtime_contexts"] = {id(asyncio.current_task()): {"runtime": runtime}}
 	return await plugin.pre_tool_call(ctx, name, arguments)

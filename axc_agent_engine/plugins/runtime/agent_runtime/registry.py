@@ -5,9 +5,13 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable
 
 from axc_agent_engine.extensions.base import BasePlugin, validate_behavior_manifest
-from axc_agent_engine.extensions.config_schema import PluginConfigSchema, normalize_plugin_config_schema
+from axc_agent_engine.extensions.config_schema import (
+	PluginConfigSchema,
+	normalize_plugin_config_schema,
+	validate_plugin_config,
+)
 from axc_agent_engine.extensions.declarations import PluginDeclaration
-from axc_agent_engine.extensions.errors import NotFoundError, PluginInitError
+from axc_agent_engine.extensions.errors import ConfigError, NotFoundError, PluginInitError
 from axc_agent_engine.extensions.run_request import require_identifier
 from axc_agent_engine.extensions.strategy import ExecutionStrategyPlugin
 from axc_agent_engine.kernel import PluginManifest
@@ -90,9 +94,15 @@ class PluginRegistry:
 		"""Return schemas for all registered plugins. 返回所有已注册插件的配置 Schema。"""
 		return {name: self.get_plugin_config_schema(name) for name in self.list_plugin_ids()}
 
-	def get_plugin_declaration(self, plugin_name: str) -> PluginDeclaration:
-		"""Return static tools, capabilities and dependencies. 返回静态工具、能力和依赖声明。"""
-		return self._declaration_from_class(self._registered_class(plugin_name))
+	def get_plugin_declaration(self, plugin_name: str, config: dict | None = None) -> PluginDeclaration:
+		"""Return complete metadata and config-dependent schemas without constructing plugins. 不构造插件，返回完整元数据及配置相关 Schema。"""
+		plugin_cls = self._registered_class(plugin_name)
+		if config is not None:
+			try:
+				validate_plugin_config(plugin_name, config, self._schema_from_class(plugin_name, plugin_cls))
+			except (ConfigError, ValueError) as exc:
+				raise ConfigError(str(exc)) from exc
+		return self._declaration_from_class(plugin_cls, config)
 
 	def get_plugin_dependencies(self, plugin_name: str) -> list[str]:
 		"""List transitive prerequisites in stable loader order, excluding self. 按稳定加载顺序列出全部前置插件，不含自身；同阶段同优先级按发现顺序。"""
@@ -120,20 +130,11 @@ class PluginRegistry:
 		return self._classes[name]
 
 	@staticmethod
-	def _declaration_from_class(plugin_cls: type[BasePlugin]) -> PluginDeclaration:
-		return PluginDeclaration(
-			name=plugin_cls.name,
-			display_name=plugin_cls.display_name,
-			kind="strategy" if issubclass(plugin_cls, ExecutionStrategyPlugin) else "behavior",
-			required_services=plugin_cls.manifest.requires,
-			required_resources=plugin_cls.required_resources,
-			tools=plugin_cls.tool_declarations,
-			capabilities=plugin_cls.capability_declarations,
-			depends_on=tuple(plugin_cls.depends_on),
-			dynamic_tools=plugin_cls.dynamic_tools,
-			host_operations=plugin_cls.host_operations,
-			exclusive_host_operations=plugin_cls.exclusive_host_operations,
-		)
+	def _declaration_from_class(plugin_cls: type[BasePlugin], config: dict | None = None) -> PluginDeclaration:
+		category = plugin_cls.category
+		if (category == "strategy") != issubclass(plugin_cls, ExecutionStrategyPlugin):
+			raise PluginInitError(f"Plugin {plugin_cls.name} category does not match its strategy contract")
+		return plugin_cls.declaration_for(config)
 
 	def __contains__(self, name: str) -> bool:
 		return name in self._factories
@@ -157,8 +158,6 @@ class PluginRegistry:
 		if plugin_cls.config_schema is None:
 			raise PluginInitError(f"Registered plugin {name} must declare config_schema")
 		try:
-			return normalize_plugin_config_schema(
-				plugin_cls.config_schema, plugin_name=name, display_name=plugin_cls.display_name
-			)
+			return normalize_plugin_config_schema(plugin_cls.config_schema)
 		except (TypeError, ValueError) as exc:
 			raise PluginInitError(f"Plugin {name} config_schema is invalid: {exc}") from exc

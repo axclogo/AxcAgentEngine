@@ -1,8 +1,10 @@
 {
   "schema_version": 1,
   "id": "task_runtime",
-  "name": "Task runtime",
-  "description": "Durable tasks with leases, evidence, independent acceptance, reconciliation and workspace settlement.",
+  "name": "任务运行时",
+  "name_en": "Task runtime",
+  "description": "提供带租约、证据、独立验收、核对和工作区结算的持久任务。",
+  "description_en": "Durable tasks with leases, evidence, independent acceptance, reconciliation and workspace settlement.",
   "version": "0.1.0",
   "entrypoints": {
     "runtime": {

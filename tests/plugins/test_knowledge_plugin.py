@@ -51,16 +51,6 @@ def test_removed_configuration_is_not_ignored(key):
 		KnowledgePlugin().initialize({key: []}, PluginContext(resources=ResourceRegistry({"knowledge.index": Index()})))
 
 
-@pytest.mark.parametrize(
-	"key", ["knowledge.embedding", "knowledge.documents", "knowledge.vector_store", "knowledge.reranker"]
-)
-def test_removed_mounts_are_not_ignored(key):
-	with pytest.raises(ValueError, match="Unsupported knowledge resources"):
-		KnowledgePlugin().initialize(
-			{}, PluginContext(resources=ResourceRegistry({"knowledge.index": Index(), key: object()}))
-		)
-
-
 async def test_bad_response_and_backend_failure_propagate():
 	class BadIndex(Index):
 		async def search_with_trace(self, request):

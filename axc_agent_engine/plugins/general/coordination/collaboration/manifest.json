@@ -2,7 +2,9 @@
   "schema_version": 1,
   "id": "collaboration",
   "name": "Agent 协作",
-  "description": "Delegate and inspect contract tasks, wait for results and publish task artifacts.",
+  "name_en": "Collaboration",
+  "description": "委派和查询契约任务、等待结果并发布任务产物。",
+  "description_en": "Delegate and inspect contract tasks, wait for results and publish task artifacts.",
   "version": "4.0.0",
   "entrypoints": {
     "behavior": {

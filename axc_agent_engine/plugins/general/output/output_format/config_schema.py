@@ -3,9 +3,6 @@
 from axc_agent_engine.extensions.config_schema import PluginConfigField, config_schema
 
 OUTPUT_FORMAT_CONFIG_SCHEMA = config_schema(
-	"output_format",
-	"输出格式",
-	"结果结构化、约束校验和自动修复配置。",
 	[
 		PluginConfigField(
 			key="type",
@@ -92,5 +89,4 @@ OUTPUT_FORMAT_CONFIG_SCHEMA = config_schema(
 			default="",
 		),
 	],
-	display_name_en="Output format",
 )

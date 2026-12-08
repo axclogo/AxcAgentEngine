@@ -7,20 +7,36 @@ from unittest.mock import MagicMock
 import pytest
 
 from axc_agent_engine.extensions.base import BasePlugin
+from axc_agent_engine.extensions.config_schema import config_schema
+from axc_agent_engine.extensions.declarations import ToolDeclaration
 from axc_agent_engine.extensions.errors import ProviderError
 from axc_agent_engine.extensions.events import Event, EventType
 from axc_agent_engine.extensions.execution import ExecutionConfig, ExecutionContext, ExecutionState
-from axc_agent_engine.extensions.schema import ToolDefinition
+from axc_agent_engine.extensions.schema import ToolDefinition, ToolExecution
 from axc_agent_engine.extensions.tool_output import ToolOutput
 from axc_agent_engine.plugins.runtime.agent_runtime.plugin_manager import PluginManager
 from axc_agent_engine.plugins.runtime.model_runtime.caller import LLMCaller
 from axc_agent_engine.plugins.runtime.tool_runtime.tools.registry import ToolRegistry
 from tests.host import host_executor
 from tests.manifests import behavior_manifest
+from tests.tooling import declared_tool
 
 
 class EventSinkToolPlugin(BasePlugin):
+	category = "capability"
 	manifest = behavior_manifest("event_sink_tool")
+	config_schema = config_schema([])
+	tool_declarations = (
+		ToolDeclaration(
+			"call_child",
+			"测试工具",
+			"Call child",
+			description="Emit child lifecycle events.",
+			parameters={"type": "object", "properties": {}},
+			invocation="agent",
+			availability=None,
+		),
+	)
 
 	def __init__(self, events: list) -> None:
 		self.events = events
@@ -34,7 +50,9 @@ class EventSinkToolPlugin(BasePlugin):
 			event_sink(Event(type=EventType.SUB_AGENT_COMPLETE, metadata={"success": True}))
 			return ToolOutput.text("child done")
 
-		return [ToolDefinition(name="call_child", execute=call_child, timeout=0, display_name="测试工具")]
+		return [
+			ToolDefinition.from_declaration(self.tool_declarations[0], ToolExecution(execute=call_child, timeout=0))
+		]
 
 
 async def _run_executor(executor, message: str) -> str:
@@ -139,7 +157,7 @@ class TestToolCallFlow:
 			return ToolOutput.json_output({"echo": args.get("msg", "")})
 
 		reg.register(
-			ToolDefinition(
+			declared_tool(
 				name="echo",
 				execute=echo_tool,
 				parameters={"type": "object", "properties": {"msg": {"type": "string"}}, "required": ["msg"]},
@@ -206,7 +224,7 @@ class TestToolCallFlow:
 		async def big_result(args, ctx):
 			return ToolOutput.text("x" * 5000, summary="context summary")
 
-		reg.register(ToolDefinition(name="big_result", execute=big_result, display_name="测试工具"))
+		reg.register(declared_tool(name="big_result", execute=big_result, display_name="测试工具"))
 		ctx = ExecutionContext(config=ExecutionConfig(stream=False), state=ExecutionState())
 		executor = host_executor(llm_caller=llm_caller, registry=reg, plugin_manager=pm, ctx=ctx)
 		events = [event async for event in executor.run_stream("call big")]
@@ -232,7 +250,7 @@ class TestToolCallFlow:
 			return "ok"
 
 		reg.register(
-			ToolDefinition(
+			declared_tool(
 				name="strict",
 				execute=strict_tool,
 				parameters={
@@ -270,7 +288,7 @@ class TestToolCallFlow:
 			called.append(args["q"])
 			return ToolOutput.text("ok")
 
-		reg.register(ToolDefinition(name="mcp.github.search", execute=search_tool, display_name="测试工具"))
+		reg.register(declared_tool(name="mcp.github.search", execute=search_tool, display_name="测试工具"))
 		ctx = ExecutionContext(config=ExecutionConfig(stream=False), state=ExecutionState())
 		executor = host_executor(llm_caller=llm_caller, registry=reg, plugin_manager=pm, ctx=ctx)
 		events = []
@@ -287,6 +305,7 @@ class TestPluginHooksInFlow:
 		"""Plugin can stop execution via should_stop."""
 
 		class StopPlugin(BasePlugin):
+			category = "capability"
 			manifest = behavior_manifest("stopper")
 
 			def should_stop(self, exec_ctx):
@@ -309,6 +328,7 @@ class TestPluginHooksInFlow:
 		"""Plugin inject_context adds to system prompt."""
 
 		class ContextPlugin(BasePlugin):
+			category = "capability"
 			manifest = behavior_manifest("ctx_injector")
 
 			def inject_context(self, exec_ctx, topic=""):
@@ -346,7 +366,7 @@ class TestPluginHooksInFlow:
 			return ToolOutput.text("ok")
 
 		reg.register(
-			ToolDefinition(
+			declared_tool(
 				name="noop", execute=noop, parameters={"type": "object", "properties": {}}, display_name="测试工具"
 			)
 		)
@@ -386,7 +406,7 @@ class TestPluginHooksInFlow:
 			return ToolOutput.text("ok")
 
 		reg.register(
-			ToolDefinition(
+			declared_tool(
 				name="noop", execute=noop, parameters={"type": "object", "properties": {}}, display_name="测试工具"
 			)
 		)

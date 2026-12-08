@@ -7,7 +7,7 @@ from axc_agent_engine.extensions.base import BasePlugin
 from axc_agent_engine.extensions.config_schema import PluginConfigField, config_schema
 from axc_agent_engine.extensions.context import PluginContext
 from axc_agent_engine.extensions.execution import ExecutionContext
-from axc_agent_engine.extensions.schema import ToolDefinition
+from axc_agent_engine.extensions.schema import ToolDefinition, ToolExecution
 from axc_agent_engine.extensions.tool_output import ToolOutput
 from axc_agent_engine.kernel import load_manifest
 
@@ -16,14 +16,22 @@ class StatsPlugin(BasePlugin):
 	"""Report per-run usage. 记录每次运行的工具调用次数与用量。"""
 
 	manifest = load_manifest(Path(__file__).with_name("manifest.json"), entrypoint="behavior")
+	category = "capability"
 	priority = 50
-	tool_declarations = (ToolDeclaration("get_stats", "查看执行统计", description="Return execution statistics."),)
+	tool_declarations = (
+		ToolDeclaration(
+			"get_stats",
+			"查看执行统计",
+			"Show execution statistics",
+			description="Return execution statistics.",
+			parameters={"type": "object", "properties": {}},
+			invocation="agent",
+			availability=None,
+		),
+	)
 	capability_declarations = ()
 
 	config_schema = config_schema(
-		manifest.id,
-		manifest.name,
-		"报告每次运行的统计信息。",
 		[PluginConfigField(key="greeting", label="前缀", type="string", description="输出前缀。", default="📊")],
 	)
 
@@ -33,13 +41,8 @@ class StatsPlugin(BasePlugin):
 
 	def get_tools(self) -> list[ToolDefinition]:
 		return [
-			ToolDefinition(
-				name="get_stats",
-				description=self.tool_declarations[0].description,
-				parameters={"type": "object", "properties": {}},
-				is_read_only=True,
-				execute=self._tool_get_stats,
-				display_name="查看执行统计",
+			ToolDefinition.from_declaration(
+				self.tool_declarations[0], ToolExecution(is_read_only=True, execute=self._tool_get_stats)
 			)
 		]
 

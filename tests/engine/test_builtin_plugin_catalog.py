@@ -25,6 +25,7 @@ from axc_agent_engine.plugins.runtime.task_runtime.plugin import task_runtime_pl
 from tests.engine.test_engine_task_lifecycle import SequenceLLMProvider, _response
 from tests.host import host_engine
 from tests.planning.test_routing_integration import PLAN_CONTENT
+from tests.plugins.sessions_fake import FakeSessionService
 from tests.plugins.test_mcp_plugin import SERVER_CODE
 
 
@@ -73,6 +74,7 @@ async def test_official_plugins_run_together(builtin_host, strategy):
 			"program.executor": LocalPythonProgramExecutor(),
 			"skill.catalog": [{"name": "example", "content": "Run a task"}],
 			"knowledge.index": EmptyKnowledgeIndex(),
+			"sessions.service": FakeSessionService(),
 		},
 		overrides={"runtime.strategy": strategy},
 	)

@@ -54,14 +54,6 @@ async def test_backend_order_and_threshold_are_not_reinterpreted():
 	assert "Text is truncated" in output.context_view()
 
 
-def test_mixed_resources_are_rejected():
-	plugin = KnowledgePlugin()
-	with pytest.raises(ValueError, match="Unsupported knowledge resources"):
-		plugin.initialize(
-			{}, PluginContext(resources=ResourceRegistry({"knowledge.index": RankedIndex(), "knowledge.documents": []}))
-		)
-
-
 async def test_serialized_ranked_response_preserves_empty_status():
 	class EmptyIndex:
 		mode = "WenSuo-BGE"

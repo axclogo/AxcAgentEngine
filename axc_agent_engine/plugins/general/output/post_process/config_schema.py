@@ -3,9 +3,6 @@
 from axc_agent_engine.extensions.config_schema import PluginConfigField, config_schema
 
 POST_PROCESS_CONFIG_SCHEMA = config_schema(
-	"post_process",
-	"执行后处理",
-	"在最终输出校验前追加本次执行的统计信息。",
 	[
 		PluginConfigField(
 			key="append_stats",
@@ -16,5 +13,4 @@ POST_PROCESS_CONFIG_SCHEMA = config_schema(
 			default=False,
 		),
 	],
-	display_name_en="Post-process",
 )

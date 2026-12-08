@@ -20,6 +20,7 @@ from tests.manifests import behavior_manifest
 class TestBasePlugin:
 	def test_defaults(self):
 		class DefaultPlugin(BasePlugin):
+			category = "capability"
 			manifest = behavior_manifest("defaults", version="0.1.0")
 
 		p = DefaultPlugin()
@@ -106,12 +107,14 @@ class TestPluginLoader:
 
 	def test_registry_duplicate_name_raises(self):
 		class PluginA(BasePlugin):
+			category = "capability"
 			manifest = behavior_manifest("dup")
-			config_schema = config_schema("dup", "重复插件", "重复名称测试插件。", [])
+			config_schema = config_schema([])
 
 		class PluginB(BasePlugin):
+			category = "capability"
 			manifest = behavior_manifest("dup")
-			config_schema = config_schema("dup", "重复插件", "重复名称测试插件。", [])
+			config_schema = config_schema([])
 
 		registry = PluginRegistry()
 		registry.register_plugin(PluginA)
@@ -120,8 +123,9 @@ class TestPluginLoader:
 
 	def test_plugin_name_mismatch_raises(self, plugin_ctx):
 		class WrongNamePlugin(BasePlugin):
+			category = "capability"
 			manifest = behavior_manifest("actual_name")
-			config_schema = config_schema("actual_name", "错名插件", "名称不匹配测试插件。", [])
+			config_schema = config_schema([])
 
 		registry = PluginRegistry()
 		with pytest.raises(PluginInitError, match="Plugin name mismatch"):
@@ -129,8 +133,9 @@ class TestPluginLoader:
 
 	def test_factory_returning_different_name_raises(self, plugin_ctx):
 		class DuplicateRuntimePlugin(BasePlugin):
+			category = "capability"
 			manifest = behavior_manifest("dup")
-			config_schema = config_schema("dup", "运行插件", "运行时名称测试插件。", [])
+			config_schema = config_schema([])
 
 		registry = PluginRegistry()
 		with pytest.raises(PluginInitError, match="Plugin name mismatch"):
@@ -141,6 +146,7 @@ class TestPluginManager:
 	@pytest.mark.asyncio
 	async def test_on_execution_start(self):
 		class TestPlugin(BasePlugin):
+			category = "capability"
 			manifest = behavior_manifest("test")
 			started = False
 
@@ -154,6 +160,7 @@ class TestPluginManager:
 	@pytest.mark.asyncio
 	async def test_on_execution_complete_modifies_result(self):
 		class ModPlugin(BasePlugin):
+			category = "capability"
 			manifest = behavior_manifest("mod")
 
 			async def on_execution_complete(self, ctx, result, trace):
@@ -166,6 +173,7 @@ class TestPluginManager:
 	@pytest.mark.asyncio
 	async def test_error_handling(self):
 		class BadPlugin(BasePlugin):
+			category = "capability"
 			manifest = behavior_manifest("bad")
 
 			async def on_execution_start(self, ctx):
@@ -178,6 +186,7 @@ class TestPluginManager:
 	@pytest.mark.asyncio
 	async def test_hook_errors_propagate_from_sync_hooks(self):
 		class BadPlugin(BasePlugin):
+			category = "capability"
 			manifest = behavior_manifest("bad")
 
 			def inject_context(self, ctx):
@@ -189,6 +198,7 @@ class TestPluginManager:
 
 	def test_collect_context(self):
 		class CtxPlugin(BasePlugin):
+			category = "capability"
 			manifest = behavior_manifest("ctx")
 
 			def inject_context(self, ctx, topic=""):
@@ -200,6 +210,7 @@ class TestPluginManager:
 
 	async def test_transform_messages(self):
 		class TransPlugin(BasePlugin):
+			category = "capability"
 			manifest = behavior_manifest("trans")
 
 			async def transform_messages(self, msgs, ctx, current=""):
@@ -213,6 +224,7 @@ class TestPluginManager:
 
 	def test_check_should_stop(self):
 		class StopPlugin(BasePlugin):
+			category = "capability"
 			manifest = behavior_manifest("stop")
 
 			def should_stop(self, ctx):
@@ -225,6 +237,7 @@ class TestPluginManager:
 
 	def test_apply_pre_llm_call(self):
 		class FilterPlugin(BasePlugin):
+			category = "capability"
 			manifest = behavior_manifest("filter")
 
 			def pre_llm_call(self, ctx, messages, tools):
@@ -238,6 +251,7 @@ class TestPluginManager:
 	@pytest.mark.asyncio
 	async def test_invalid_pre_tool_call_return_raises(self):
 		class BadPlugin(BasePlugin):
+			category = "capability"
 			manifest = behavior_manifest("bad")
 
 			async def pre_tool_call(self, ctx, name, args):

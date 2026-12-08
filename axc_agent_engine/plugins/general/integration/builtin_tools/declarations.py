@@ -1,196 +1,340 @@
 """builtin_tools public tool contracts. builtin_tools 公开工具契约。"""
 
-from axc_agent_engine.extensions.declarations import CapabilityDeclaration, ToolDeclaration
+from axc_agent_engine.extensions.declarations import CapabilityDeclaration, ConfigAvailability, ToolDeclaration
 
 TOOL_DECLARATIONS = (
 	ToolDeclaration(
 		"tool_search",
 		"搜索延迟工具",
-		"",
-		"safe",
-		condition="builtin_tools.defer is non-empty; added automatically, never accepted in load/defer.",
+		"Search deferred tools",
 		description=(
 			"Search configured deferred tools by name or description and activate matching tools for the next "
 			"call. Returns tool names and model-facing descriptions."
 		),
+		parameters={
+			"type": "object",
+			"properties": {"query": {"type": "string", "description": "Search query"}},
+			"required": ["query"],
+		},
+		invocation="agent",
+		availability=ConfigAvailability("defer", operator="non_empty"),
 	),
 	ToolDeclaration(
 		"get_time",
 		"获取时间",
-		"",
-		"safe",
+		"Get time",
 		loadable=True,
 		description="Return the current UTC timestamp and the requested timezone label. This is read-only.",
+		parameters={
+			"type": "object",
+			"properties": {"timezone": {"type": "string", "description": "Timezone name", "default": "UTC"}},
+		},
+		invocation="standalone",
+		availability=None,
 	),
 	ToolDeclaration(
 		"file_read",
 		"读取文件",
+		"Read file",
 		"file_read",
-		"safe",
 		loadable=True,
 		description=(
 			"Read a workspace file, optionally restricted to line ranges. Returns content, line ranges and a "
 			"SHA-256 digest; oversized content requires artifact storage and returns a reference."
 		),
+		parameters={
+			"type": "object",
+			"properties": {
+				"path": {"type": "string", "description": "File path"},
+				"start_line": {"type": "integer", "description": "First line (1-based)", "default": 1},
+				"end_line": {"type": "integer", "description": "Last line (0 means end of file)", "default": 0},
+				"ranges": {
+					"type": "array",
+					"description": "Line ranges such as [[1, 50], [800, 850]]; overrides start/end lines",
+					"items": {"type": "array", "items": {"type": "integer"}, "minItems": 2, "maxItems": 2},
+				},
+			},
+			"required": ["path"],
+		},
+		invocation="standalone",
+		availability=None,
 	),
 	ToolDeclaration(
 		"file_list",
 		"列出目录",
+		"List directory",
 		"file_read",
-		"safe",
 		loadable=True,
-		description=(
-			"List entries in a workspace directory, optionally recursively. Returns relative paths and entry metadata."
-		),
+		description="List entries in a workspace directory, optionally recursively.",
+		parameters={
+			"type": "object",
+			"properties": {
+				"path": {"type": "string", "description": "Directory path", "default": "."},
+				"recursive": {"type": "boolean", "description": "List recursively", "default": False},
+			},
+			"required": [],
+		},
+		invocation="standalone",
+		availability=None,
 	),
 	ToolDeclaration(
 		"file_grep",
 		"搜索文件内容",
+		"Search file contents",
 		"file_read",
-		"safe",
 		loadable=True,
 		description="Search workspace files for matching text and return matching lines with file paths.",
+		parameters={
+			"type": "object",
+			"properties": {"pattern": {"type": "string", "description": "Regular expression"}},
+			"required": ["pattern"],
+		},
+		invocation="standalone",
+		availability=None,
 	),
 	ToolDeclaration(
 		"file_glob",
 		"匹配文件路径",
+		"Match file paths",
 		"file_read",
-		"safe",
 		loadable=True,
-		description=(
-			"Find workspace paths matching a glob pattern. Patterns must remain inside the workspace; returns "
-			"matching entries."
-		),
+		description="Find workspace paths matching a glob pattern inside the workspace.",
+		parameters={
+			"type": "object",
+			"properties": {
+				"pattern": {"type": "string", "description": "Glob pattern, for example **/*.py"},
+				"include_dirs": {"type": "boolean", "description": "Include directories", "default": False},
+			},
+			"required": ["pattern"],
+		},
+		invocation="standalone",
+		availability=None,
 	),
 	ToolDeclaration(
 		"file_tree",
 		"查看目录树",
+		"Show directory tree",
 		"file_read",
-		"safe",
 		loadable=True,
-		description=(
-			"Return a workspace directory tree up to the requested depth, excluding configured ignored names."
-		),
+		description="Return a workspace directory tree up to the requested depth.",
+		parameters={
+			"type": "object",
+			"properties": {
+				"path": {"type": "string", "description": "Directory path", "default": "."},
+				"max_depth": {"type": "integer", "description": "Maximum depth", "default": 3},
+				"ignore": {"type": "array", "items": {"type": "string"}, "description": "Ignored names"},
+			},
+			"required": [],
+		},
+		invocation="standalone",
+		availability=None,
 	),
 	ToolDeclaration(
 		"file_info",
 		"查看文件信息",
+		"Show file information",
 		"file_read",
-		"safe",
 		loadable=True,
 		description="Return metadata for an existing workspace path without modifying it.",
+		parameters={
+			"type": "object",
+			"properties": {"path": {"type": "string", "description": "File or directory path"}},
+			"required": ["path"],
+		},
+		invocation="standalone",
+		availability=None,
 	),
 	ToolDeclaration(
 		"file_write",
 		"写入文件",
+		"Write file",
 		"file_write",
-		"safe",
 		produces_file_changes=True,
 		loadable=True,
 		description=(
 			"Create or replace a workspace file with UTF-8 text. An expected_sha256, when supplied, must "
-			"match the existing file. Returns write details and a file change record; approval previews do "
-			"not write files."
+			"match the existing file. Returns write details and a file change record."
 		),
+		parameters={
+			"type": "object",
+			"properties": {
+				"path": {"type": "string", "description": "File path"},
+				"expected_sha256": {"type": "string", "description": "Version returned by file_read"},
+				"content": {"type": "string", "description": "File content"},
+			},
+			"required": ["path", "content"],
+		},
+		invocation="standalone",
+		availability=None,
 	),
 	ToolDeclaration(
 		"file_append",
 		"追加文件内容",
+		"Append file content",
 		"file_write",
-		"safe",
 		produces_file_changes=True,
 		loadable=True,
-		description=(
-			"Append UTF-8 text to a workspace file. The create flag controls whether a missing file may be "
-			"created. An expected_sha256 must match if supplied. Returns append details and a file change "
-			"record."
-		),
+		description="Append UTF-8 text to a workspace file and return a file change record.",
+		parameters={
+			"type": "object",
+			"properties": {
+				"path": {"type": "string", "description": "File path"},
+				"expected_sha256": {"type": "string", "description": "Version returned by file_read"},
+				"content": {"type": "string", "description": "Content to append"},
+				"create": {"type": "boolean", "description": "Create a missing file", "default": True},
+			},
+			"required": ["path", "content"],
+		},
+		invocation="standalone",
+		availability=None,
 	),
 	ToolDeclaration(
 		"file_edit",
 		"编辑文件",
+		"Edit file",
 		"file_write",
-		"safe",
 		produces_file_changes=True,
 		loadable=True,
-		description=(
-			"Replace exact text in an existing UTF-8 workspace file. old_string must exist; multiple matches "
-			"require replace_all. An expected_sha256 must match if supplied. Returns replacement counts and a "
-			"file change record."
-		),
+		description="Replace exact text in an existing UTF-8 workspace file and return a file change record.",
+		parameters={
+			"type": "object",
+			"properties": {
+				"path": {"type": "string", "description": "File path"},
+				"expected_sha256": {"type": "string", "description": "Version returned by file_read"},
+				"old_string": {"type": "string", "description": "Exact text to replace"},
+				"new_string": {"type": "string", "description": "Replacement text"},
+				"replace_all": {"type": "boolean", "description": "Replace every match", "default": False},
+			},
+			"required": ["path", "old_string", "new_string"],
+		},
+		invocation="standalone",
+		availability=None,
 	),
 	ToolDeclaration(
 		"http_request",
 		"发送 HTTP 请求",
+		"Send HTTP request",
 		"http_request",
-		"safe",
 		loadable=True,
-		description=(
-			"Send an HTTP request subject to the host network policy. Returns status, response headers and "
-			"body; large responses may use artifact references."
-		),
+		description="Send an HTTP request subject to the host network policy.",
+		parameters={
+			"type": "object",
+			"properties": {
+				"url": {"type": "string", "description": "Request URL"},
+				"method": {"type": "string", "description": "HTTP method", "default": "GET"},
+				"headers": {"type": "object", "description": "Request headers"},
+				"body": {"description": "Request body"},
+				"timeout": {"type": "integer", "description": "Timeout in seconds", "default": 30},
+			},
+			"required": ["url"],
+		},
+		invocation="standalone",
+		availability=None,
 	),
 	ToolDeclaration(
 		"python_exec",
 		"执行 Python",
+		"Execute Python",
 		"python_exec",
-		"safe",
 		loadable=True,
-		description=(
-			"Execute Python code through the configured command executor in the workspace. Returns exit "
-			"status, output and any output artifact references."
-		),
+		description="Execute Python code through the configured command executor in the workspace.",
+		parameters={
+			"type": "object",
+			"properties": {
+				"code": {"type": "string", "description": "Python code"},
+				"timeout": {"type": "integer", "description": "Timeout in seconds", "default": 30},
+			},
+			"required": ["code"],
+		},
+		invocation="standalone",
+		availability=None,
 	),
 	ToolDeclaration(
 		"shell",
 		"执行命令",
+		"Execute shell command",
 		"shell",
-		"safe",
 		loadable=True,
-		description=(
-			"Execute a shell command through the configured command executor in the workspace. Returns exit "
-			"status and output. Shell filesystem effects do not produce file change records."
-		),
+		description="Execute a shell command through the configured command executor in the workspace.",
+		parameters={
+			"type": "object",
+			"properties": {
+				"command": {"type": "string", "description": "Shell command"},
+				"shell_type": {"type": "string", "description": "auto, bash or powershell", "default": "auto"},
+				"timeout": {"type": "integer", "description": "Timeout in seconds", "default": 60},
+			},
+			"required": ["command"],
+		},
+		invocation="standalone",
+		availability=None,
 	),
 	ToolDeclaration(
 		"pip_install",
 		"安装 Python 包",
+		"Install Python packages",
 		"pip_install",
-		"safe",
 		loadable=True,
-		description=(
-			"Install Python packages in the workspace virtual environment through the configured command "
-			"executor. Returns installation status and output."
-		),
+		description="Install Python packages in the workspace virtual environment.",
+		parameters={
+			"type": "object",
+			"properties": {"package": {"type": "string", "description": "Package name"}},
+			"required": ["package"],
+		},
+		invocation="standalone",
+		availability=None,
 	),
 	ToolDeclaration(
 		"artifact_read",
 		"读取附件",
-		"",
-		"safe",
+		"Read artifact",
 		loadable=True,
-		description=(
-			"Read an existing artifact by its stored ID, optionally selecting a supported range. Returns "
-			"artifact content and metadata."
-		),
+		description="Read an existing artifact by its stored ID, optionally selecting a supported range.",
+		parameters={
+			"type": "object",
+			"properties": {
+				"artifact_id": {"type": "string", "description": "Artifact ID from a prior tool result"},
+				"offset": {"type": "integer", "description": "Character offset", "default": 0},
+				"limit": {"type": "integer", "description": "Maximum characters", "default": 4000},
+			},
+			"required": ["artifact_id"],
+		},
+		invocation="standalone",
+		availability=None,
 	),
 	ToolDeclaration(
 		"artifact_search",
 		"搜索附件",
-		"",
-		"safe",
+		"Search artifacts",
 		loadable=True,
 		description="Search stored artifact text for a query and return matching locations and excerpts.",
+		parameters={
+			"type": "object",
+			"properties": {
+				"artifact_id": {"type": "string", "description": "Artifact ID"},
+				"query": {"type": "string", "description": "Search query"},
+			},
+			"required": ["artifact_id", "query"],
+		},
+		invocation="standalone",
+		availability=None,
 	),
 	ToolDeclaration(
 		"artifact_page",
 		"分页读取附件",
-		"",
-		"safe",
+		"Read artifact page",
 		loadable=True,
-		description=(
-			"Read one page of an existing artifact and return the requested content slice and paging metadata."
-		),
+		description="Read one page of an existing artifact and return the requested content slice.",
+		parameters={
+			"type": "object",
+			"properties": {
+				"artifact_id": {"type": "string", "description": "Artifact ID"},
+				"page": {"type": "integer", "description": "Page number (1-based)", "default": 1},
+				"page_size": {"type": "integer", "description": "Characters per page", "default": 4000},
+			},
+			"required": ["artifact_id"],
+		},
+		invocation="standalone",
+		availability=None,
 	),
 )
 
@@ -202,6 +346,3 @@ CAPABILITY_DECLARATIONS = (
 	CapabilityDeclaration("python_exec", "dangerous"),
 	CapabilityDeclaration("shell", "dangerous"),
 )
-
-TOOL_DISPLAY_NAMES = {tool.name: tool.display_name for tool in TOOL_DECLARATIONS}
-TOOL_DESCRIPTIONS = {tool.name: tool.description for tool in TOOL_DECLARATIONS}

@@ -6,7 +6,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict
 
 from axc_agent_engine.extensions.declarations import CapabilityDeclaration, ToolDeclaration
-from axc_agent_engine.extensions.schema import ToolDefinition
+from axc_agent_engine.extensions.schema import ToolDefinition, ToolExecution
 from axc_agent_engine.extensions.tool_output import ToolOutput
 
 from .contracts import GenerationBatchPort, GenerationPort, GenerationRequest
@@ -26,40 +26,87 @@ DECLARATIONS = tuple(
 	ToolDeclaration(
 		name,
 		title,
+		title_en,
 		description=description,
 		capability=f"media_generation_{'read' if read else 'write'}",
 		risk_level="safe" if read else "moderate",
+		parameters=model.model_json_schema(),
+		invocation="agent",
+		availability=None,
 		produces_file_changes=not read,
 	)
-	for name, title, description, read in (
-		("media_generation_read", "Read", "读取宿主已授权的生成作业与费用回执", True),
-		("media_generation_submit", "Submit", "提交宿主已授权的作业；未知结果不能再次提交，应先核对", False),
-		("media_generation_refresh", "Refresh", "查询供应商回执并保存进度，不重复提交生成请求", False),
-		("media_generation_cancel", "Cancel", "请求取消，外部效果未核实时保留待确认状态", False),
+	for name, title, title_en, description, read, model in (
+		(
+			"media_generation_read",
+			"读取生成作业",
+			"Read generation job",
+			"Read a host-authorized generation job and its cost receipt.",
+			True,
+			JobRequest,
+		),
+		(
+			"media_generation_submit",
+			"提交生成作业",
+			"Submit generation job",
+			"Submit an authorized job; reconcile unknown results before resubmitting.",
+			False,
+			JobRequest,
+		),
+		(
+			"media_generation_refresh",
+			"刷新生成作业",
+			"Refresh generation job",
+			"Query and persist provider progress without resubmitting generation.",
+			False,
+			JobRequest,
+		),
+		(
+			"media_generation_cancel",
+			"取消生成作业",
+			"Cancel generation job",
+			"Request cancellation and retain pending state while external effects are unknown.",
+			False,
+			JobRequest,
+		),
 		(
 			"media_generation_inspect",
 			"核对生成回执",
-			"只读查询供应商真实回执，不修改作业；无回执仍表示未知，不能据此重新生成",
+			"Inspect generation receipt",
+			"Read the real provider receipt without modifying the job or inferring completion.",
 			True,
+			JobRequest,
 		),
 		(
 			"media_generation_propose",
+			"生成报价",
 			"Quote generation",
-			"按精确模型、操作、素材和参数获取报价，不授权或发起收费生成",
+			"Quote the exact model, operation, assets and parameters without authorizing charges.",
 			True,
+			GenerationRequest,
 		),
-		("media_generation_batch_read", "Read generation batch", "读取已授权批次的固定作业编号及累计费用", True),
+		(
+			"media_generation_batch_read",
+			"读取生成批次",
+			"Read generation batch",
+			"Read fixed job IDs and accumulated costs for an authorized batch.",
+			True,
+			BatchRequest,
+		),
 		(
 			"media_generation_batch_advance",
+			"推进生成批次",
 			"Advance generation batch",
-			"有限推进已授权批次，未知结果只核对原作业",
+			"Advance an authorized batch once, reconciling only original jobs.",
 			False,
+			BatchRequest,
 		),
 		(
 			"media_generation_batch_cancel",
+			"取消生成批次",
 			"Cancel generation batch",
-			"请求取消批次，保留真实费用与结果未知的预留",
+			"Cancel a batch while retaining real costs and unknown-result reservations.",
 			False,
+			BatchRequest,
 		),
 	)
 )
@@ -97,16 +144,13 @@ def tools(jobs: GenerationPort, batches: GenerationBatchPort):
 		(batches.cancel_batch, BatchRequest, "batch_id", False),
 	)
 	return [
-		ToolDefinition(
-			name=declaration.name,
-			display_name=declaration.display_name,
-			description=declaration.description,
-			parameters=model.model_json_schema(),
-			execute=_handler(operation, model, argument, synchronous),
-			is_read_only=declaration.risk_level == "safe",
-			capability=declaration.capability,
-			risk_level=declaration.risk_level,
-			timeout=360,
+		ToolDefinition.from_declaration(
+			declaration,
+			ToolExecution(
+				execute=_handler(operation, model, argument, synchronous),
+				is_read_only=declaration.risk_level == "safe",
+				timeout=360,
+			),
 		)
 		for declaration, (operation, model, argument, synchronous) in zip(DECLARATIONS, bindings, strict=True)
 	]

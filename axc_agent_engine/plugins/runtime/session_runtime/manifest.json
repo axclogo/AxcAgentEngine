@@ -1,8 +1,10 @@
 {
   "schema_version": 1,
   "id": "session_runtime",
-  "name": "Session management",
-  "description": "Provides `SESSION_FACTORY` for isolated Agent sessions. Optional persistence is supplied by the host; the provider does not create external storage.",
+  "name": "会话管理",
+  "name_en": "Session management",
+  "description": "提供隔离 Agent 会话的 SESSION_FACTORY；可选持久化由宿主提供。",
+  "description_en": "Provide SESSION_FACTORY for isolated Agent sessions; optional persistence is supplied by the host.",
   "version": "0.1.0",
   "entrypoints": {
     "runtime": {

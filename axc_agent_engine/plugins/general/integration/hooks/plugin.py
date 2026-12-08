@@ -21,6 +21,7 @@ logger = logging.getLogger(__name__)
 
 
 class HooksPlugin(BasePlugin):
+	category = "capability"
 	manifest = load_manifest(Path(__file__).with_name("manifest.json"), entrypoint="behavior")
 	priority = 5
 	config_schema = HOOKS_CONFIG_SCHEMA

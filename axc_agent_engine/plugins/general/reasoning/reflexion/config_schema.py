@@ -3,9 +3,6 @@
 from axc_agent_engine.extensions.config_schema import PluginConfigField, config_schema
 
 REFLEXION_CONFIG_SCHEMA = config_schema(
-	"reflexion",
-	"自我反思",
-	"每轮后基于工具调用进行自我反思。",
 	[
 		PluginConfigField(
 			key="start_after_round",
@@ -16,5 +13,4 @@ REFLEXION_CONFIG_SCHEMA = config_schema(
 			default=3,
 		),
 	],
-	display_name_en="Reflexion",
 )

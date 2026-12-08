@@ -129,7 +129,7 @@ async for event in agent.stream_run("检查报告", session_id="review", options
 | `await agent.find_compaction_state(session_id)` | `CompactionState \| None` | 缺插件：`MissingServiceError`；非法 ID：`InvalidArgumentError`；已关闭、边界存储禁用或提供者返回类型错误：`StateConflictError`；无状态返回 None，资源错误传播 | 业务只读试探；底层 KV 查询可刷新 LRU |
 | `await agent.compact_session(session_id)` | `CompactionState` | 非法 ID：`InvalidArgumentError`；关闭/摘要或边界禁用/无可压缩轮次：`StateConflictError`；缺插件：`MissingServiceError`；会话忙：`RuntimeError`；模型/存储错误传播 | 生成摘要并保存压缩边界，发送压缩事件 |
 
-`AgentDescription` 包含 `name`、`strategy: StrategyDescription`、`plugins`、`allowed_capabilities`、`policy`、`tools: tuple[ToolDescription,...]`。`ToolDescription` 的 `capability_allowed=None` 仅表示自定义策略不能静态判定，并非授权。
+`AgentDescription` 包含 `name`、`strategy: StrategyDescription`、`plugins`、`allowed_capabilities`、`policy`、`tools: tuple[ToolDescription,...]`。`ToolDescription` 的 `capability_allowed=None` 仅表示自定义策略不能静态判定，并非授权；`plugin_name` 是实际注册该工具的插件 ID，宿主无需按工具名猜测归属。
 
 分叉不是跨存储事务。若分支会话写入失败，库补偿删除新检查点；补偿也失败时，从异常的 `fork_failure_of(error)` 取得 `ForkFailure`，记录其 branch IDs，再调用 `discard_fork`。不要重试同一次分支创建来碰运气。快照、会话历史与长期记忆的所有权详见[架构](ARCHITECTURE.md)。
 
@@ -146,7 +146,16 @@ async for event in agent.stream_run("检查报告", session_id="review", options
 | `channel.reply_to_request(request_id, *, reply=QuestionReply(...))` | `None` | 同上；问题必须给非空 answer | 完成对应提问请求 |
 | `channel.closed` | `bool` | 无 | 只读；不允许据此猜测某个请求仍能回复 |
 
-`ApprovalReply(approved=True, reason="...")` 与 `QuestionReply(answer="...")` 是有类型的字典数据。UI 按 `message["type"]` 分支，再用同一 `request_id` 回复。审批等待期限由插件配置决定，到期抛 `InteractionTimeoutError`；审批不代替工具权限和文件版本校验。请求发起接口属于插件开发场景，普通宿主不手动绑定或关闭通道。
+`ApprovalReply` 与 `QuestionReply(answer="...")` 是有类型的字典数据。审批回复必须给严格布尔 `approved`，并可用 `reason` 说明；开启人工交互自检时还必须给 `decision_source="human"` 或 `"strategy"`。`approval_request` 除工具名、参数、风险和文件改动外，还携带 `explanation` 与 `self_checked`；只有已自检且说明非空的重新发起才会发布给人。UI 按 `message["type"]` 分支，再用同一 `request_id` 回复。
+
+```python
+channel.reply_to_request(request_id, reply={"approved": True, "decision_source": "human"})
+channel.reply_to_request(request_id, reply={"approved": False, "decision_source": "strategy",
+                                            "self_check_required": True})
+channel.reply_to_request(request_id, reply={"answer": "继续"})
+```
+
+`self_check_required=True` 只能由策略回复，表示当前请求先关闭并由 Agent 自检；通道随后发出 `request_closed(reason="self_check_required")`，不是人工批准或拒绝。自动放行使用 `decision_source="strategy"` 且不要求自检；人决定的回复只接受已自检请求。完整往返流程见[插件声明](PLUGIN_DECLARATIONS.md#人工交互自检)。审批等待期限由插件配置决定，到期抛 `InteractionTimeoutError`；审批不代替工具权限和文件版本校验。请求发起接口属于插件开发场景，普通宿主不手动绑定或关闭通道。
 
 <a id="task-contract"></a>
 
@@ -236,6 +245,7 @@ async for event in agent.stream_run("检查报告", session_id="review", options
 | `Session.clear()` | `None` | 无业务异常 | 仅清空当前 messages，保留 metadata |
 | `ToolArtifactRef.to_dict()` | `dict[str, Any]` | 无业务异常 | 复制引用及 metadata |
 | `ToolArtifactRef.from_dict(data)` | `ToolArtifactRef` | 缺 id/kind/size：`KeyError`；不校验文件存在 | 创建引用，不读文件 |
+| `ToolCallResult.to_dict()` | `dict[str, Any]` | 合法结果无业务异常 | 复制参数、内容和产物引用，不保存记录 |
 | `AuditEvent.to_dict()` | `dict[str, Any]` | 无业务异常 | 复制审计字段；不调用 AuditSink |
 | `ArtifactSearchMatch.to_dict()` | `dict[str, Any]` | 无业务异常 | 转换命中记录，不搜索 |
 | `PolicyDecision.to_error()` | `ErrorEnvelope` | 无业务异常；不表示授权已执行 | 构造错误数据，不抛出它 |
@@ -276,6 +286,9 @@ Pydantic 继承的 `model_construct`、`model_rebuild`、`model_json_schema`、`
 | `HostServices(...)` | 无业务校验异常；只有列出的资源字段 | 保存宿主资源引用，不关闭或连接资源 |
 | `ConcurrencyConfig(...)` | 并发非正整数、期限非有限正数：`InvalidArgumentError`；None 不限 | 保存准入配置 |
 | `RunOptions(...)` | 非法 run_id/stream/正整数空闲期限/交互通道、非 dict 选项或 metadata 内 run_id：`InvalidArgumentError` | 保存一次运行的配置 |
+| `ToolCallOptions(...)` | 非法 run_id、通道、非 human initiator 或非 dict metadata：`InvalidArgumentError` | 保存人工调用控制与可信 metadata 副本，不执行工具 |
+| `ToolCallError(code, reason)` | 无额外业务校验；Python 参数约束适用 | 保存失败码与原因，不抛异常 |
+| `ToolCallResult(...)` | 无额外业务校验；嵌套复制与产物转换错误原样传播 | 保存结果快照，不写存储 |
 | `AgentModels(default, utility=None, fallback=None)` | default 为 None：`ConfigError` | 保存模型引用；后续装配校验模型协议 |
 | `LLMConfig(...)` | 模型名、温度、token/并发/RPM/期限约束非法：`InvalidArgumentError` | 保存模型配置；不发送请求 |
 | `LLMMessage(...)` | 非法 role：`InvalidArgumentError`；不逐一校验所有消息负载字段 | 复制 tool_calls |
@@ -317,32 +330,67 @@ OpenAIClient 在首次请求时创建 HTTP 客户端；close 只关闭当前连�
 
 <a id="tool-declaration-contract"></a>
 
-## 静态工具声明
+## 插件与工具声明
 
-`PluginRegistry.get_plugin_declaration(name)` 返回 `PluginDeclaration`，不构造插件、不连接外部资源。
-`tools` 是潜在工具的 `tuple[ToolDeclaration, ...]`；`capabilities` 是 `tuple[CapabilityDeclaration, ...]`。
-三个类型均从 `axc_agent_engine.host` 导入。
+插件身份、中英文名称、用途说明、版本和依赖只来自 `manifest.json`。`PluginRegistry.get_plugin_declaration(name, config=None)` 不构造插件或 Agent；传入已校验配置时，返回该配置对应的完整声明。`PluginDeclaration.category` 为 `strategy`、`resource` 或 `capability`，`required_resources` 与 `optional_resources` 是完整资源契约。
 
-- `ToolDeclaration.loadable: bool = False`：True 表示允许通过插件的 `load`/`defer` 名单按名选择；False 不能据此放入加载名单。False 不代表不可用，自动注册的工具也是 False。
-- `ToolDeclaration.condition: str = ""`：非空时说明工具出现的配置条件；空字符串表示没有额外出现条件。它是说明文本，不是让宿主执行的表达式。
-- `dynamic_tools=True` 表示运行时还会发现额外工具，例如 MCP；静态声明不是远程服务的完整目录。
-- builtin_tools 的注册集合为 load（空时默认集）加 defer；延迟工具已注册但初始不展示，tool_search 激活后可调用，调用后再次隐藏。只写 defer 也能使用；所需宿主资源仍须提供。
-- 声明说明可用性，不授予权限、不保证资源已提供，也不代表工具已在当前 Agent 激活。
+每个固定工具都有唯一的 `ToolDeclaration`：
+
+- `name`、`display_name`、`display_name_en`、`description`：模型读取英文 `description`，界面使用中英文显示名。
+- `capability`、`risk_level`、`produces_file_changes`：能力授权与风险分别判断。
+- `parameters`：完整参数 JSON Schema，可随已校验配置生成。
+- `invocation`：`agent` 必须指定 Agent；`standalone` 可由 `Host.call_tool` 直接调用。
+- `availability`：`ConfigAvailability` 或 `ResourceAvailability`，不是自由文本；`None` 表示无额外条件。
+- `loadable`：是否允许进入插件的 `load`/`defer` 名单；False 也包含自动注册的可用工具。
+- `dynamic_tools=True` 表示运行时还会发现工具，例如 MCP；动态工具同样携带完整声明。
+
+`Agent.tools.list_tools()` 返回当前实例实际注册工具的 `ToolDescription`，其中 `declaration` 是完整声明，`plugin_name` 是所属插件，`capability_allowed` 表示能力是否已授权，`deferred` 表示是否延迟展示。静态声明不授予权限，也不保证宿主资源已经提供。
 
 | 入口 | 返回 | 异常与条件 | 副作用 |
 | --- | --- | --- | --- |
-| `ToolDeclaration(...)` | 不可变工具声明 | 缺必填 description：`TypeError`；空名称/说明、非法风险等级/类型、非 bool loadable 或非 str condition：`PluginInitError` | 无 IO |
+| `PluginRegistry.get_plugin_declaration(name, config=None)` | `PluginDeclaration` | 非法 ID：`InvalidArgumentError`；未注册：`NotFoundError`；配置或声明非法：`ConfigError` / `PluginInitError` | 只读，不构造插件 |
+| `ToolDeclaration(...)` | 不可变工具声明 | 缺必填字段：`TypeError`；空名称/说明、非法 Schema、风险、调用方式或条件：`PluginInitError` | 无 IO |
 | `CapabilityDeclaration(...)` | 不可变能力声明 | 空名称或非法风险等级：`PluginInitError` | 无 IO |
-| `PluginDeclaration(...)` | 不可变插件声明 | 非法/重复工具或能力、未声明能力、非法依赖/host_operations 元数据：`PluginInitError` | 无 IO |
+| `PluginDeclaration(...)` | 不可变插件声明 | 非法/重复工具或能力、未声明能力、类别或资源元数据非法：`PluginInitError` | 无 IO |
+
+插件注册时校验声明；初始化后实际注册的工具必须与声明一致。动态工具必须携带声明，否则注册失败。插件只能读取自己声明的宿主资源，未声明访问抛 `UndeclaredResourceError`。
+
+<a id="manual-tool-call"></a>
+
+## 人工手动调用工具
+
+`Agent.call_tool` 与 `Host.call_tool` 不调用模型，也不进入推理循环；参数校验、能力策略、审批、工具钩子、超时、回执、审计和取消复用模型调用的同一执行管线。调用以 `initiator="human"` 登记，不触发人工交互自检。
 
 ```python
-from axc_agent_engine.host import BuiltinToolsPlugin, PluginRegistry
+from axc_agent_engine.host import InteractionChannel, ToolCallOptions
 
-registry = PluginRegistry()
-registry.register_plugin(BuiltinToolsPlugin)
-declaration = registry.get_plugin_declaration("builtin_tools")
-load = [tool.name for tool in declaration.tools if tool.loadable]
+channel = InteractionChannel()
+result = await agent.call_tool(
+    "file_read",
+    {"path": "README.md"},
+    options=ToolCallOptions(
+        run_id="manual-read",
+        interaction_channel=channel,
+        metadata={"tenant_id": "local", "user_id": "local", "session_id": "manual-read"},
+    ),
+)
+if not result.success:
+    raise RuntimeError(f"{result.error.code}: {result.error.reason}")
 ```
+
+`ToolCallOptions.metadata` 是宿主可信身份和审计归属，不能伪装工具权限；引擎保留其中的业务 metadata，但强制 `actor="human"`、`invocation_initiator="human"` 和本次 `run_id`。需要会话身份的 Agent 工具由宿主提供 `session_id`。每次调用使用新的 `InteractionChannel`，宿主按[人工交互契约](#interaction-contract)消费审批或提问并回复。
+
+| 方法 | 返回 | 异常与条件 | 副作用 |
+| --- | --- | --- | --- |
+| `await agent.call_tool(name, arguments, *, options=None)` | `ToolCallResult` | 非法名称/参数/options：`InvalidArgumentError`；未知工具：`NotFoundError`；已关闭或重复 run_id：`StateConflictError`；工具业务失败通过结果 `success=False` 返回 | 注册一次可停止运行；不调用模型，不写命名会话历史 |
+| `await host.call_tool(plugin, name, arguments, *, config, workspace, options=None)` | `ToolCallResult` | 非法输入：`InvalidArgumentError`；未知插件/工具：`NotFoundError`；`invocation="agent"`：`InvalidArgumentError`；配置错误：`ConfigError` | 仅调用 standalone 工具；按配置临时装配插件，结束后关闭自有资源 |
+| `host.cancel_run(run_id, *, reason)` | `RunCancellation` | 非法 ID/reason：`InvalidArgumentError`；运行不存在或已结束：`NotFoundError` | 请求停止，不承诺回滚外部副作用；宿主须等待调用返回后确认结束 |
+
+`Host.call_tool` 只初始化目标插件；注册表同时注册 `human_in_the_loop` 时，独立调用也装配默认审批插件。带能力的 standalone 工具仍由 `HostServices.policy_evaluator` 决定授权，未提供策略时默认不授予这些能力；无能力工具（如 `get_time`）可直接调用。独立调用创建的插件作用域和工具注册表归 Host 跟踪，关闭 Host 会取消并等待在途调用结束。
+
+`ToolCallResult` 包含 `run_id`、`tool_call_id`、`tool_name`、`arguments`、`success`、`content`、`error`、`duration_ms` 和 `artifacts`。失败时 `error` 是 `ToolCallError(code, reason)`；`to_dict()` 返回可直接持久化的 JSON 数据。参数校验、授权和审批拒绝都有稳定错误码，工具抛出的未知异常仍按引擎错误策略传播。
+
+调用登记后可通过 `host.is_run_active(run_id)` 观察执行及取消收尾，结束时返回 False。本地命令执行器在取消时回收进程组；自定义 `CommandExecutor` 必须履行同样的取消与子进程清理契约。手动调用不写模型会话历史；文件、记忆、任务等工具自身产生的数据仍按各插件协议持久化。
 
 <a id="workspace-command-contract"></a>
 

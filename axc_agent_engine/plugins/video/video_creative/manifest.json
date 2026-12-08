@@ -1,8 +1,10 @@
 {
   "schema_version": 1,
   "id": "video_creative",
-  "name": "Video Creative",
-  "description": "Draft prompts, storyboards, asset descriptions and caption translations through the host-selected model. 使用宿主已选模型起草提示词、分镜、素材描述及字幕译文。",
+  "name": "视频创作",
+  "name_en": "Video creative",
+  "description": "使用宿主选择的模型起草提示词、分镜、素材描述和字幕译文。",
+  "description_en": "Draft prompts, storyboards, asset descriptions and caption translations through the host-selected model.",
   "version": "1.0.0",
   "entrypoints": {
     "behavior": {

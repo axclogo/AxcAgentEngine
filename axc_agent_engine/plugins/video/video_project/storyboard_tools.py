@@ -3,7 +3,7 @@
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
 from axc_agent_engine.extensions.declarations import ToolDeclaration
-from axc_agent_engine.extensions.schema import ToolDefinition
+from axc_agent_engine.extensions.schema import ToolDefinition, ToolExecution
 from axc_agent_engine.extensions.tool_output import ToolOutput
 
 from .contracts import Project, Shot
@@ -20,11 +20,17 @@ class StoryboardEdit(BaseModel):
 
 DECLARATION = ToolDeclaration(
 	"video_storyboard_edit",
+	"编辑分镜",
 	"Edit storyboard",
 	capability="video_project_write",
 	risk_level="moderate",
 	produces_file_changes=True,
-	description="按固定版本原子追加、修改或删除分镜行，保留既有素材与历史",
+	description=(
+		"Atomically append, update or remove storyboard rows at a fixed revision while retaining assets and history."
+	),
+	parameters=StoryboardEdit.model_json_schema(),
+	invocation="agent",
+	availability=None,
 )
 
 
@@ -53,14 +59,4 @@ def tool(service):
 		result = service.save(updated, request.expected_revision)
 		return ToolOutput(content=result.model_dump(mode="json"), content_type="json")
 
-	return ToolDefinition(
-		name=DECLARATION.name,
-		display_name=DECLARATION.display_name,
-		description=DECLARATION.description,
-		parameters=StoryboardEdit.model_json_schema(),
-		execute=execute,
-		is_read_only=False,
-		capability=DECLARATION.capability,
-		risk_level=DECLARATION.risk_level,
-		timeout=360,
-	)
+	return ToolDefinition.from_declaration(DECLARATION, ToolExecution(execute=execute, is_read_only=False, timeout=360))

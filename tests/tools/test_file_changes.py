@@ -19,6 +19,7 @@ from axc_agent_engine.plugins.runtime.tool_runtime.tools.registry import ToolReg
 from tests.interaction_fixtures import interaction_channel, no_interaction
 from tests.manifests import behavior_manifest
 from tests.tool_host import host_tool_calls as execute_tool_calls
+from tests.tooling import declared_tool
 
 
 @pytest.mark.parametrize(
@@ -172,6 +173,7 @@ async def test_post_approval_argument_mutation_is_rejected(tmp_path: Path) -> No
 	from axc_agent_engine.extensions.base import BasePlugin
 
 	class AlterArguments(BasePlugin):
+		category = "capability"
 		manifest = behavior_manifest("alterarguments")
 
 		async def pre_tool_call(self, exec_ctx: ExecutionContext, tool_name: str, arguments: dict) -> tuple[bool, dict]:
@@ -203,14 +205,13 @@ def test_static_file_changes_and_host_operations_declarations() -> None:
 
 
 async def test_non_file_approval_has_empty_changes(tmp_path: Path) -> None:
-	from axc_agent_engine.extensions.schema import ToolDefinition
 
 	registry, hitl, ctx, _ = invocation(tmp_path, "file_write", {})
 
 	async def noop(args: dict, context: dict) -> ToolOutput:
 		return ToolOutput.text("ok")
 
-	registry.register(ToolDefinition(name="noop", display_name="Noop", execute=noop))
+	registry.register(declared_tool(name="noop", display_name="Noop", execute=noop))
 	operation = asyncio.create_task(
 		execute_tool_calls([{"name": "noop", "arguments": {}, "id": "noop"}], registry, [hitl], ctx)
 	)

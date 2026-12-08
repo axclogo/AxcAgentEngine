@@ -61,11 +61,10 @@ def compress_registry():
 
 
 class CapturePlugin(BasePlugin):
+	category = "capability"
 	manifest = behavior_manifest("capture", name="Capture")
+	required_resources = ("shared", "knowledge.index")
 	config_schema = config_schema(
-		"capture",
-		"Capture",
-		"Test plugin.",
 		[
 			PluginConfigField(key="value", label="Value", type="string", description="Captured test value."),
 		],
@@ -84,6 +83,8 @@ class CloseErrorPlugin(BasePlugin):
 
 	async def close(self):
 		raise RuntimeError("close down")
+
+	category = "capability"
 
 
 class MetadataInputProvider:

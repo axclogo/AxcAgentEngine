@@ -15,9 +15,10 @@ CAPABILITIES = (CapabilityDeclaration("media_processing_write", "moderate"),)
 
 
 class MediaTransformsPlugin(BasePlugin):
+	category = "capability"
 	manifest = load_manifest(Path(__file__).with_name("manifest.json"), "behavior")
 	services = (TRANSFORMS,)
-	config_schema = config_schema(manifest.id, manifest.name, manifest.description, [])
+	config_schema = config_schema([])
 	tool_declarations = TRANSFORM_DECLARATIONS
 	capability_declarations = CAPABILITIES
 	supports_session_fork = False

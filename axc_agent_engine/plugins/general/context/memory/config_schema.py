@@ -4,9 +4,6 @@ from axc_agent_engine.extensions.config_schema import PluginConfigField, config_
 from axc_agent_engine.plugin_support.schema_items import _string_item
 
 MEMORY_CONFIG_SCHEMA = config_schema(
-	"memory",
-	"记忆系统",
-	"控制记忆提取、存储、召回和隐私。",
 	[
 		PluginConfigField(
 			key="context_budget",
@@ -112,5 +109,4 @@ MEMORY_CONFIG_SCHEMA = config_schema(
 			default=True,
 		),
 	],
-	display_name_en="Memory",
 )

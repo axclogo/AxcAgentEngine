@@ -6,14 +6,13 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from axc_agent_engine.extensions.base import BasePlugin
-from axc_agent_engine.extensions.schema import ToolDefinition
+from axc_agent_engine.extensions.schema import ToolDefinition, ToolExecution
 from axc_agent_engine.extensions.tool_output import ToolOutput
 from axc_agent_engine.kernel import load_manifest
 from axc_agent_engine.plugins.general.observability.cost_statistics.config_schema import COST_STATISTICS_CONFIG_SCHEMA
 from axc_agent_engine.plugins.general.observability.cost_statistics.declarations import (
 	CAPABILITY_DECLARATIONS,
 	TOOL_DECLARATIONS,
-	TOOL_DESCRIPTIONS,
 )
 
 if TYPE_CHECKING:
@@ -21,6 +20,7 @@ if TYPE_CHECKING:
 
 
 class CostStatisticsPlugin(BasePlugin):
+	category = "capability"
 	manifest = load_manifest(Path(__file__).with_name("manifest.json"), entrypoint="behavior")
 	priority = 90
 	config_schema = COST_STATISTICS_CONFIG_SCHEMA
@@ -29,16 +29,7 @@ class CostStatisticsPlugin(BasePlugin):
 
 	def get_tools(self) -> list[ToolDefinition]:
 		return [
-			ToolDefinition(
-				name="cost_statistics",
-				display_name="查看用量统计",
-				description=TOOL_DESCRIPTIONS["cost_statistics"],
-				parameters={"type": "object", "properties": {}},
-				execute=self._cost_statistics,
-				is_read_only=True,
-				capability="",
-				risk_level="safe",
-			)
+			self._tool_definition("cost_statistics", ToolExecution(execute=self._cost_statistics, is_read_only=True))
 		]
 
 	def should_stop(self, exec_ctx: ExecutionContext) -> tuple[bool, str]:

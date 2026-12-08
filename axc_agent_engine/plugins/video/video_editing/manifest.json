@@ -1,8 +1,10 @@
 {
   "schema_version": 1,
   "id": "video_editing",
-  "name": "Video Editing",
-  "description": "Human/Agent editor-neutral commands over shared video projects: RFC 6902 atomic edits, version conflicts, persistent receipts and shared undo/redo. Hosts adapt Twick or any editor; this plugin does not process media files. 人与 Agent 共用的视频编辑协议：原子修改、版本冲突、持久回执和共享撤销重做；宿主适配 Twick 或其他编辑器，本插件不处理媒体文件。",
+  "name": "视频编辑",
+  "name_en": "Video editing",
+  "description": "人与 Agent 共用的编辑器无关视频编辑协议：原子修改、版本冲突、持久回执和共享撤销重做；宿主适配编辑器，本插件不处理媒体文件。",
+  "description_en": "Human and Agent editor-neutral video editing protocol: atomic edits, version conflicts, persistent receipts and shared undo/redo. Hosts adapt the editor; this plugin does not process media.",
   "version": "1.0.0",
   "entrypoints": {
     "behavior": {

@@ -7,7 +7,7 @@ from dataclasses import replace
 import pytest
 
 from axc_agent_engine.adapters.storage.checkpoints import InMemoryCheckpointStore
-from axc_agent_engine.bundles.builtin import MemoryPlugin, PORPlugin, ReActPlugin
+from axc_agent_engine.bundles.builtin import MemoryPlugin, ReActPlugin
 from axc_agent_engine.extensions.errors import (
 	MissingServiceError,
 	NotFoundError,
@@ -17,10 +17,11 @@ from axc_agent_engine.extensions.events import Event, EventType
 from axc_agent_engine.extensions.execution import ExecutionContext
 from axc_agent_engine.extensions.host import HostServices
 from axc_agent_engine.extensions.run_request import RunOptions
-from axc_agent_engine.extensions.schema import LLMStreamChunk, ToolDefinition
+from axc_agent_engine.extensions.schema import LLMStreamChunk
 from axc_agent_engine.extensions.tool_output import ToolOutput
 from tests.docs.models import ScriptedModel
 from tests.engine.test_live_input import EXAMPLES, CountPlugin, PausedModel, collect, host
+from tests.engine.test_strategy_plugins import ToolPlugin, declared_tool
 from tests.host import host_engine
 from tests.models import scripted_text_model
 
@@ -191,10 +192,8 @@ async def test_mid_round_fork_has_independent_cancellation_receipts_and_tools(tm
 		writes.append(ctx["tool_call_id"])
 		return ToolOutput.text("saved")
 
-	driver = PORPlugin if strategy == "por" else ReActPlugin
-	monkeypatch.setattr(
-		driver, "get_tools", lambda _: [ToolDefinition(name="write", execute=write, display_name="测试工具")]
-	)
+	tool = declared_tool("write", write)
+	monkeypatch.setattr(ToolPlugin, "get_tools", lambda _: [tool])
 
 	class Model(PausedModel):
 		async def stream(self, messages, tools=None, **options):
@@ -213,7 +212,7 @@ async def test_mid_round_fork_has_independent_cancellation_receipts_and_tools(tm
 
 	model, store = Model(), InMemoryCheckpointStore()
 	settings = {"enabled": True, "mode": "auto"} if strategy == "por" else {"enabled": True}
-	async with host(tmp_path, {strategy: settings}, model, store) as (engine, agent):
+	async with host(tmp_path, {strategy: settings, "tool_probe": {"enabled": True}}, model, store) as (engine, agent):
 		parent = asyncio.create_task(
 			collect(agent.stream_run("original", session_id="s", options=RunOptions(run_id="p")))
 		)

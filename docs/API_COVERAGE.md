@@ -14,7 +14,9 @@
 | 恢复、分叉、会话回退 | `resume_run` / `stream_resume_run` / `fork_run` / `discard_fork` / `can_rewind` / `rewind_session` | 快照、分支和回退结果有类型，未知效果不得重放 |
 | 在途输入和取消 | `send_message -> SendMessageStatus`、`Host.cancel_run -> RunCancellation` | 消息ID幂等、reason必填，取消不回滚外部写入 |
 | 会话读取/重置/全部清空 | `get_session` / `find_session` / `reset_session` / `clear_sessions` | Session；不暗含清空长期记忆 |
-| 审批和提问 | `InteractionChannel`、`ApprovalReply` / `QuestionReply`、`reply_to_request` | 请求ID配对；生命周期由运行持有 |
+| 审批和提问 | `InteractionChannel`、`ApprovalReply` / `QuestionReply`、`reply_to_request` | 请求ID配对；生命周期由运行持有；支持自检说明与决定来源 |
+| 人工手动调用工具 | `Agent.call_tool`、`Host.call_tool`、`ToolCallOptions`、`ToolCallResult` | 不调用模型，复用工具执行管线；可登记、停止并持久化结果 |
+| 插件分组与工具目录 | `PluginRegistry.get_plugin_declaration`、`Agent.tools.list_tools` | category、完整参数、调用方式、条件与授权状态 |
 | 压缩和观察摘要状态 | `Agent.compact_session`、`get_compaction_state` / `find_compaction_state` | `CompactionState`；需启用compress插件 |
 | 任务提交、执行、等待 | `host.tasks.submit_task(s)` / `execute_task(s)` / `wait_task` / `run_workers` | `TaskRecord`；DONE不等于accepted |
 | 任务取消、核对、恢复 | `cancel_task`、`reconcile_effects`、`EffectResolution`、`recover_tasks` | cancel_task 的 expected_version=None 原子请求当前任务停止，整数仍严格校验；保留副作用证据 |
@@ -179,6 +181,7 @@ Git prepare 取消/失败只回收本次独占创建且未交付的目录；清�
 | `AcceptanceCheck.model_dump_json` | [SDK](SDK.md#task-data-contract) | [x] |
 | `AcceptanceCheck.model_validate` | [SDK](SDK.md#task-data-contract) | [x] |
 | `AcceptanceCheck.model_validate_json` | [SDK](SDK.md#task-data-contract) | [x] |
+| `Agent.call_tool` | [SDK](SDK.md#manual-tool-call) | [x] |
 | `Agent.can_rewind` | [SDK](SDK.md#session-contract) | [x] |
 | `Agent.clear_sessions` | [SDK](SDK.md#session-contract) | [x] |
 | `Agent.close` | [SDK](SDK.md#agent-contract) | [x] |
@@ -317,6 +320,7 @@ Git prepare 取消/失败只回收本次独占创建且未交付的目录；清�
 | `GitWorktreeProvider.prepare` | [资源契约](API_COVERAGE.md#task-resource-contract) | [x] |
 | `GitWorktreeProvider.release` | [资源契约](API_COVERAGE.md#task-resource-contract) | [x] |
 | `GitWorktreeProvider.snapshot` | [资源契约](API_COVERAGE.md#task-resource-contract) | [x] |
+| `Host.call_tool` | [SDK](SDK.md#manual-tool-call) | [x] |
 | `Host.cancel_run` | [SDK](SDK.md#host-contract) | [x] |
 | `Host.close` | [SDK](SDK.md#host-contract) | [x] |
 | `Host.find_agent` | [SDK](SDK.md#host-contract) | [x] |
@@ -595,6 +599,12 @@ Git prepare 取消/失败只回收本次独占创建且未交付的目录；清�
 | `ToolCatalog.find_tool` | [SDK](SDK.md#agent-contract) | [x] |
 | `ToolCatalog.get_tool` | [SDK](SDK.md#agent-contract) | [x] |
 | `ToolCatalog.list_tools` | [SDK](SDK.md#agent-contract) | [x] |
+| `ToolCallError.__init__` | [SDK](SDK.md#constructor-contract) | [x] |
+| `ToolCallOptions.__init__` | [SDK](SDK.md#constructor-contract) | [x] |
+| `ToolCallResult.__init__` | [SDK](SDK.md#constructor-contract) | [x] |
+| `ToolCallResult.to_dict` | [SDK](SDK.md#data-contract) | [x] |
+| `ConfigAvailability.__init__` | [SDK](SDK.md#tool-declaration-contract) | [x] |
+| `ResourceAvailability.__init__` | [SDK](SDK.md#tool-declaration-contract) | [x] |
 | `ToolDescription.__init__` | [SDK](SDK.md#constructor-contract) | [x] |
 | `ToolNameMappingConfig.__init__` | [SDK](SDK.md#constructor-contract) | [x] |
 | `ToolObservation.__init__` | [SDK](SDK.md#task-data-contract) | [x] |

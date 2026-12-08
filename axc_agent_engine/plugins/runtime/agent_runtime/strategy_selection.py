@@ -6,7 +6,13 @@ from axc_agent_engine.extensions.strategy import ExecutionStrategyPlugin
 
 
 def select_strategy(plugins: list[BasePlugin], name: str) -> tuple[ExecutionStrategyPlugin, str]:
-	active = {p.name: p for p in plugins if isinstance(p, ExecutionStrategyPlugin)}
+	active: dict[str, ExecutionStrategyPlugin] = {}
+	for plugin in plugins:
+		if plugin.category != "strategy":
+			continue
+		if not isinstance(plugin, ExecutionStrategyPlugin):
+			raise PluginInitError(f"Plugin {plugin.name} category strategy requires ExecutionStrategyPlugin")
+		active[plugin.name] = plugin
 	selected, reason = select_strategy_name(set(active), name)
 	return active[selected], reason
 

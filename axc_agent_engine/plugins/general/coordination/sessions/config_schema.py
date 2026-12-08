@@ -3,9 +3,6 @@
 from axc_agent_engine.extensions.config_schema import PluginConfigField, config_schema
 
 SESSIONS_CONFIG_SCHEMA = config_schema(
-	"sessions",
-	"会话操作",
-	"让 Agent 读取、发送、停止和新建宿主会话。",
 	[
 		PluginConfigField(
 			key="allow_create",
@@ -80,5 +77,4 @@ SESSIONS_CONFIG_SCHEMA = config_schema(
 			default=100,
 		),
 	],
-	display_name_en="Session operations",
 )

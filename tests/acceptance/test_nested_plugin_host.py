@@ -27,9 +27,11 @@ from axc_agent_engine.kernel import load_manifest
 from .contracts import JOURNAL, JournalPort
 
 class JournalProvider(BasePlugin):
+	category = "capability"
 	manifest = load_manifest(Path(__file__).with_name("manifest.json"), "behavior")
 	services = (JOURNAL,)
-	config_schema = config_schema("portable_resource", "Journal", "Publish host journal", [])
+	required_resources = ("journal",)
+	config_schema = config_schema([])
 
 	def initialize(self, config, plugin_ctx):
 		super().initialize(config, plugin_ctx)
@@ -45,15 +47,22 @@ class JournalProvider(BasePlugin):
 WRITER_SOURCE = """from pathlib import Path
 from axc_agent_engine.extensions.base import BasePlugin
 from axc_agent_engine.extensions.config_schema import config_schema
-from axc_agent_engine.extensions.schema import ToolDefinition
+from axc_agent_engine.extensions.declarations import ToolDeclaration
+from axc_agent_engine.extensions.schema import ToolDefinition, ToolExecution
 from axc_agent_engine.extensions.tool_output import ToolOutput
 from axc_agent_engine.kernel import load_manifest
 from __JOURNAL_MODULE__.contracts import JOURNAL
 
 class NoteWriter(BasePlugin):
+	category = "capability"
 	manifest = load_manifest(Path(__file__).with_name("manifest.json"), "behavior")
 	services = (JOURNAL,)
-	config_schema = config_schema("portable_writer", "Writer", "Write journal notes", [])
+	config_schema = config_schema([])
+	tool_declarations = (ToolDeclaration(
+		"append_note", "Append note", "Append note", description="Persist a journal note.",
+		parameters={"type": "object", "properties": {"note": {"type": "string"}}, "required": ["note"]},
+		invocation="agent", availability=None,
+	),)
 
 	def initialize(self, config, plugin_ctx):
 		super().initialize(config, plugin_ctx)
@@ -61,10 +70,8 @@ class NoteWriter(BasePlugin):
 		self.journal.record("writer:started")
 
 	def get_tools(self):
-		return [ToolDefinition(
-			name="append_note", display_name="Append note", description="Persist a journal note",
-			parameters={"type": "object", "properties": {"note": {"type": "string"}}, "required": ["note"]},
-			execute=self.append_note,
+		return [ToolDefinition.from_declaration(
+			self.tool_declarations[0], ToolExecution(execute=self.append_note),
 		)]
 
 	async def append_note(self, arguments, context):
@@ -107,8 +114,10 @@ def _write_manifest(package, identifier, *, dependencies=(), provides=(), requir
 			{
 				"schema_version": 1,
 				"id": identifier,
-				"name": "Portable notes",
-				"description": "A host journal and dependent writer",
+				"name": "便携笔记",
+				"name_en": "Portable notes",
+				"description": "宿主日志与依赖写入器。",
+				"description_en": "A host journal and dependent writer",
 				"version": "1.0.0",
 				"entrypoints": {"behavior": entry},
 			}

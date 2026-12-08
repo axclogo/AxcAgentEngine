@@ -1,8 +1,10 @@
 {
   "schema_version": 1,
   "id": "media_transforms",
-  "name": "Media Transforms",
-  "description": "Optional Agent tools for image transforms, previews, contact sheets, captions and portable exports through the host-owned media transform service. 通过宿主持有的媒体加工服务提供图片、预览、联系表、字幕及归档工具。",
+  "name": "媒体转换",
+  "name_en": "Media transforms",
+  "description": "通过宿主持有的媒体转换服务提供图片、预览、联系表、字幕和归档工具。",
+  "description_en": "Optional Agent tools for image transforms, previews, contact sheets, captions and portable exports through the host-owned media transform service.",
   "version": "1.0.0",
   "entrypoints": {
     "behavior": {

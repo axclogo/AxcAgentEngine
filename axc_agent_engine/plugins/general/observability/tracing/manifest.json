@@ -2,7 +2,9 @@
   "schema_version": 1,
   "id": "tracing",
   "name": "链路追踪",
-  "description": "Capture, sample, redact and export execution spans through configured sinks.",
+  "name_en": "Tracing",
+  "description": "通过配置的输出目标采集、采样、脱敏和导出执行跨度。",
+  "description_en": "Capture, sample, redact and export execution spans through configured sinks.",
   "version": "3.0.0",
   "entrypoints": {
     "behavior": {

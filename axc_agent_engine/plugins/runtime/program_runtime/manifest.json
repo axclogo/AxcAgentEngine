@@ -1,8 +1,10 @@
 {
   "schema_version": 1,
   "id": "program_runtime",
-  "name": "Program runtime",
-  "description": "Execute CodeAct and PTC through host-owned Python runtimes and governed tool dispatch.",
+  "name": "程序运行时",
+  "name_en": "Program runtime",
+  "description": "通过宿主拥有的 Python 运行时和受控工具分发执行 CodeAct 与 PTC。",
+  "description_en": "Execute CodeAct and PTC through host-owned Python runtimes and governed tool dispatch.",
   "version": "0.1.0",
   "entrypoints": {
     "runtime": {

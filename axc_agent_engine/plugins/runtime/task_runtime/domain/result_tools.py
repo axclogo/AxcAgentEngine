@@ -3,8 +3,9 @@
 from collections.abc import Callable
 from typing import Any, TypeVar
 
+from axc_agent_engine.extensions.declarations import ToolDeclaration
 from axc_agent_engine.extensions.runtime_ports import ToolRegistryPort
-from axc_agent_engine.extensions.schema import ToolDefinition
+from axc_agent_engine.extensions.schema import ToolDefinition, ToolExecution
 from axc_agent_engine.extensions.tool_output import ToolOutput
 from axc_agent_engine.plugins.runtime.task_runtime.domain.binding import TaskBinding, current_binding
 from axc_agent_engine.plugins.runtime.task_runtime.domain.submissions import (
@@ -60,32 +61,44 @@ class ResultTools:
 		)
 
 	def tools(self) -> list[ToolDefinition]:
+		submit = ToolDeclaration(
+			"submit_task_result",
+			"提交任务结果",
+			"Submit task result",
+			description="Submit the final candidate for independent acceptance. This is the only result channel. "
+			"Use the exact candidate schema; output must meet the contract. Fix tool errors and resubmit within "
+			"policy.max_result_submissions. Success ends this attempt, but does not mean acceptance. "
+			"Wait for children and explicitly replace failed branches before submitting.",
+			parameters=candidate_schema(self.binding.contract.output_schema),
+			invocation="agent",
+			availability=None,
+		)
+		replace_failed = ToolDeclaration(
+			"replace_failed_task",
+			"处置失败分支",
+			"Replace failed task",
+			description="Record an immutable replacement of a failed or cancelled child by an independently "
+			"accepted child of this attempt covering all its requirement revisions. Give a reason. "
+			"Do not use for blocked or unknown writes: those require evidence-based reconcile_task "
+			"or host reconciliation. Returns the disposition.",
+			parameters=ReplacementProposal.model_json_schema(),
+			invocation="agent",
+			availability=None,
+		)
 		return [
-			ToolDefinition(
-				name="submit_task_result",
-				display_name="提交任务结果",
-				description="Submit the final candidate for independent acceptance. This is the only result channel. "
-				"Use the exact candidate schema; output must meet the contract. Fix tool errors and resubmit within "
-				"policy.max_result_submissions. Success ends this attempt, but does not mean acceptance. "
-				"Wait for children and explicitly replace failed branches before submitting.",
-				parameters=candidate_schema(self.binding.contract.output_schema),
-				execute=self.submit,
-				on_call=self.count,
-				ends_run=True,
-				tracks_effects=False,
-				is_read_only=False,
+			ToolDefinition.from_declaration(
+				submit,
+				ToolExecution(
+					execute=self.submit,
+					on_call=self.count,
+					ends_run=True,
+					tracks_effects=False,
+					is_read_only=False,
+				),
 			),
-			ToolDefinition(
-				name="replace_failed_task",
-				display_name="处置失败分支",
-				description="Record an immutable replacement of a failed or cancelled child by an independently "
-				"accepted child of this attempt covering all its requirement revisions. Give a reason. "
-				"Do not use for blocked or unknown writes: those require evidence-based reconcile_task "
-				"or host reconciliation. Returns the disposition.",
-				parameters=ReplacementProposal.model_json_schema(),
-				execute=self.replace,
-				tracks_effects=False,
-				is_read_only=False,
+			ToolDefinition.from_declaration(
+				replace_failed,
+				ToolExecution(execute=self.replace, tracks_effects=False, is_read_only=False),
 			),
 		]
 

@@ -12,8 +12,9 @@ from tests.manifests import behavior_manifest
 
 
 class ClosingPlugin(BasePlugin):
+	category = "capability"
 	manifest = behavior_manifest("closing_resource")
-	config_schema = config_schema("closing_resource", "Closing", "Owned cleanup acceptance.", [])
+	config_schema = config_schema([])
 
 	def __init__(self, mode, error):
 		super().__init__()

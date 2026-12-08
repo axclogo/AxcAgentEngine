@@ -2,7 +2,9 @@
   "schema_version": 1,
   "id": "builtin_tools",
   "name": "内置工具",
-  "description": "Expose selected file, command, HTTP and artifact tools with capability checks.",
+  "name_en": "Builtin tools",
+  "description": "提供文件、命令、HTTP 与附件工具，并执行能力检查。",
+  "description_en": "Expose selected file, command, HTTP and artifact tools with capability checks.",
   "version": "3.0.0",
   "entrypoints": {
     "behavior": {

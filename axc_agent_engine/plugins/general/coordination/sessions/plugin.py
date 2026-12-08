@@ -4,20 +4,21 @@ from __future__ import annotations
 
 import asyncio
 import time
+from copy import deepcopy
 from dataclasses import asdict, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from axc_agent_engine.extensions.base import BasePlugin
+from axc_agent_engine.extensions.declarations import ToolDeclaration
 from axc_agent_engine.extensions.errors import ConfigError
-from axc_agent_engine.extensions.schema import ToolDefinition
+from axc_agent_engine.extensions.schema import ToolDefinition, ToolExecution
 from axc_agent_engine.extensions.tool_output import ToolOutput
 from axc_agent_engine.kernel import load_manifest
 from axc_agent_engine.plugins.general.coordination.sessions.config_schema import SESSIONS_CONFIG_SCHEMA
 from axc_agent_engine.plugins.general.coordination.sessions.declarations import (
 	CAPABILITY_DECLARATIONS,
 	TOOL_DECLARATIONS,
-	TOOL_DESCRIPTIONS,
 )
 from axc_agent_engine.plugins.general.coordination.sessions.host import (
 	SessionCaller,
@@ -42,15 +43,33 @@ _SERVICE_RESOURCE = "sessions.service"
 class SessionsPlugin(BasePlugin):
 	"""Operate host-owned sessions through tools. 通过工具操作宿主会话。"""
 
+	category = "resource"
 	manifest = load_manifest(Path(__file__).with_name("manifest.json"), entrypoint="behavior")
 	priority = 40
 	config_schema = SESSIONS_CONFIG_SCHEMA
 	tool_declarations = TOOL_DECLARATIONS
 	capability_declarations = CAPABILITY_DECLARATIONS
+	required_resources = (_SERVICE_RESOURCE,)
+
+	@classmethod
+	def tool_declarations_for(cls, config: dict) -> tuple[ToolDeclaration, ...]:
+		read_limit = config.get("read_limit", 50)
+		wait_ms = config.get("wait_timeout", 30) * 1000
+		declarations = []
+		for item in TOOL_DECLARATIONS:
+			parameters = deepcopy(item.parameters)
+			properties = parameters.get("properties", {})
+			if item.name == "session_read" and "limit" in properties:
+				properties["limit"].update(default=min(20, read_limit), maximum=read_limit)
+			if item.name == "session_wait" and "timeout_ms" in properties:
+				properties["timeout_ms"].update(default=wait_ms, maximum=wait_ms)
+			declarations.append(replace(item, parameters=parameters))
+		return tuple(declarations)
 
 	def initialize(self, config: dict, plugin_ctx: PluginContext) -> None:
 		"""Read configuration and bind the host session service. 读取配置并绑定宿主会话服务。"""
 		super().initialize(config, plugin_ctx)
+		self._set_declaration_context(config)
 		self._allow_create = _config_bool(config, "allow_create", True)
 		self._allow_operate = _config_bool(config, "allow_operate", True)
 		self._cross_agent = _config_bool(config, "cross_agent", True)
@@ -60,7 +79,7 @@ class SessionsPlugin(BasePlugin):
 		self._read_limit = _config_int(config, "read_limit", 50, 1, 200)
 		self._read_max_chars = _config_int(config, "read_max_chars", 20000, 1000, 200000)
 		_config_int(config, "max_wakeups", 100, 0, 100000)
-		self._service = plugin_ctx.resources.get(_SERVICE_RESOURCE, SessionService) if plugin_ctx else None
+		self._service = plugin_ctx.resources.require(_SERVICE_RESOURCE, SessionService)
 
 	def get_tools(self) -> list[ToolDefinition]:
 		"""Expose session tools enabled by configuration. 按配置暴露会话工具。"""
@@ -73,173 +92,49 @@ class SessionsPlugin(BasePlugin):
 
 	def _list_tool(self) -> ToolDefinition:
 		"""Build the session_list tool. 构建 session_list 工具。"""
-		return ToolDefinition(
-			name="session_list",
-			display_name="列出会话",
-			description=TOOL_DESCRIPTIONS["session_list"],
-			parameters={
-				"type": "object",
-				"properties": {
-					"agent_name": {"type": "string", "description": "按 Agent 名称过滤"},
-					"status": {"type": "string", "description": "按状态过滤，如 idle、running、failed、archived"},
-					"title": {"type": "string", "description": "按标题关键字过滤"},
-					"updated_after": {"type": "string", "description": "ISO 8601 时间，只返回此后更新的会话"},
-					"limit": {
-						"type": "integer",
-						"description": "最多返回条数",
-						"default": 20,
-						"minimum": 1,
-						"maximum": 50,
-					},
-				},
-			},
-			is_read_only=True,
-			timeout=_TOOL_TIMEOUT,
-			capability=_READ_CAPABILITY,
-			risk_level="safe",
-			execute=self._tool_list,
+		return self._tool_definition(
+			"session_list", ToolExecution(is_read_only=True, timeout=_TOOL_TIMEOUT, execute=self._tool_list)
 		)
 
 	def _read_tool(self) -> ToolDefinition:
 		"""Build the session_read tool. 构建 session_read 工具。"""
-		return ToolDefinition(
-			name="session_read",
-			display_name="读取会话",
-			description=TOOL_DESCRIPTIONS["session_read"],
-			parameters={
-				"type": "object",
-				"properties": {
-					"session_id": {"type": "string", "description": "目标会话 ID"},
-					"since": {"type": "string", "description": "只读取这条消息之后的内容"},
-					"limit": {
-						"type": "integer",
-						"description": "最多读取条数",
-						"default": min(20, self._read_limit),
-						"minimum": 1,
-						"maximum": self._read_limit,
-					},
-				},
-				"required": ["session_id"],
-			},
-			is_read_only=True,
-			timeout=_TOOL_TIMEOUT,
-			capability=_READ_CAPABILITY,
-			risk_level="safe",
-			execute=self._tool_read,
+		return self._tool_definition(
+			"session_read", ToolExecution(is_read_only=True, timeout=_TOOL_TIMEOUT, execute=self._tool_read)
 		)
 
 	def _send_tool(self) -> ToolDefinition:
 		"""Build the session_send tool. 构建 session_send 工具。"""
-		return ToolDefinition(
-			name="session_send",
-			display_name="发送会话消息",
-			description=TOOL_DESCRIPTIONS["session_send"],
-			parameters={
-				"type": "object",
-				"properties": {
-					"session_id": {"type": "string", "description": "目标会话 ID"},
-					"text": {"type": "string", "description": "要发送的正文"},
-				},
-				"required": ["session_id", "text"],
-			},
-			is_read_only=False,
-			timeout=_TOOL_TIMEOUT,
-			capability=_OPERATE_CAPABILITY,
-			risk_level="moderate",
-			execute=self._tool_send,
+		return self._tool_definition(
+			"session_send", ToolExecution(is_read_only=False, timeout=_TOOL_TIMEOUT, execute=self._tool_send)
 		)
 
 	def _stop_tool(self) -> ToolDefinition:
 		"""Build the session_stop tool. 构建 session_stop 工具。"""
-		return ToolDefinition(
-			name="session_stop",
-			display_name="停止会话",
-			description=TOOL_DESCRIPTIONS["session_stop"],
-			parameters={
-				"type": "object",
-				"properties": {"session_id": {"type": "string", "description": "目标会话 ID"}},
-				"required": ["session_id"],
-			},
-			is_read_only=False,
-			timeout=_TOOL_TIMEOUT,
-			capability=_OPERATE_CAPABILITY,
-			risk_level="moderate",
-			execute=self._tool_stop,
+		return self._tool_definition(
+			"session_stop", ToolExecution(is_read_only=False, timeout=_TOOL_TIMEOUT, execute=self._tool_stop)
 		)
 
 	def _create_tool(self) -> ToolDefinition:
 		"""Build the session_create tool. 构建 session_create 工具。"""
-		return ToolDefinition(
-			name="session_create",
-			display_name="创建会话",
-			description=TOOL_DESCRIPTIONS["session_create"],
-			parameters={
-				"type": "object",
-				"properties": {
-					"agent_name": {"type": "string", "description": "执行会话的 Agent 名称"},
-					"text": {"type": "string", "description": "首条任务正文"},
-					"title": {"type": "string", "description": "可选的会话标题"},
-				},
-				"required": ["agent_name", "text"],
-			},
-			is_read_only=False,
-			timeout=_TOOL_TIMEOUT,
-			capability=_OPERATE_CAPABILITY,
-			risk_level="moderate",
-			execute=self._tool_create,
+		return self._tool_definition(
+			"session_create", ToolExecution(is_read_only=False, timeout=_TOOL_TIMEOUT, execute=self._tool_create)
 		)
 
 	def _watch_tool(self) -> ToolDefinition:
 		"""Build the session_watch tool. 构建 session_watch 工具。"""
-		return ToolDefinition(
-			name="session_watch",
-			display_name="订阅会话通知",
-			description=TOOL_DESCRIPTIONS["session_watch"],
-			parameters={
-				"type": "object",
-				"properties": {
-					"session_id": {"type": "string", "description": "目标会话 ID"},
-					"enabled": {"type": "boolean", "description": "true 订阅，false 取消", "default": True},
-				},
-				"required": ["session_id"],
-			},
-			is_read_only=False,
-			timeout=_TOOL_TIMEOUT,
-			capability=_READ_CAPABILITY,
-			risk_level="safe",
-			execute=self._tool_watch,
+		return self._tool_definition(
+			"session_watch", ToolExecution(is_read_only=False, timeout=_TOOL_TIMEOUT, execute=self._tool_watch)
 		)
 
 	def _wait_tool(self) -> ToolDefinition:
 		"""Build the session_wait tool. 构建 session_wait 工具。"""
-		return ToolDefinition(
-			name="session_wait",
-			display_name="等待会话输入",
-			description=TOOL_DESCRIPTIONS["session_wait"],
-			parameters={
-				"type": "object",
-				"properties": {
-					"timeout_ms": {
-						"type": "integer",
-						"description": "最长等待毫秒数",
-						"default": self._wait_timeout * 1000,
-						"minimum": 1000,
-						"maximum": self._wait_timeout * 1000,
-					}
-				},
-			},
-			is_read_only=True,
-			timeout=self._wait_timeout + 10,
-			capability=_READ_CAPABILITY,
-			risk_level="safe",
-			execute=self._tool_wait,
+		return self._tool_definition(
+			"session_wait", ToolExecution(is_read_only=True, timeout=self._wait_timeout + 10, execute=self._tool_wait)
 		)
 
 	async def _tool_list(self, args: dict, context: dict) -> ToolOutput:
 		"""List host sessions visible to the caller. 列出调用方可见的宿主会话。"""
 		caller = self._caller(context)
-		if self._service is None:
-			return _service_missing()
 		filters = _list_filters(args, caller, self._cross_agent)
 		rows = await self._service.list_sessions(caller.to_dict(), filters)
 		if not all(isinstance(row, SessionInfo) for row in rows):
@@ -259,8 +154,6 @@ class SessionsPlugin(BasePlugin):
 		guard = _guard_target(caller, target)
 		if guard:
 			return guard
-		if self._service is None:
-			return _service_missing()
 		denied = _authorization_error(await self._authorize(caller, target, _READ, context), target, _READ)
 		if denied:
 			return denied
@@ -285,8 +178,6 @@ class SessionsPlugin(BasePlugin):
 		guard = _guard_target(caller, target) or _guard_depth(caller, self._max_depth)
 		if guard:
 			return guard
-		if self._service is None:
-			return _service_missing()
 		denied = _authorization_error(await self._authorize(caller, target, _OPERATE, context), target, _OPERATE)
 		if denied:
 			return denied
@@ -312,8 +203,6 @@ class SessionsPlugin(BasePlugin):
 		guard = _guard_target(caller, target)
 		if guard:
 			return guard
-		if self._service is None:
-			return _service_missing()
 		denied = _authorization_error(await self._authorize(caller, target, _OPERATE, context), target, _OPERATE)
 		if denied:
 			return denied
@@ -337,8 +226,6 @@ class SessionsPlugin(BasePlugin):
 		agent_name = _required_str(args, "agent_name")
 		if not self._cross_agent and agent_name != caller.agent_name:
 			return ToolOutput.error("当前插件配置不允许访问其他 Agent 的会话")
-		if self._service is None:
-			return _service_missing()
 		text = _inbound_text(caller, _required_str(args, "text"))
 		title = args.get("title", "")
 		if not isinstance(title, str):
@@ -370,8 +257,6 @@ class SessionsPlugin(BasePlugin):
 		enabled = args.get("enabled", True)
 		if type(enabled) is not bool:
 			raise TypeError("enabled must be a boolean")
-		if self._service is None:
-			return _service_missing()
 		denied = _authorization_error(await self._authorize(caller, target, _READ, context), target, _READ)
 		if denied:
 			return denied
@@ -508,11 +393,6 @@ def _authorization_error(result: str, target: str, level: str) -> ToolOutput | N
 	if result == "unavailable":
 		return ToolOutput.error("需要人工授权，但当前环境不支持会话授权")
 	return ToolOutput.error(f"用户拒绝授权：{level} 会话 {target}。不要重复尝试，请告知用户。")
-
-
-def _service_missing() -> ToolOutput:
-	"""Return the explicit missing-service error. 返回明确的缺少服务错误。"""
-	return ToolOutput.error("会话服务未配置（宿主未挂载 sessions.service）")
 
 
 def _config_bool(config: dict, key: str, default: bool) -> bool:

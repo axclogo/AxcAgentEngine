@@ -2,7 +2,9 @@
   "schema_version": 1,
   "id": "repetition_guard",
   "name": "重复防护",
-  "description": "Detect repeated calls, tool results and responses and enforce configured limits.",
+  "name_en": "Repetition guard",
+  "description": "检测重复调用、工具结果和回复，并执行配置的限制。",
+  "description_en": "Detect repeated calls, tool results and responses and enforce configured limits.",
   "version": "1.0.0",
   "entrypoints": {
     "behavior": {

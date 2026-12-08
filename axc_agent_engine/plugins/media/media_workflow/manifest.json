@@ -1,8 +1,10 @@
 {
   "schema_version": 1,
   "id": "media_workflow",
-  "name": "Media Workflow",
-  "description": "Versioned reusable media recipes and durable bounded execution.",
+  "name": "媒体工作流",
+  "name_en": "Media workflow",
+  "description": "提供版本化可复用媒体配方和有界持久执行。",
+  "description_en": "Versioned reusable media recipes and durable bounded execution.",
   "version": "1.0.0",
   "entrypoints": {
     "runtime": {

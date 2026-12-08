@@ -7,7 +7,6 @@ import pytest
 
 from axc_agent_engine.adapters.storage.artifact_store import InMemoryArtifactStore
 from axc_agent_engine.extensions.context import PluginContext
-from axc_agent_engine.extensions.schema import ToolDefinition
 from axc_agent_engine.host import PluginRegistry, WebFetchPlugin
 from axc_agent_engine.plugin_support import http_policy
 from axc_agent_engine.plugins.general.integration.webfetch import client as webfetch_client
@@ -15,6 +14,7 @@ from axc_agent_engine.plugins.general.integration.webfetch import plugin as webf
 from axc_agent_engine.plugins.general.integration.webfetch.client import WebFetchClient, WebFetchError, WebFetchOptions
 from axc_agent_engine.plugins.general.integration.webfetch.html import html_to_markdown, html_to_text
 from axc_agent_engine.plugins.runtime.tool_runtime.tools.registry import ToolRegistry
+from tests.tooling import declared_tool
 
 
 @pytest.fixture(autouse=True)
@@ -267,7 +267,7 @@ async def test_plugin_externalizes_large_content(monkeypatch):
 	ctx = PluginContext()
 	ctx.tool_registry = ToolRegistry()
 	ctx.tool_registry.register(
-		ToolDefinition(name="artifact_read", display_name="读取附件", description="Read artifact")
+		declared_tool(name="artifact_read", display_name="读取附件", description="Read artifact")
 	)
 	plugin = WebFetchPlugin()
 	plugin.initialize({"inline_bytes": 8}, ctx)
@@ -294,7 +294,7 @@ async def test_artifact_write_failure_propagates(monkeypatch):
 	ctx = PluginContext()
 	ctx.tool_registry = ToolRegistry()
 	ctx.tool_registry.register(
-		ToolDefinition(name="artifact_read", display_name="读取附件", description="Read artifact")
+		declared_tool(name="artifact_read", display_name="读取附件", description="Read artifact")
 	)
 	plugin = WebFetchPlugin()
 	plugin.initialize({"inline_bytes": 8}, ctx)
@@ -330,7 +330,7 @@ async def test_deferred_artifact_reader_does_not_allow_externalization(monkeypat
 	ctx = PluginContext()
 	ctx.tool_registry = ToolRegistry()
 	ctx.tool_registry.register(
-		ToolDefinition(name="artifact_read", display_name="读取附件", description="Read artifact", deferred=True)
+		declared_tool(name="artifact_read", display_name="读取附件", description="Read artifact", deferred=True)
 	)
 	plugin = WebFetchPlugin()
 	plugin.initialize({"inline_bytes": 8}, ctx)

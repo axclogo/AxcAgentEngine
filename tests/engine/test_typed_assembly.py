@@ -23,11 +23,28 @@ from axc_agent_engine.plugins.runtime.workflow_runtime.workflow.memory_runtime i
 from tests.engine.test_architecture_regressions import Provider
 
 
-@pytest.mark.parametrize("entry", [Host, Agent, RunRequest.create, tool])
+@pytest.mark.parametrize("entry", [Host, Agent, RunRequest.create])
 def test_refactored_entrypoints_have_explicit_signatures(entry):
 	parameters = signature(entry).parameters.values()
 	assert len(parameters) <= 5
 	assert not any(p.kind in (Parameter.VAR_POSITIONAL, Parameter.VAR_KEYWORD) for p in parameters)
+
+
+def test_tool_decorator_exposes_the_complete_declaration_contract():
+	parameters = signature(tool).parameters
+	assert set(parameters) == {
+		"name",
+		"description",
+		"display_name",
+		"display_name_en",
+		"capability",
+		"risk_level",
+		"invocation",
+		"availability",
+		"loadable",
+		"options",
+	}
+	assert not any(p.kind in (Parameter.VAR_POSITIONAL, Parameter.VAR_KEYWORD) for p in parameters.values())
 
 
 async def test_shared_host_ports_do_not_share_engine_run_ownership():

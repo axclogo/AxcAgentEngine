@@ -25,8 +25,9 @@ from tests.manifests import behavior_manifest
 
 
 class Writer(ExecutionStrategyPlugin):
+	category = "strategy"
 	manifest = behavior_manifest("versioned")
-	config_schema = config_schema(manifest.id, "", "", [])
+	config_schema = config_schema([])
 
 	def create_loop(self, runtime):
 		class Loop:

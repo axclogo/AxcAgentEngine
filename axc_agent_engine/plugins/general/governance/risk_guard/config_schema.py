@@ -4,9 +4,6 @@ from axc_agent_engine.extensions.config_schema import PluginConfigField, config_
 from axc_agent_engine.plugin_support.schema_items import _object_item
 
 RISK_GUARD_CONFIG_SCHEMA = config_schema(
-	"risk_guard",
-	"风险分级",
-	"为工具调用应用自定义风险规则。",
 	[
 		PluginConfigField(
 			key="rules",
@@ -18,5 +15,4 @@ RISK_GUARD_CONFIG_SCHEMA = config_schema(
 			default=[],
 		),
 	],
-	display_name_en="Risk guard",
 )

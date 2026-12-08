@@ -40,7 +40,7 @@ demo_plugins/
 
 必须有 `__init__.py`、`manifest.json`、`plugin.py`、英文 `README.md` 和中文 `README.zh-CN.md`。`__init__.py` 可以为空；`contracts.py`、配置 schema、工具实现等文件按实际职责添加，不要求每个插件都拆出一套相同文件。
 
-上述必需文件只适用于拥有清单的实际插件目录，分类目录只保留必要的 Python 命名空间，不放空 `manifest.json` 或 `plugin.py`。当前官方插件位于 `runtime/` 和 `general/` 的各职责分类；目录层级不表示父子插件、加载顺序或依赖关系，也不提供媒体/视频等尚不存在的插件。
+上述必需文件只适用于拥有清单的实际插件目录，分类目录只保留必要的 Python 命名空间，不放空 `manifest.json` 或 `plugin.py`。当前官方插件位于 `runtime/`、`general/`、`media/`、`video/` 和 `game/` 的各职责分类，具体清单见[插件目录](PLUGINS.md)；目录层级不表示父子插件、加载顺序或依赖关系。
 
 插件身份来自 `manifest.package_id` 与入口 `manifest.id`，不得从目录名称推导。移动至其他分类时，YAML 仍写原入口 ID（如 `plugins.por.mode`），清单依赖和服务 ID 也保持不变。开发扫描递归寻找 `manifest.json`，以最近清单目录归属源码和 README；不要写死 `plugins/*/manifest.json` 或假设固定深度。该扫描用于开发检查、文档和打包，不能在运行时自动 import 或注册发现的所有目录。宿主显式 `register_plugin` / `register_plugins`，运行时服务显式 mount 或由 bundle 选择。
 
@@ -68,7 +68,7 @@ assert parsed == manifest
 | --- | --- | --- |
 | 包级 | `schema_version` | 清单格式版本，当前必须是整数 `1` |
 | 包级 | `id` | 插件包 ID，解析后为 `manifest.package_id` |
-| 包级 | `name`、`description` | 非空显示名、职责说明 |
+| 包级 | `name`、`name_en`、`description`、`description_en` | 非空中英文显示名与职责说明；不在 config_schema 重复 |
 | 包级 | `version` | 三段非负整数，例如 `1.0.0`；不接受前导零或预发布后缀 |
 | 包级 | `entrypoints` | 非空对象，按入口名称保存各自的声明 |
 | 每个入口 | `id` | 本入口的注册 ID，解析后为 `manifest.id` |
@@ -80,7 +80,7 @@ assert parsed == manifest
 
 解析拒绝未知字段、重复 JSON 键、错误类型、重复 ID、自依赖，以及同一接口同时出现在 `provides` 和 `requires`。缺少实际依赖、循环依赖和重复服务提供者在装配时拒绝，不能只靠清单解析判断整个组合可用。
 
-行为类声明 `manifest` 和 `services`。`name`、`display_name`、`description`、`version`、`depends_on` 是由清单派生的只读视图，不再单独赋值，也不声明 `required_services`。`config_schema` 负责配置字段；其插件 ID 必须与清单入口 ID 一致。
+行为类声明 `manifest`、`services` 和 `category`。`name`、`display_name`、`display_name_en`、`description`、`description_en`、`version`、`depends_on` 是由清单派生的只读视图，不再单独赋值，也不声明 `required_services`。`config_schema` 只声明配置字段，插件身份由注册表键和 manifest 决定。
 
 ## 4. 最小运行时插件：发布一个服务
 
@@ -90,8 +90,10 @@ assert parsed == manifest
 {
   "schema_version": 1,
   "id": "label",
-  "name": "Example label",
-  "description": "Publishes a host-selected label for example plugins.",
+  "name": "示例标签",
+  "name_en": "Example label",
+  "description": "为示例插件发布由宿主选择的标签。",
+  "description_en": "Publishes a host-selected label for example plugins.",
   "version": "1.0.0",
   "entrypoints": {
     "runtime": {
@@ -166,8 +168,10 @@ if __name__ == "__main__":
 {
   "schema_version": 1,
   "id": "echo",
-  "name": "Echo tool",
-  "description": "Returns text with the label supplied by the host composition.",
+  "name": "回声工具",
+  "name_en": "Echo tool",
+  "description": "返回带有宿主组合所提供标签的文本。",
+  "description_en": "Returns text with the label supplied by the host composition.",
   "version": "1.0.0",
   "entrypoints": {
     "behavior": {
@@ -189,7 +193,7 @@ from axc_agent_engine.extensions.base import BasePlugin
 from axc_agent_engine.extensions.config_schema import PluginConfigField, config_schema
 from axc_agent_engine.extensions.context import PluginContext
 from axc_agent_engine.extensions.declarations import CapabilityDeclaration, ToolDeclaration
-from axc_agent_engine.extensions.schema import ToolDefinition
+from axc_agent_engine.extensions.schema import ToolDefinition, ToolExecution
 from axc_agent_engine.extensions.tool_output import ToolOutput
 from axc_agent_engine.kernel import load_manifest
 from demo_plugins.label.contracts import LABEL
@@ -198,14 +202,17 @@ from demo_plugins.label.contracts import LABEL
 class EchoPlugin(BasePlugin):
 	manifest = load_manifest(Path(__file__).with_name("manifest.json"), entrypoint="behavior")
 	services = (LABEL,)
+	category = "capability"
 	config_schema = config_schema(
-		manifest.id,
-		manifest.name,
-		"Configure the text returned by the echo tool.",
-		[PluginConfigField(key="suffix", label="后缀", type="string", default="")],
+		[PluginConfigField(key="suffix", label="后缀", label_en="Suffix", type="string", default="")],
 	)
 	tool_declarations = (
-		ToolDeclaration("echo", "回声", "echo_read", "safe", description="Return the supplied text with a label."),
+		ToolDeclaration(
+			"echo", "回声", "Echo", "echo_read", "safe",
+			description="Return the supplied text with a label.",
+			parameters={"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]},
+			invocation="agent", availability=None,
+		),
 	)
 	capability_declarations = (CapabilityDeclaration("echo_read", "safe"),)
 
@@ -217,19 +224,9 @@ class EchoPlugin(BasePlugin):
 		self._suffix = config.get("suffix", "")
 
 	def get_tools(self) -> list[ToolDefinition]:
-		return [ToolDefinition(
-			name="echo",
-			display_name="回声",
-			description=self.tool_declarations[0].description,
-			parameters={
-				"type": "object",
-				"properties": {"text": {"type": "string"}},
-				"required": ["text"],
-			},
-			capability="echo_read",
-			risk_level="safe",
-			is_read_only=True,
-			execute=self._echo,
+		return [ToolDefinition.from_declaration(
+			self.tool_declarations[0],
+			ToolExecution(is_read_only=True, execute=self._echo),
 		)]
 
 	async def _echo(self, args: dict, context: dict) -> ToolOutput:
@@ -376,11 +373,14 @@ bundle 同步装配失败时，普通异常通过 `RuntimeInitializationError` �
 
 所有行为插件必须提供 `config_schema`。`PluginConfigField` 支持字符串、整数、数字、布尔值、对象和数组，可声明默认值、枚举、必填项、`children` / `item_schema`。加载器补充 `enabled`，在初始化前拒绝未知配置字段和错误类型。schema 的默认值用于说明和校验；实现读取可选字段时仍应明确采用声明的默认值。
 
-类级 `tool_declarations`、`capability_declarations` 必须覆盖全部固定工具，包括被配置开关隐藏的工具；无工具或能力时使用空元组。声明不能依赖构造函数、宿主资源或运行状态。
+类级 `category` 必填，取 `strategy`、`resource` 或 `capability`。`tool_declarations`、`capability_declarations` 必须覆盖全部固定工具，包括被配置开关隐藏的工具；无工具或能力时使用空元组。`required_resources` / `optional_resources` 必须覆盖插件实际读取的宿主资源，两者不能重叠。声明不能依赖构造函数、宿主资源或运行状态。
 
-- `ToolDeclaration.description` 是模型读取的英文协议说明，`display_name` 是给人看的非空显示名；工具定义使用同一声明信息。
+- 名称、英文名、用途说明和版本只从 manifest 读取；`config_schema` 只声明配置字段，不再接受插件级显示元数据。
+- `ToolDeclaration.description` 是模型读取的英文协议说明，`display_name` / `display_name_en` 是给人看的显示名；`parameters` 是完整 JSON Schema。随配置变化的 Schema 通过 `tool_declarations_for(config)` 生成。
+- `invocation="agent"` 必须指定 Agent；`invocation="standalone"` 才能由 `Host.call_tool` 执行。策略插件不声明工具。
+- `availability` 使用 `ConfigAvailability` 或 `ResourceAvailability`，引用的配置键或资源必须真实存在；不能用自由文本代替。
 - 所有非空工具 capability 必须有对应能力声明。工具风险和能力风险是不同信息，`safe` 不等于自动授权；高风险工具必须有可供宿主授权的非空 capability。
-- 真正运行时发现的工具使用 `dynamic_tools=True`。这不允许省略已知固定工具，也不表示静态空清单无需权限；宿主仍需检查发现结果及配置。
+- 运行时定义用 `ToolDefinition.from_declaration()` 生成；`ToolDefinition` 只保存声明与执行策略，名称、显示名、说明、参数、能力和风险通过声明只读读取。`@tool` 也会生成并携带完整声明。注册时核对实际工具集合与声明；动态工具使用 `dynamic_tools=True` 且必须携带声明。批量注册通过 `register_many(tools, plugin_name=...)` 记录来源，`Agent.tools` 的 `ToolDescription.plugin_name` 返回该值。
 - 宿主操作通过 `host_operations` 声明，不注册为模型工具。`exclusive_host_operations` 是它的无重复子集，要求会话空闲并受同一生命周期管理。
 
 字段签名、内置工具清单、文件预览与宿主操作见 [插件声明](PLUGIN_DECLARATIONS.md)，授权边界见 [安全模型](SECURITY_MODEL.md)。
@@ -479,7 +479,7 @@ def migrate_state(self, state, from_version):
 测试应覆盖本插件真实承担的契约，不为未支持的使用方式另建兼容路径。按插件能力选择以下检查：
 
 1. 清单能由统一解析器读取，入口、typed bindings 和公开类一致；必需服务缺失时装配失败。
-2. 默认配置、显式配置和无效配置；静态工具清单覆盖所有配置开关，实际工具说明、显示名、能力和风险与声明一致。
+2. 默认配置、显式配置和无效配置；静态工具清单覆盖所有配置开关，实际工具说明、显示名、参数、调用方式、能力和风险与声明一致。
 3. 工具成功与失败、参数拒绝、`ToolOutput.llm_view` 信息完整性；写工具的幂等或未知结果处理。
 4. 有自有资源时验证部分初始化失败、正常关闭、清理失败重试和取消；宿主资源不被插件关闭。
 5. 有运行状态时验证并发隔离、保存与恢复；策略额外验证终止事件、预算、取消、工具拒绝及状态迁移。
@@ -506,13 +506,13 @@ python -m pytest -q tests/engine/test_example_strategies.py tests/engine/test_st
 
 宿主入口不等于插件间服务接口。某类型出现在 `host.py.__all__`，不意味着另一个插件可以直接构造或调用该实现。插件间交互须使用明确发布的 `contracts.py` / `ports.py` 协议及服务 key，按 manifest 声明依赖并通过作用域取得实现；目录相邻、同一分类或共享宿主出口均不产生依赖授权。
 
-`ToolDeclaration.loadable` 明确是否允许按名字写入插件 load/defer，默认 False；`condition` 说明自动工具出现条件，默认空串。builtin_tools 的普通 17 项为 True，tool_search 为 False 且条件是 defer 非空。固定自动工具无需 loadable=True；MCP 动态发现仍由 `PluginDeclaration.dynamic_tools` 标识。宿主通过 PluginRegistry 的声明即可生成静态加载清单，不能硬编码排除 tool_search。
+`ToolDeclaration.loadable` 明确是否允许按名字写入插件 load/defer，默认 False；`availability` 使用结构化配置或资源条件，`None` 表示始终可用。builtin_tools 的普通 17 项为 True，tool_search 为 False 且 availability 为 defer 非空。固定自动工具无需 loadable=True；MCP 动态发现仍由 `PluginDeclaration.dynamic_tools` 标识，发现的工具携带同结构声明。宿主通过 PluginRegistry 的声明即可生成静态加载清单，不能硬编码排除 tool_search。
 
 本轮新增插件宿主模块和 sidecar 各应用包 `__all__` 一并冻结，见 [覆盖清单](API_COVERAGE.md#插件对宿主开放的能力)。提示词内容及前缀不属于协议；宿主应使用任务记录、会话数据及公开服务。
 
 ## 静态资源声明与输入语义
 
-行为插件可声明 `required_resources: ClassVar[tuple[str, ...]]`，供宿主通过 PluginRegistry 的 PluginDeclaration 查询显式资源挂载要求；required_services 仍只从 manifest.requires 派生。资源键只说明宿主挂载，不是服务实现，也不触发自动创建或关闭。策略类别由 ExecutionStrategyPlugin 类型派生并通过 declaration.kind 公开，内核不承担策略识别。
+行为插件必须声明 `category: ClassVar[Literal["strategy", "resource", "capability"]]`，并完整声明 `required_resources` / `optional_resources`。注册表返回允许访问的资源集合；加载时拒绝缺失的必需资源，运行时读取未声明资源直接失败。required_services 仍只从 manifest.requires 派生。资源键只说明宿主挂载，不是服务实现，也不触发自动创建或关闭。策略类别由 `category == "strategy"` 公开，内核不承担策略识别。
 
 `extensions.run_request.require_identifier(value, name)` 用于不透明 ID（不改写标识）；`require_text(value, name)` 用于正文、路径文本、取消原因等非空白文本。两者均拒绝非字符串/纯空白并抛 InvalidArgumentError，保留原始 Unicode、空格和换行；不能把正文当作 ID 处理。插件开发可直接导入这两个函数，普通宿主使用对应公开操作即可。
 

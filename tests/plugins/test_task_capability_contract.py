@@ -7,13 +7,13 @@ from pathlib import Path
 
 import axc_agent_engine
 from axc_agent_engine.extensions.context import PluginContext
-from axc_agent_engine.extensions.schema import ToolDefinition
 from axc_agent_engine.extensions.tool_output import ToolOutput
 from axc_agent_engine.kernel import Scope
 from axc_agent_engine.plugins.general.coordination.collaboration.plugin import CollaborationPlugin
 from axc_agent_engine.plugins.general.coordination.swarm.plugin import SwarmPlugin
 from axc_agent_engine.plugins.runtime.task_runtime.contracts import TASKS
 from tests.plugin_inventory import discover_plugins
+from tests.tooling import declared_tool
 
 
 class ReplacementAccess:
@@ -24,7 +24,7 @@ class ReplacementAccess:
 		return schema
 
 	def reconciliation_tool(self):
-		return ToolDefinition(name="reconcile_task", display_name="Reconcile", description="Check effects")
+		return declared_tool(name="reconcile_task", display_name="Reconcile", description="Check effects")
 
 	def output(self, record):
 		return ToolOutput.json_output(record)

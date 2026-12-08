@@ -7,7 +7,7 @@ from axc_agent_engine.extensions.base import BasePlugin
 from axc_agent_engine.extensions.checkpoint import CheckpointStatus
 from axc_agent_engine.extensions.events import Event, EventType
 from axc_agent_engine.extensions.execution import ExecutionConfig, ExecutionContext
-from axc_agent_engine.extensions.schema import LLMMessage, LLMResponse, ToolDefinition
+from axc_agent_engine.extensions.schema import LLMMessage, LLMResponse
 from axc_agent_engine.extensions.tool_output import ToolOutput
 from axc_agent_engine.plugins.general.reasoning.por.planning.events import por_visible_event
 from axc_agent_engine.plugins.general.reasoning.react.kernel import ReActKernel
@@ -21,6 +21,7 @@ from axc_agent_engine.plugins.runtime.session_runtime.messages import MessageSto
 from axc_agent_engine.plugins.runtime.tool_runtime.tools.registry import ToolRegistry
 from tests.manifests import behavior_manifest
 from tests.runtime_host import runtime_context
+from tests.tooling import declared_tool
 
 
 class _Provider:
@@ -38,6 +39,7 @@ class _Provider:
 
 
 class _StopPlugin(BasePlugin):
+	category = "capability"
 	manifest = behavior_manifest("stop")
 
 	def __init__(self):
@@ -192,7 +194,7 @@ async def test_react_turn_runner_stream_fallback_event_filter_and_tool_flow_erro
 	assert [event.type for event in seen] == [EventType.STATE_CHANGE, EventType.COST_UPDATE]
 	assert any(isinstance(item, ReActTurnResult) and item.content == "ok" for item in events)
 
-	async def broken_flow(self, tool_calls, emit_events=True, event_sink=None):
+	async def broken_flow(self, tool_calls, emit_events=True, event_sink=None, explanation=""):
 		raise RuntimeError("flow down")
 
 	monkeypatch.setattr(ToolCallFlow, "run", broken_flow)
@@ -228,7 +230,7 @@ async def test_tool_call_flow_can_suppress_events_and_por_event_filter(exec_ctx)
 		return ToolOutput.text("ok")
 
 	registry = ToolRegistry()
-	registry.register(ToolDefinition(name="x", execute=execute, is_read_only=True, display_name="测试工具"))
+	registry.register(declared_tool(name="x", execute=execute, is_read_only=True, display_name="测试工具"))
 	flow = ToolCallFlow(registry, PluginManager([]), exec_ctx, MessageStore())
 	result = await flow.run(
 		[

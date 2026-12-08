@@ -4,9 +4,6 @@ from axc_agent_engine.extensions.config_schema import PluginConfigField, config_
 from axc_agent_engine.plugin_support.schema_items import _string_item
 
 COMPRESS_CONFIG_SCHEMA = config_schema(
-	"compress",
-	"上下文治理",
-	"控制上下文窗口、摘要、召回、工具结果压缩和边界持久化。",
 	[
 		PluginConfigField(
 			key="tool_result",
@@ -293,5 +290,4 @@ COMPRESS_CONFIG_SCHEMA = config_schema(
 			default={},
 		),
 	],
-	display_name_en="Context compression",
 )

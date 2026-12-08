@@ -3,8 +3,8 @@
 from dataclasses import dataclass
 from typing import Any
 
-from axc_agent_engine.extensions.schema import ToolDefinition
-from axc_agent_engine.plugins.general.context.graph.declarations import TOOL_DESCRIPTIONS, TOOL_DISPLAY_NAMES
+from axc_agent_engine.extensions.declarations import ToolDeclaration
+from axc_agent_engine.extensions.schema import ToolDefinition, ToolExecution
 
 
 def metadata(value: Any, namespace: str) -> dict[str, Any]:
@@ -18,29 +18,14 @@ def metadata(value: Any, namespace: str) -> dict[str, Any]:
 
 @dataclass(frozen=True)
 class GraphToolPolicy:
-	"""Graph tool authority declaration. 图工具的权限声明。"""
+	"""Graph tool execution policy. 图工具执行策略。"""
 
 	is_read_only: bool
-	capability: str
-	risk_level: str
 
 
-def graph_tool(
-	name: str, properties: dict, required: list[str], execute: Any, *, policy: GraphToolPolicy
-) -> ToolDefinition:
-	return ToolDefinition(
-		name=name,
-		display_name=TOOL_DISPLAY_NAMES[name],
-		description=TOOL_DESCRIPTIONS[name],
-		parameters={
-			"type": "object",
-			"properties": properties,
-			**({"required": required} if required else {}),
-		},
-		is_read_only=policy.is_read_only,
-		capability=policy.capability,
-		risk_level=policy.risk_level,
-		execute=execute,
+def graph_tool(declaration: ToolDeclaration, execute: Any, *, policy: GraphToolPolicy) -> ToolDefinition:
+	return ToolDefinition.from_declaration(
+		declaration, ToolExecution(execute=execute, is_read_only=policy.is_read_only)
 	)
 
 

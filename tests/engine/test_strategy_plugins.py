@@ -6,13 +6,16 @@ import yaml
 
 from axc_agent_engine.adapters.storage.checkpoints import InMemoryCheckpointStore
 from axc_agent_engine.bundles.builtin import PORPlugin, ReActPlugin
+from axc_agent_engine.extensions.base import BasePlugin
 from axc_agent_engine.extensions.checkpoint import CheckpointStatus
 from axc_agent_engine.extensions.config_schema import config_schema
+from axc_agent_engine.extensions.declarations import CapabilityDeclaration, ToolDeclaration
 from axc_agent_engine.extensions.errors import PluginInitError
 from axc_agent_engine.extensions.events import Event, EventType
 from axc_agent_engine.extensions.host import HostServices
 from axc_agent_engine.extensions.models import AgentModels
 from axc_agent_engine.extensions.run_request import RunOptions, RunRequest
+from axc_agent_engine.extensions.schema import ToolDefinition, ToolExecution
 from axc_agent_engine.extensions.strategy import ExecutionStrategyPlugin
 from axc_agent_engine.plugins.runtime.agent_runtime.registry import PluginRegistry
 from tests.host import host_engine
@@ -21,8 +24,9 @@ from tests.planning.test_routing_integration import PLAN_CONTENT, RoutingProvide
 
 
 class CountPlugin(ExecutionStrategyPlugin):
+	category = "strategy"
 	manifest = behavior_manifest("count")
-	config_schema = config_schema(manifest.id, "Count", "Count steps", [])
+	config_schema = config_schema([])
 
 	def create_loop(self, runtime):
 		class Counter:
@@ -41,9 +45,35 @@ class CountPlugin(ExecutionStrategyPlugin):
 		return Counter()
 
 
+class ToolPlugin(BasePlugin):
+	category = "capability"
+	manifest = behavior_manifest("tool_probe")
+	config_schema = config_schema([])
+	tool_declarations = ()
+
+
+def declared_tool(name, execute, *, capability="", is_read_only=False, deferred=False, parameters=None):
+	declaration = ToolDeclaration(
+		name,
+		"测试工具",
+		"Test tool",
+		capability,
+		description="Execute a test tool.",
+		parameters=parameters or {"type": "object", "properties": {}},
+		invocation="agent",
+		availability=None,
+	)
+	ToolPlugin.tool_declarations = (declaration,)
+	ToolPlugin.capability_declarations = (CapabilityDeclaration(capability, "safe"),) if capability else ()
+	return ToolDefinition.from_declaration(
+		declaration,
+		ToolExecution(execute=execute, is_read_only=is_read_only, deferred=deferred),
+	)
+
+
 def template(tmp_path, plugins, strategy="", store=None, *, audit=None):
 	registry = PluginRegistry()
-	registry.register_plugins([ReActPlugin, PORPlugin, CountPlugin])
+	registry.register_plugins([ReActPlugin, PORPlugin, CountPlugin, ToolPlugin])
 	engine = host_engine(plugin_registry=registry, services=HostServices(checkpoint_store=store, audit_sink=audit))
 	path = tmp_path / "agent.yaml"
 	path.write_text(yaml.safe_dump({"name": "test", "plugins": plugins, "runtime": {"strategy": strategy}}))
@@ -211,7 +241,6 @@ async def test_loop_must_finish_and_closes_at_first_terminal(tmp_path, mock_llm,
 
 async def test_strategy_runtime_applies_tool_policy_and_preserves_terminal_metadata(tmp_path, mock_llm, monkeypatch):
 	from axc_agent_engine.adapters.storage.audit import InMemoryAuditSink
-	from axc_agent_engine.extensions.schema import ToolDefinition
 	from axc_agent_engine.plugin_support.testing import assert_tool_denied
 
 	audit = InMemoryAuditSink()
@@ -233,14 +262,14 @@ async def test_strategy_runtime_applies_tool_policy_and_preserves_terminal_metad
 		raise AssertionError("unauthorized tool executed")
 
 	monkeypatch.setattr(CountPlugin, "create_loop", lambda plugin, runtime: ToolLoop(runtime))
-	monkeypatch.setattr(
-		CountPlugin,
-		"get_tools",
-		lambda plugin: [
-			ToolDefinition(name="restricted", capability="file_read", execute=restricted, display_name="测试工具")
-		],
+	tool = declared_tool("restricted", restricted, capability="file_read")
+	monkeypatch.setattr(ToolPlugin, "get_tools", lambda _: [tool])
+	engine, spec = template(
+		tmp_path,
+		{"count": {"enabled": True}, "tool_probe": {"enabled": True}},
+		store=store,
+		audit=audit,
 	)
-	engine, spec = template(tmp_path, {"count": {"enabled": True}}, store=store, audit=audit)
 	try:
 		agent = await spec.instantiate(models=AgentModels(default=mock_llm))
 		events = [event async for event in agent.stream_run("hi", options=RunOptions(run_id="tool-policy"))]
@@ -252,6 +281,7 @@ async def test_strategy_runtime_applies_tool_policy_and_preserves_terminal_metad
 		assert events[-1].metadata["usage"]["total_tokens"] == 0
 		assert not called
 		assert_tool_denied(await audit.list_events(), "test-call")
+		assert agent.inspect().tools[0].declaration.capability == "file_read"
 		assert agent.inspect().tools[0].capability_allowed is False
 		assert (await store.find_latest_checkpoint("tool-policy")).state["messages"][-1]["tool_call_id"] == "test-call"
 	finally:
@@ -422,27 +452,26 @@ async def test_resume_reports_cancellation_to_text_caller(tmp_path, mock_llm, mo
 
 
 async def test_inspection_of_deferred_tool_never_executes_custom_policy(tmp_path, mock_llm, monkeypatch):
-	from axc_agent_engine.extensions.schema import ToolDefinition
 
 	class Policy:
 		def evaluate(self, request):
 			raise AssertionError("Inspection should not evaluate a fabricated request")
 
 	registry = PluginRegistry()
-	registry.register_plugin(CountPlugin)
+	registry.register_plugins([CountPlugin, ToolPlugin])
 	engine = host_engine(plugin_registry=registry, services=HostServices(policy_evaluator=Policy()))
 	path = tmp_path / "agent.yaml"
-	path.write_text("name: inspector\nplugins: {count: {enabled: true}}")
-	tool = ToolDefinition(name="fetch", capability="network", deferred=True, display_name="测试工具")
-	monkeypatch.setattr(CountPlugin, "get_tools", lambda _: [tool])
+	path.write_text("name: inspector\nplugins: {count: {enabled: true}, tool_probe: {enabled: true}}")
+	tool = declared_tool("fetch", None, capability="network", deferred=True)
+	monkeypatch.setattr(ToolPlugin, "get_tools", lambda _: [tool])
 	try:
 		agent = await engine.load_agent_template(str(path)).instantiate(models=AgentModels(default=mock_llm))
 		description = agent.inspect()
 		assert description.policy == "Policy"
 		assert len(description.tools) == 1
 		actual = description.tools[0]
-		assert actual.name == "fetch" and actual.capability == "network" and actual.deferred
-		assert actual.risk_level == tool.risk_level and actual.capability_allowed is None
+		assert actual.declaration.name == "fetch" and actual.declaration.capability == "network" and actual.deferred
+		assert actual.declaration.risk_level == tool.risk_level and actual.capability_allowed is None
 
 	finally:
 		await engine.close()
@@ -475,7 +504,6 @@ async def test_total_timeout_closes_blocked_custom_loop(tmp_path, mock_llm, monk
 
 @pytest.mark.parametrize("parallel,limit,peak_expected", [(False, 4, 1), (True, 2, 2)])
 async def test_custom_loop_respects_host_tool_limits(tmp_path, mock_llm, monkeypatch, parallel, limit, peak_expected):
-	from axc_agent_engine.extensions.schema import ToolDefinition
 	from axc_agent_engine.extensions.tool_output import ToolOutput
 
 	active = peak = 0
@@ -501,12 +529,9 @@ async def test_custom_loop_respects_host_tool_limits(tmp_path, mock_llm, monkeyp
 			yield Event.done("done")
 
 	monkeypatch.setattr(CountPlugin, "create_loop", lambda _, runtime: Loop(runtime))
-	monkeypatch.setattr(
-		CountPlugin,
-		"get_tools",
-		lambda _: [ToolDefinition(name="read", is_read_only=True, execute=read, display_name="测试工具")],
-	)
-	engine, spec = template(tmp_path, {"count": {"enabled": True}})
+	tool = declared_tool("read", read, is_read_only=True)
+	monkeypatch.setattr(ToolPlugin, "get_tools", lambda _: [tool])
+	engine, spec = template(tmp_path, {"count": {"enabled": True}, "tool_probe": {"enabled": True}})
 	try:
 		agent = await spec.instantiate(
 			models=AgentModels(default=mock_llm),

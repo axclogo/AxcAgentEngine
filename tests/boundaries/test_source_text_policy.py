@@ -55,6 +55,16 @@ ENGLISH_PROMPT_PHRASES = (
 )
 MODEL_TEXT_KEYS = {"description", "content"}
 MODEL_TEXT_NAMES = {"prompt", "system_prompt"}
+ENGLISH_PROTOCOL_FILES = {
+	"plugins/game/game_studio/tools.py",
+	"plugins/media/media_processing/tools.py",
+	"plugins/media/media_review/tools.py",
+	"plugins/video/video_creative/plugin.py",
+	"plugins/video/video_editing/tools.py",
+	"plugins/video/video_production/tools.py",
+	"plugins/video/video_project/storyboard_tools.py",
+	"plugins/video/video_project/tools.py",
+}
 
 
 def _has_bilingual_text(text: str) -> bool:
@@ -107,7 +117,8 @@ def _uses_english_protocol(path: Path) -> bool:
 		return False
 	identifier = owner.entries[0].package_id
 	return (
-		identifier == "task_runtime"
+		str(path.relative_to(SOURCE_ROOT)) in ENGLISH_PROTOCOL_FILES
+		or identifier == "task_runtime"
 		or (identifier == "collaboration" and path.name != "config_schema.py")
 		or path.name == "declarations.py"
 	)

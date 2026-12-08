@@ -5,54 +5,66 @@
 ## 公开接口
 
 ```python
-from axc_agent_engine.host import CapabilityDeclaration, PluginDeclaration, PluginRegistry, ToolDeclaration
+from axc_agent_engine.host import (
+	CapabilityDeclaration,
+	ConfigAvailability,
+	PluginDeclaration,
+	PluginRegistry,
+	ResourceAvailability,
+	ToolDeclaration,
+)
 ```
 
 接口签名（说明用，不是函数调用）：
 
 ```text
 DeclarationRisk = Literal["safe", "moderate", "dangerous"]
-ToolDeclaration(name: str, display_name: str, capability: str = "",
-                risk_level: DeclarationRisk = "safe", produces_file_changes: bool = False,
-                *, description: str, loadable: bool = False, condition: str = "")
+PluginCategory = Literal["strategy", "resource", "capability"]
+ToolInvocation = Literal["agent", "standalone"]
+ToolDeclaration(
+    name: str, display_name: str, display_name_en: str,
+    capability: str = "", risk_level: DeclarationRisk = "safe", produces_file_changes: bool = False,
+    *, description: str, parameters: dict, invocation: ToolInvocation,
+    availability: ConfigAvailability | ResourceAvailability | None, loadable: bool = False,
+)
+ConfigAvailability(key: str, value: Any = None, operator: Literal["eq", "ne", "non_empty", "empty"] = "eq")
+ResourceAvailability(resource: str, attribute: str = "")
 CapabilityDeclaration(name: str, risk_level: DeclarationRisk)
 PluginDeclaration(
-    name: str, display_name: str,
-    tools: tuple[ToolDeclaration, ...],
-    capabilities: tuple[CapabilityDeclaration, ...],
-    depends_on: tuple[str, ...], kind: Literal["behavior", "strategy"] = "behavior",
+    name: str, display_name: str, display_name_en: str, description: str, description_en: str,
+    tools: tuple[ToolDeclaration, ...], capabilities: tuple[CapabilityDeclaration, ...],
+    depends_on: tuple[str, ...], category: PluginCategory,
     required_services: tuple[str, ...] = (), required_resources: tuple[str, ...] = (),
-    dynamic_tools: bool = False, host_operations: tuple[str, ...] = (), exclusive_host_operations: tuple[str, ...] = (),
+    optional_resources: tuple[str, ...] = (), dynamic_tools: bool = False,
+    host_operations: tuple[str, ...] = (), exclusive_host_operations: tuple[str, ...] = (),
 )
 
 PluginRegistry.get_plugin_manifest(self, plugin_name: str) -> PluginManifest
-PluginRegistry.get_plugin_declaration(self, plugin_name: str) -> PluginDeclaration
+PluginRegistry.get_plugin_declaration(self, plugin_name: str, config: dict | None = None) -> PluginDeclaration
 PluginRegistry.get_plugin_dependencies(self, plugin_name: str) -> list[str]
 PluginRegistry.register_factory(
     self, name: str, factory: Callable[[], BasePlugin], *, plugin_cls: type[BasePlugin] | None = None,
 ) -> None
 ```
 
-`get_plugin_declaration(name).kind` 是宿主判断策略的公开字段：策略为 "strategy"，其他行为插件为 "behavior"。注册表从已注册类的策略契约派生类别，无须宿主导入 ExecutionStrategyPlugin。required_services 原样来自入口清单 requires；required_resources 来自插件只读类声明，表示宿主必须挂载的资源键（CodeAct/PTC 为 program.executor）。依赖插件的资源要求用 get_plugin_dependencies 枚举后分别查询；类型、可选条件和所有权见各插件 README。不按目录分类推断执行策略，也不构造插件来查询。
+`category` 是宿主分组和策略选择的唯一类别字段：`strategy` 是执行循环本身，`resource` 必须由宿主为每个 Agent 指定操作的数据或服务，`capability` 的操作对象来自工具参数或 Agent 自己的工作区与记忆。策略插件不声明工具。是否有工具由声明判断，不使用另一份名单。`required_services` 原样来自入口清单 `requires`；`required_resources` 与 `optional_resources` 是插件完整资源契约（CodeAct/PTC 必需 `program.executor`，graph、knowledge、sessions 分别必需 `graph.store`、`knowledge.index`、`sessions.service`）。插件读取未声明资源直接抛 `UndeclaredResourceError`。依赖插件的资源要求用 `get_plugin_dependencies` 枚举后分别查询；类型、可选条件和所有权见各插件 README。不按目录分类推断类别，也不构造插件来查询。
 
-三个声明类型都是不可变 dataclass，可以通过 `dataclasses.asdict()` 转成可 JSON 序列化的数据。
-插件类声明字段：`tool_declarations`、`capability_declarations`、`dynamic_tools`、`host_operations`、`exclusive_host_operations`，依赖由 `manifest.json` 的入口 `dependencies` 声明，`depends_on` 仅为只读派生视图。
-类注册、声明查询、依赖查询和配置 Schema 查询均不构造插件或 Agent，不调用工厂、不访问宿主资源。
-普通函数工厂必须提供 `plugin_cls=`；以插件类作为 factory 时自动使用该类。实际构造发生于 create/load。
+声明类型都是不可变 dataclass，可以通过 `dataclasses.asdict()` 转成可 JSON 序列化的数据。名称、英文名、说明、英文说明、版本和依赖由清单派生；`PluginConfigSchema` 只含 `fields`，不再保存插件名称或用途。插件类只声明 `category`、工具、能力、资源、宿主操作等行为契约。`get_plugin_declaration(name, config)` 按已校验配置生成参数 Schema 和可选资源，不调用工厂、不访问宿主资源。普通函数工厂必须提供 `plugin_cls=`；以插件类作为 factory 时自动使用该类。实际构造发生于 create/load。
+
+`Agent.tools.list_tools()` 返回 `ToolDescription(declaration, plugin_name, capability_allowed, deferred)`；`declaration` 含完整参数、调用方式、能力和风险，`capability_allowed` 对应该 Agent 的授权结果。动态 MCP 工具在发现时生成同结构声明，`invocation="agent"`。
 
 依赖查询包含完整前置闭包、去重且不包含自身；复用加载器的缺失依赖与环检测，并按拓扑、
 phase、priority 排序。同阶段同优先级按广度优先依赖发现顺序（`depends_on` 顺序）。
 只校验当前插件的依赖闭包。查询目标未注册时抛 `NotFoundError`；已注册目标的依赖缺失或成环时抛 `PluginInitError`。
 
-`ToolDefinition.display_name: str = ""`，注册时必须为非空字符串（纯空白也拒绝），否则抛
-`ValueError`；普通注册和 late registration 一致。`@tool` 接受关键字参数
-`display_name: str = ""`，例如 `@tool(name="lookup", display_name="查询资料")`。
-显示名不进入 OpenAI 工具 Schema。第三方工具声明要求见[插件开发指南](PLUGIN_DEVELOPMENT.md#配置和静态声明)。
+运行时工具定义由 `ToolDefinition.from_declaration(declaration, ToolExecution(...))` 生成，展示信息不再重复传递。`@tool` 是同一声明路径的便捷入口，生成并携带完整 `ToolDeclaration`；需要能力、风险、调用方式或出现条件时显式传参。显示名不进入 OpenAI 工具 Schema。第三方工具声明要求见[插件开发指南](PLUGIN_DEVELOPMENT.md#配置和静态声明)。
 
 ## 模型说明与界面显示名
 
 `ToolDeclaration.description` 是必填的关键字参数，用于模型工具 Schema 的英文协议说明；
-`display_name` 是给人看的界面名称，保持原有显示语言，不进入模型工具 Schema。
+`display_name` 与 `display_name_en` 是给人看的中英文界面名称，不进入模型工具 Schema。
+`parameters`、`invocation` 和 `availability` 也是必填声明；运行时 `ToolDefinition` 由
+`ToolDefinition.from_declaration(declaration, ToolExecution(...))` 生成，插件只提供执行函数和执行策略。
 内置固定工具的 `ToolDefinition.description` 从声明取值，不能用 `display_name` 替代。
 遗漏 `description` 会在构造声明时抛出 `TypeError`；空字符串、纯空白或非字符串会抛出
 `PluginInitError`。注册及加载阶段校验声明，错误声明不能进入执行阶段。
@@ -66,12 +78,13 @@ phase、priority 排序。同阶段同优先级按广度优先依赖发现顺序
 
 ## 声明含义
 
-以下清单包含全部潜在固定工具，配置或可选资源可以隐藏其中一部分。
-`loadable=True` 表示插件的 load/defer 接受该工具名；`condition` 描述自动出现条件（空串表示无额外条件）。
-宿主用 `[item.name for item in declaration.tools if item.loadable]` 生成可配置清单，不能把潜在工具表直接复制到 load。
-builtin_tools 的 17 个实际工具为 loadable=True，tool_search 为 False 且仅 defer 非空时自动出现。
-其他插件的固定工具由插件自动注册，loadable=False；sessions 的 create/send/stop、collaboration 的 agent_list 和 human_in_the_loop 的 ask_human 在 condition 中列明开关。
-所有内置插件当前 `depends_on=()`；除 MCP 外均为 `dynamic_tools=False`。
+以下清单包含全部潜在固定工具，配置或可选资源可以隐藏其中一部分。宿主用 `[item.name for item in declaration.tools if item.loadable]` 生成可配置清单，不能把潜在工具表直接复制到 load。
+`availability` 是机器可读条件：`ConfigAvailability` 引用配置 schema 中真实存在的键，`ResourceAvailability` 引用已声明资源及其可选能力。注册表拒绝未知键或资源；空条件为 `None`。
+builtin_tools 的 17 个实际工具为 loadable=True，tool_search 为 False、invocation=agent，且仅 defer 非空时自动出现。
+其他插件的固定工具由插件自动注册，loadable=False；sessions 的 create/send/stop、collaboration 的 agent_list 和 human_in_the_loop 的 ask_human 通过配置条件控制。
+`invocation="standalone"` 的工具可由 `Host.call_tool` 直接执行；`invocation="agent"` 必须使用 `Agent.call_tool`，未指定 Agent 直接报错。所有内置插件当前 `depends_on=()`；除 MCP 外均为 `dynamic_tools=False`。
+
+完整官方插件与类别以 `PluginRegistry.get_plugin_declaration()` 的实时结果和[插件目录](PLUGINS.md)为准；本文后续只展开主门面常用插件的固定工具，媒体、视频与游戏工具见各自插件 README 与声明，不维护第二份分组名单。
 
 能力风险仅为声明信息，授权与界面提示由宿主决定。工具风险与能力风险是两个不同字段，
 例如 `memory_delete` 工具为 dangerous 而对应能力为 safe，
@@ -181,10 +194,29 @@ builtin_tools 的 17 个实际工具为 loadable=True，tool_search 为 False �
 | --- | --- | --- | --- |
 | `ask_human` | 请求人工确认 | `human_approval` | safe |
 
+### 人工交互自检
+
+`human_in_the_loop.self_check` 按 Agent 配置，默认关闭：
+
+```yaml
+plugins:
+  human_in_the_loop:
+    enabled: true
+    self_check:
+      enabled: true
+      guideline: 本 Agent 的询问准则全文
+```
+
+开启时 `guideline` 必须非空，否则配置错误。自检覆盖 Agent 发起的 `ask_human`、工具审批和任务核对审批；人工手动调用及其审批、宿主发起的提示不参与。插件不内置检查条目。
+
+`ask_human` 首次调用不向人发布问题，而返回 `status=self_check_required`、准则和仅本次运行有效的一次性 `self_check_token`。Agent 按准则处理问题后，必须带有效编号重新调用；编号使用一次即失效，重复、跨运行或已失效编号返回 `tool.invalid_self_check_token`；首次不传编号时会生成新编号。只有带有效编号的提交才发布 `question`，回复超时仍返回 `status=skipped`，不视为同意。
+
+审批由宿主决定自动放行还是交给人。自动放行不触发自检。需要人工决定时，宿主在回复中设置 `self_check_required=True`；引擎以可纠正工具结果把准则返回 Agent。Agent 用相同工具与参数重新发起，并在新一轮回复中给出非空说明后，审批请求才带 `explanation` 和 `self_checked=True`。开启自检时，人决定的审批回复只接受已自检请求，否则返回 `tool.self_check_required`。所有回复还须声明 `decision_source="human"` 或 `"strategy"`。
+
 ### 人工交互通道
 
 公开入口：`from axc_agent_engine.host import InteractionChannel, InteractionRequestClosedError, RunOptions`。
-宿主为每次 Agent 运行创建一个通道，通过 `options=RunOptions(interaction_channel=channel)` 注入。
+宿主为每次 Agent 运行创建一个通道，通过 `options=RunOptions(interaction_channel=channel)` 注入；手动调用通过 `ToolCallOptions(interaction_channel=channel)` 注入。
 通道只属于一次运行；恢复 checkpoint 时也须创建新通道。同一运行的并行执行步骤共用该通道，
 独立任务、尝试和根核对运行使用不同通道。通道不写入 checkpoint，也不从旧运行恢复未答请求。
 
@@ -192,9 +224,9 @@ builtin_tools 的 17 个实际工具为 loadable=True，tool_search 为 False �
 
 | type | 字段 |
 | --- | --- |
-| `approval_request` | `request_id`、`tool_name`、完整 `arguments`、`risk_level`、`file_changes`、`reconciliation` |
+| `approval_request` | `request_id`、`tool_name`、完整 `arguments`、`risk_level`、`file_changes`、`reconciliation`、`explanation`、`self_checked` |
 | `question` | `request_id`、`question`、`options`（无选项时为空列表） |
-| `request_closed` | `request_id`、`reason`：`timeout` / `run_cancelled` / `run_finished` |
+| `request_closed` | `request_id`、`reason`：`timeout` / `run_cancelled` / `run_finished` / `self_check_required` |
 | `run_closed` | 最后一条消息，仅含 `type`；此后迭代结束，不再有请求或回复通知 |
 
 `file_changes` 沿用文件预览协议；`reconciliation` 沿用可信核对预览，无该内容时分别是 `[]` / `null`。
@@ -205,13 +237,15 @@ builtin_tools 的 17 个实际工具为 loadable=True，tool_search 为 False �
 ```python
 from axc_agent_engine.host import ApprovalReply, QuestionReply
 
-channel.reply_to_request(request_id, reply=ApprovalReply(approved=True))
-channel.reply_to_request(request_id, reply=ApprovalReply(approved=False, reason="需要补充证据"))
+channel.reply_to_request(request_id, reply=ApprovalReply(approved=True, decision_source="human"))
+channel.reply_to_request(request_id, reply=ApprovalReply(
+    approved=False, decision_source="human", reason="需要补充证据"))
+channel.reply_to_request(request_id, reply=ApprovalReply(
+    approved=False, decision_source="strategy", self_check_required=True))
 channel.reply_to_request(request_id, reply=QuestionReply(answer="选择第二项"))
 ```
 
-审批只接受严格布尔 `approved` 和可选字符串 `reason`；提问只接受字符串 `answer`。
-错类型、错误字段或额外字段抛出 `InvalidArgumentError`，不会消费尚未结束的请求。
+审批接受严格布尔 `approved`、可选字符串 `reason`、`decision_source="human" | "strategy"` 和可选布尔 `self_check_required`；提问只接受非空字符串 `answer`。`self_check_required=True` 只对策略回复有效，表示该请求需要 Agent 先完成自检。错类型、错误字段或额外字段抛出 `InvalidArgumentError`，不会消费尚未结束的请求。
 不存在、已回复、已超时或已关闭的 ID 抛出 `InteractionRequestClosedError`；宿主可展示“提示已过期”。
 有效 `reply_to_request()` 返回即表示回复已接收，不再为同一请求发送 `request_closed`。
 同一 ID 最多接受一次回复；迟到回复不会排队、丢弃、重新放回或影响后续请求。

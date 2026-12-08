@@ -94,6 +94,7 @@ class SingleToolExecutor:
 				arguments=deepcopy(arguments),
 				error="Tool has no execute function",
 				success=False,
+				error_code="tool.execution_failed",
 			)
 		if tool_def.on_call is not None:
 			await tool_def.on_call(deepcopy(arguments))
@@ -105,6 +106,7 @@ class SingleToolExecutor:
 				arguments=deepcopy(arguments),
 				error=validation_error,
 				success=False,
+				error_code="tool.invalid_arguments",
 			)
 		max_retries = self.retry_policy.max_retries(tool_def)
 		result: ToolResult | None = None
@@ -159,6 +161,16 @@ async def execute_tool(
 	return await SingleToolExecutor().execute(tool_def, arguments, tool_call_id, context)
 
 
+def _timeout_result(result: ToolResult, tool_def: ToolDefinition, started: float) -> ToolResult:
+	return replace(
+		result,
+		error=f"Tool execution timeout ({tool_def.timeout}s)",
+		success=False,
+		duration_ms=int((time.time() - started) * 1000),
+		error_code="tool.call_timeout",
+	)
+
+
 async def _execute_once(
 	tool_def: ToolDefinition,
 	arguments: dict[str, Any],
@@ -174,29 +186,29 @@ async def _execute_once(
 	except asyncio.CancelledError:
 		raise
 	except ToolExecutionTimeout:
-		return replace(
-			result,
-			error=f"Tool execution timeout ({tool_def.timeout}s)",
-			success=False,
-			duration_ms=int((time.time() - start) * 1000),
-		)
+		return _timeout_result(result, tool_def, start)
 	except (CorrectableToolError, ValidationError) as e:
 		logger.exception(f"Tool execution failed: {tool_def.name}")
-		return replace(result, error=str(e), success=False, duration_ms=int((time.time() - start) * 1000))
+		return replace(
+			result,
+			error=str(e),
+			success=False,
+			duration_ms=int((time.time() - start) * 1000),
+			error_code="tool.execution_failed",
+		)
 	# English: ToolOutput is a hard plugin contract. 中文：ToolOutput 是插件必须遵守的硬边界。
 	if not isinstance(raw_result, ToolOutput):
 		raise TypeError(f"工具必须返回 ToolOutput，实际得到 {type(raw_result).__name__}")
 	if expired:
+		return replace(_timeout_result(result, tool_def, start), output=raw_result)
+	if raw_result.is_error:
 		return replace(
 			result,
 			output=raw_result,
-			error=f"Tool execution timeout ({tool_def.timeout}s)",
+			error=raw_result._content_as_str(),
 			success=False,
 			duration_ms=duration_ms,
-		)
-	if raw_result.is_error:
-		return replace(
-			result, output=raw_result, error=raw_result._content_as_str(), success=False, duration_ms=duration_ms
+			error_code=raw_result.metadata.get("error_code", "tool.execution_failed"),
 		)
 	return replace(result, output=raw_result, success=True, duration_ms=duration_ms)
 

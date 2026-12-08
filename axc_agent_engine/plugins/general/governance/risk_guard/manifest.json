@@ -2,7 +2,9 @@
   "schema_version": 1,
   "id": "risk_guard",
   "name": "风险分级",
-  "description": "Apply configured risk rules before tool execution.",
+  "name_en": "Risk guard",
+  "description": "在工具执行前应用配置的风险规则。",
+  "description_en": "Apply configured risk rules before tool execution.",
   "version": "1.0.0",
   "entrypoints": {
     "behavior": {

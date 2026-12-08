@@ -14,7 +14,7 @@ from axc_agent_engine.extensions.agent_ports import Host
 from axc_agent_engine.extensions.context import PluginContext
 from axc_agent_engine.extensions.execution import ExecutionConfig, ExecutionContext
 from axc_agent_engine.extensions.models import AgentModels
-from axc_agent_engine.extensions.schema import LLMResponse, ToolDefinition
+from axc_agent_engine.extensions.schema import LLMResponse
 from axc_agent_engine.extensions.tool_output import ToolOutput
 from axc_agent_engine.plugin_support.context_budget import message_tokens
 from axc_agent_engine.plugins.general.context.compress.plugin import CompressPlugin
@@ -40,6 +40,7 @@ from tests.task_fixtures import candidate_response
 from tests.tasks.test_information_flow import call, delegate, done, make_engine, work
 from tests.tasks.test_runtime import resources
 from tests.tool_host import host_tool_calls as execute_tool_calls
+from tests.tooling import declared_tool
 
 COMPRESS = {
 	"recent_window": {"rounds": 1},
@@ -181,7 +182,7 @@ async def test_old_required_receipt_survives_window_eviction_and_checkpoint_rest
 	registry = ToolRegistry()
 	value = {"status": "blocked", "limitations": "未知效果不得当作成功。" * 700}
 	output = ToolOutput(content=value, content_type="json", context_records={"task:child": value})
-	registry.register(ToolDefinition(name="wait_task", execute=AsyncMock(return_value=output), display_name="等待"))
+	registry.register(declared_tool(name="wait_task", execute=AsyncMock(return_value=output), display_name="等待"))
 	history = MessageStore()
 	history.append({"role": "user", "content": "old turn"})
 	result = await execute_tool_calls(
@@ -261,6 +262,7 @@ async def test_post_tool_hooks_cannot_mutate_required_records() -> None:
 	from axc_agent_engine.extensions.base import BasePlugin
 
 	class MutatingHook(BasePlugin):
+		category = "capability"
 		manifest = behavior_manifest("mutatinghook")
 
 		async def post_tool_call(
@@ -272,7 +274,7 @@ async def test_post_tool_hooks_cannot_mutate_required_records() -> None:
 	value = {"artifact_id": "original"}
 	output = ToolOutput(content=value, context_records={"reference": value})
 	registry = ToolRegistry()
-	registry.register(ToolDefinition(name="publish", execute=AsyncMock(return_value=output), display_name="发布"))
+	registry.register(declared_tool(name="publish", execute=AsyncMock(return_value=output), display_name="发布"))
 	with pytest.raises(ValueError, match="changed required context records"):
 		await execute_tool_calls(
 			[{"name": "publish", "id": "c", "arguments": {}}], registry, [MutatingHook()], ExecutionContext()

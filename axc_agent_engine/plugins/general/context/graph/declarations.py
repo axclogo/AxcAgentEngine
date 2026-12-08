@@ -6,99 +6,194 @@ TOOL_DECLARATIONS = (
 	ToolDeclaration(
 		"graph_search",
 		"搜索知识图谱",
+		"Search knowledge graph",
 		"graph_read",
 		"safe",
-		description=(
-			"Search the configured knowledge graph for matching entities and relations. Returns matching records."
-		),
+		description="Search the configured knowledge graph for matching entities and relations.",
+		parameters={
+			"type": "object",
+			"properties": {
+				"query": {"type": "string", "description": "Search query"},
+				"depth": {"type": "integer", "description": "Relation depth", "default": 1},
+				"limit": {"type": "integer", "description": "Maximum entities", "default": 20},
+			},
+			"required": ["query"],
+		},
+		invocation="agent",
+		availability=None,
 	),
 	ToolDeclaration(
 		"graph_upsert_entity",
 		"更新图谱实体",
+		"Upsert graph entity",
 		"graph_write",
 		"moderate",
-		description=(
-			"Create or update a graph entity using the supplied name, type, aliases and metadata. Returns the "
-			"persisted entity."
-		),
+		description="Create or update a graph entity using the supplied name, type, aliases and metadata.",
+		parameters={
+			"type": "object",
+			"properties": {
+				"name": {"type": "string", "description": "Entity name"},
+				"entity_type": {"type": "string", "description": "Entity type", "default": "concept"},
+				"description": {"type": "string", "description": "Entity description", "default": ""},
+				"aliases": {"type": "array", "items": {"type": "string"}, "description": "Aliases"},
+				"metadata": {"type": "object", "description": "Optional metadata", "default": {}},
+			},
+			"required": ["name"],
+		},
+		invocation="agent",
+		availability=None,
 	),
 	ToolDeclaration(
 		"graph_upsert_relation",
 		"更新图谱关系",
+		"Upsert graph relation",
 		"graph_write",
 		"moderate",
-		description="Create or update a relation between graph entities. Returns the persisted relation.",
+		description="Create or update a relation between graph entities.",
+		parameters={
+			"type": "object",
+			"properties": {
+				"source": {"type": "string", "description": "Source entity name"},
+				"target": {"type": "string", "description": "Target entity name"},
+				"relation_type": {"type": "string", "description": "Relation type", "default": "RELATED_TO"},
+				"description": {"type": "string", "description": "Relation description", "default": ""},
+				"metadata": {"type": "object", "description": "Optional metadata", "default": {}},
+			},
+			"required": ["source", "target"],
+		},
+		invocation="agent",
+		availability=None,
 	),
 	ToolDeclaration(
 		"graph_get_entity",
 		"读取图谱实体",
+		"Read graph entity",
 		"graph_read",
 		"safe",
-		description="Read a graph entity by its identifier. Returns its stored fields and requested metadata.",
+		description="Read a graph entity by its identifier.",
+		parameters={
+			"type": "object",
+			"properties": {"entity_id": {"type": "string", "description": "Entity ID"}},
+			"required": ["entity_id"],
+		},
+		invocation="agent",
+		availability=None,
 	),
 	ToolDeclaration(
 		"graph_get_relation",
 		"读取图谱关系",
+		"Read graph relation",
 		"graph_read",
 		"safe",
-		description="Read a graph relation by its identifier. Returns its stored fields and requested metadata.",
+		description="Read a graph relation by its identifier.",
+		parameters={
+			"type": "object",
+			"properties": {"relation_id": {"type": "string", "description": "Relation ID"}},
+			"required": ["relation_id"],
+		},
+		invocation="agent",
+		availability=None,
 	),
 	ToolDeclaration(
 		"graph_list_entities",
 		"列出图谱实体",
+		"List graph entities",
 		"graph_read",
 		"safe",
 		description="List graph entities matching the supplied filters and pagination limits.",
+		parameters={
+			"type": "object",
+			"properties": {
+				"limit": {"type": "integer", "description": "Maximum results", "default": 20},
+				"offset": {"type": "integer", "description": "Result offset", "default": 0},
+			},
+		},
+		invocation="agent",
+		availability=None,
 	),
 	ToolDeclaration(
 		"graph_delete_entity",
 		"删除图谱实体",
+		"Delete graph entity",
 		"graph_delete",
 		"dangerous",
-		description=(
-			"Delete a graph entity by its identifier under the host permission policy. Returns the deletion outcome."
-		),
+		description="Delete a graph entity by its identifier under the host permission policy.",
+		parameters={
+			"type": "object",
+			"properties": {"entity_id": {"type": "string", "description": "Entity ID"}},
+			"required": ["entity_id"],
+		},
+		invocation="agent",
+		availability=None,
 	),
 	ToolDeclaration(
 		"graph_list_relations",
 		"列出图谱关系",
+		"List graph relations",
 		"graph_read",
 		"safe",
 		description="List graph relations matching the supplied filters and pagination limits.",
+		parameters={
+			"type": "object",
+			"properties": {
+				"entity_id": {"type": "string", "description": "Optional entity ID"},
+				"limit": {"type": "integer", "description": "Maximum results", "default": 20},
+				"offset": {"type": "integer", "description": "Result offset", "default": 0},
+			},
+		},
+		invocation="agent",
+		availability=None,
 	),
 	ToolDeclaration(
 		"graph_delete_relation",
 		"删除图谱关系",
+		"Delete graph relation",
 		"graph_delete",
 		"dangerous",
-		description=(
-			"Delete a graph relation by its identifier under the host permission policy. Returns the deletion outcome."
-		),
+		description="Delete a graph relation by its identifier under the host permission policy.",
+		parameters={
+			"type": "object",
+			"properties": {"relation_id": {"type": "string", "description": "Relation ID"}},
+			"required": ["relation_id"],
+		},
+		invocation="agent",
+		availability=None,
 	),
 	ToolDeclaration(
 		"graph_status",
 		"查看图谱状态",
+		"Show graph status",
 		"graph_read",
 		"safe",
-		description=(
-			"Return graph configuration, available storage status and source information without modifying records."
-		),
+		description="Return graph configuration, storage status and source information.",
+		parameters={"type": "object", "properties": {}},
+		invocation="agent",
+		availability=None,
 	),
 	ToolDeclaration(
 		"graph_reload_sources",
 		"重新加载图谱数据源",
+		"Reload graph sources",
 		"graph_write",
 		"moderate",
-		description=(
-			"Reload configured graph sources into the graph store. Returns the reload outcome and source statistics."
-		),
+		description="Reload configured graph sources into the graph store.",
+		parameters={
+			"type": "object",
+			"properties": {"clear_existing": {"type": "boolean", "default": False}},
+		},
+		invocation="agent",
+		availability=None,
 	),
 	ToolDeclaration(
 		"graph_export",
 		"导出知识图谱",
+		"Export knowledge graph",
 		"graph_read",
 		"safe",
-		description="Export graph records in the requested supported representation. Returns the export payload.",
+		description="Export graph records in the requested supported representation.",
+		parameters={"type": "object", "properties": {}},
+		invocation="agent",
+		availability=None,
 	),
 )
 
@@ -107,6 +202,3 @@ CAPABILITY_DECLARATIONS = (
 	CapabilityDeclaration("graph_read", "safe"),
 	CapabilityDeclaration("graph_write", "moderate"),
 )
-
-TOOL_DISPLAY_NAMES = {tool.name: tool.display_name for tool in TOOL_DECLARATIONS}
-TOOL_DESCRIPTIONS = {tool.name: tool.description for tool in TOOL_DECLARATIONS}

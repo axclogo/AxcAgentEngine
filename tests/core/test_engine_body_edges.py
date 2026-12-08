@@ -5,7 +5,6 @@ import pytest
 
 from axc_agent_engine.extensions.errors import ExecutionTimeoutError
 from axc_agent_engine.extensions.run_request import RunOptions
-from axc_agent_engine.extensions.schema import ToolDefinition
 from axc_agent_engine.host import SchemaError
 from tests.manifests import behavior_manifest
 
@@ -47,6 +46,7 @@ from axc_agent_engine.plugins.runtime.tool_runtime.tools.orchestrator import _ef
 from axc_agent_engine.plugins.runtime.tool_runtime.tools.registry import ToolRegistry
 from axc_agent_engine.plugins.runtime.tool_runtime.tools.runtime import tool_runtime
 from tests.models import scripted_text_model
+from tests.tooling import declared_tool
 
 
 def test_run_context_factory_and_options_copy_boundaries():
@@ -189,6 +189,7 @@ def test_message_store_prompt_and_plugin_context_edges():
 @pytest.mark.asyncio
 async def test_plugin_manager_strict_pre_tool_decision_and_failure_hook_details():
 	class DecisionPlugin(BasePlugin):
+		category = "capability"
 		manifest = behavior_manifest("decision")
 
 		async def pre_tool_call(self, ctx, tool_name, arguments):
@@ -200,6 +201,7 @@ async def test_plugin_manager_strict_pre_tool_decision_and_failure_hook_details(
 	assert decision.details == {"kind": "test"}
 
 	class BadArgsPlugin(BasePlugin):
+		category = "capability"
 		manifest = behavior_manifest("bad_args")
 
 		async def pre_tool_call(self, ctx, tool_name, arguments):
@@ -255,11 +257,11 @@ async def test_sandbox_local_rejects_missing_command_and_timeout_cleanup(tmp_pat
 
 @pytest.mark.asyncio
 async def test_tool_executor_validation_retry_timeout_and_contract(monkeypatch):
-	missing_execute = ToolDefinition(name="missing", display_name="测试工具")
+	missing_execute = declared_tool(name="missing", display_name="测试工具")
 	result = await execute_tool(missing_execute, {}, "tc")
 	assert not result.success and "no execute" in result.error
 
-	strict = ToolDefinition(
+	strict = declared_tool(
 		name="strict",
 		parameters={"type": "object", "properties": {"n": {"type": "integer", "minimum": 2, "maximum": 3}}},
 		execute=lambda args, ctx: ToolOutput.text("ok"),
@@ -281,7 +283,7 @@ async def test_tool_executor_validation_retry_timeout_and_contract(monkeypatch):
 		return None
 
 	monkeypatch.setattr("axc_agent_engine.plugins.runtime.tool_runtime.tools.executor.asyncio.sleep", no_sleep)
-	retry_tool = ToolDefinition(name="retry", is_read_only=True, execute=flaky, display_name="测试工具")
+	retry_tool = declared_tool(name="retry", is_read_only=True, execute=flaky, display_name="测试工具")
 	assert (await execute_tool(retry_tool, {}, "tc")).success is True
 	assert calls == 2
 
@@ -289,15 +291,13 @@ async def test_tool_executor_validation_retry_timeout_and_contract(monkeypatch):
 		return "bad"
 
 	with pytest.raises(TypeError, match="ToolOutput"):
-		await execute_tool(ToolDefinition(name="contract", execute=bad_contract, display_name="测试工具"), {}, "tc")
+		await execute_tool(declared_tool(name="contract", execute=bad_contract, display_name="测试工具"), {}, "tc")
 
 	async def timeout(args, ctx):
 		raise TimeoutError()
 
 	with pytest.raises(TimeoutError):
-		await execute_tool(
-			ToolDefinition(name="timeout", execute=timeout, timeout=3, display_name="测试工具"), {}, "tc"
-		)
+		await execute_tool(declared_tool(name="timeout", execute=timeout, timeout=3, display_name="测试工具"), {}, "tc")
 
 
 def test_tool_name_mapping_error_and_clear_paths():
@@ -316,7 +316,7 @@ def test_tool_orchestration_timeout_helpers():
 	ctx.runtime.step_timeout = 3
 	registry = ToolRegistry()
 	registry.register(
-		ToolDefinition(name="wait_task", execute=lambda args, ctx: ToolOutput.text("ok"), display_name="测试工具")
+		declared_tool(name="wait_task", execute=lambda args, ctx: ToolOutput.text("ok"), display_name="测试工具")
 	)
 	runtime = tool_runtime(
 		{"name": "wait_task", "arguments": {"task_id": "child", "timeout_seconds": 10}, "id": "tc"}, ctx, registry
@@ -384,6 +384,7 @@ async def test_por_graph_runtime_surfaces_graph_errors(monkeypatch):
 @pytest.mark.parametrize("structured", [True, False])
 async def test_text_false_cannot_authorize_a_tool(structured):
 	class Guard(BasePlugin):
+		category = "capability"
 		manifest = behavior_manifest("guard")
 
 		async def pre_tool_call(self, ctx, tool_name, arguments):
@@ -395,6 +396,7 @@ async def test_text_false_cannot_authorize_a_tool(structured):
 
 async def test_transform_and_stop_reject_invalid_plugin_results():
 	class InvalidPlugin(BasePlugin):
+		category = "capability"
 		manifest = behavior_manifest("invalid")
 
 		async def transform_messages(self, messages, ctx, current_message):

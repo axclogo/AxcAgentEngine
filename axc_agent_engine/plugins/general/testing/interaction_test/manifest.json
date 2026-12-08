@@ -1,8 +1,10 @@
 {
   "schema_version": 1,
   "id": "interaction_test",
-  "name": "Interaction Testing",
-  "description": "Interaction Testing services; host-owned resources and explicit activation.",
+  "name": "交互测试",
+  "name_en": "Interaction testing",
+  "description": "提供交互测试服务；资源归宿主，必须显式激活。",
+  "description_en": "Interaction testing services with host-owned resources and explicit activation.",
   "version": "1.0.0",
   "entrypoints": {
     "runtime": {

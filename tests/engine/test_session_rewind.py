@@ -16,6 +16,7 @@ from axc_agent_engine.adapters.storage.in_memory import InMemoryMessagePersisten
 from axc_agent_engine.extensions.base import BasePlugin
 from axc_agent_engine.extensions.checkpoint import Checkpoint
 from axc_agent_engine.extensions.config_schema import config_schema
+from axc_agent_engine.extensions.declarations import ToolDeclaration
 from axc_agent_engine.extensions.errors import (
 	HostActionRequiredError,
 	NotFoundError,
@@ -24,7 +25,14 @@ from axc_agent_engine.extensions.errors import (
 from axc_agent_engine.extensions.host import HostServices
 from axc_agent_engine.extensions.models import AgentModels
 from axc_agent_engine.extensions.run_request import RunOptions
-from axc_agent_engine.extensions.schema import LLMMessage, LLMResponse, LLMStreamChunk, LLMUsage, ToolDefinition
+from axc_agent_engine.extensions.schema import (
+	LLMMessage,
+	LLMResponse,
+	LLMStreamChunk,
+	LLMUsage,
+	ToolDefinition,
+	ToolExecution,
+)
 from axc_agent_engine.extensions.tool_names import ToolNameMappingConfig
 from axc_agent_engine.extensions.tool_output import ToolOutput
 from axc_agent_engine.host import fork_failure_of
@@ -80,21 +88,34 @@ class BlockingProvider(ScriptedProvider):
 
 
 class EchoPlugin(BasePlugin):
+	category = "capability"
 	manifest = behavior_manifest("echo")
-	config_schema = config_schema("echo", "Echo", "Echo tool for tests.", [])
+	config_schema = config_schema([])
+	tool_declarations = (
+		ToolDeclaration(
+			"echo",
+			"测试工具",
+			"Echo",
+			description="Echo a tool result.",
+			parameters={"type": "object", "properties": {}},
+			invocation="agent",
+			availability=None,
+		),
+	)
 
 	def get_tools(self) -> list[ToolDefinition]:
 		async def echo(args, context):
 			return ToolOutput.text("tool-result")
 
 		return [
-			ToolDefinition(name="echo", description="echo", execute=echo, is_read_only=True, display_name="测试工具")
+			ToolDefinition.from_declaration(self.tool_declarations[0], ToolExecution(execute=echo, is_read_only=True))
 		]
 
 
 class RewindProbe(BasePlugin):
+	category = "capability"
 	manifest = behavior_manifest("rewind_probe")
-	config_schema = config_schema("rewind_probe", "Rewind probe", "Records rewind calls.", [])
+	config_schema = config_schema([])
 	calls: ClassVar[list[tuple[str, str, str]]] = []
 
 	async def on_session_rewind(self, agent_name: str, session_id: str, before_run_id: str) -> None:

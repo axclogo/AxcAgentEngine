@@ -2,7 +2,6 @@
 
 import asyncio
 import logging
-from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -22,6 +21,7 @@ logger = logging.getLogger(__name__)
 class RiskGuardPlugin(BasePlugin):
 	"""Escalate per-call risk and reject blocked calls. 提升单次调用风险并拒绝 blocked 调用。"""
 
+	category = "capability"
 	manifest = load_manifest(Path(__file__).with_name("manifest.json"), entrypoint="behavior")
 	priority = 7
 	config_schema = RISK_GUARD_CONFIG_SCHEMA
@@ -38,8 +38,7 @@ class RiskGuardPlugin(BasePlugin):
 		invocation = metadata["runtime"]
 		tool = invocation.tool_def
 		risk = self._rule_engine.classify(tool_name, arguments, tool.risk_level if tool else "safe").level
-		if tool is not None:
-			invocation.tool_def = replace(tool, risk_level=risk.value)
+		invocation.risk_level = risk.value
 		metadata["risk_level"] = risk.value
 		if risk == RiskLevel.BLOCKED:
 			logger.warning(f"[risk_guard] Blocked tool: {tool_name}")

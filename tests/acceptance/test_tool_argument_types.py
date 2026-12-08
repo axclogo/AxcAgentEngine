@@ -1,12 +1,14 @@
 """Model argument repair before actual writes. 模型参数纠正后才允许实际写入。"""
 
 import json
-from typing import ClassVar
+from dataclasses import replace
 
 import pytest
 
 from axc_agent_engine.extensions.base import BasePlugin
-from axc_agent_engine.extensions.schema import ToolDefinition
+from axc_agent_engine.extensions.config_schema import config_schema
+from axc_agent_engine.extensions.declarations import ToolDeclaration
+from axc_agent_engine.extensions.schema import ToolExecution
 from axc_agent_engine.extensions.tool_output import ToolOutput
 from axc_agent_engine.host import (
 	AgentModels,
@@ -22,26 +24,33 @@ from tests.manifests import behavior_manifest
 
 
 class AmountWriter(BasePlugin):
+	category = "capability"
 	manifest = behavior_manifest("amount_writer")
-	config_schema: ClassVar = {"type": "object", "properties": {"enabled": {"type": "boolean"}}}
+	config_schema = config_schema([])
+	required_resources = ("output", "parameter_type")
 
 	def initialize(self, config, plugin_ctx):
 		self.path = plugin_ctx.resources.require("output")
 		self.parameter_type = plugin_ctx.resources.require("parameter_type")
-
-	def get_tools(self):
-		return [
-			ToolDefinition(
-				name="write_amount",
-				display_name="Write amount",
-				execute=self.write,
+		amount_schema = self.parameter_type if isinstance(self.parameter_type, bool) else {"type": self.parameter_type}
+		self._declared_tools = (
+			ToolDeclaration(
+				"write_amount",
+				"Write amount",
+				"Write amount",
+				description="Write one numeric amount.",
 				parameters={
 					"type": "object",
-					"properties": {"amount": {"type": self.parameter_type}},
+					"properties": {"amount": amount_schema},
 					"required": ["amount"],
 				},
-			)
-		]
+				invocation="agent",
+				availability=None,
+			),
+		)
+
+	def get_tools(self):
+		return [self._tool_definition("write_amount", ToolExecution(execute=self.write))]
 
 	async def write(self, arguments, context):
 		with self.path.open("a") as output:
@@ -147,13 +156,13 @@ async def test_explicit_nullable_schema_permits_null_write(tmp_path, parameter_t
 
 @pytest.mark.parametrize("parameter_type", ["custom_type", ["number", "custom_type"], ["null", "unknown"], []])
 async def test_invalid_declared_type_fails_before_any_write(tmp_path, parameter_type):
-	from axc_agent_engine.host import SchemaError
+	from axc_agent_engine.host import PluginInitError
 
 	host, template = create_writer(tmp_path, parameter_type)
 	path = tmp_path / "amounts.txt"
 	model = RepairingModel(None if parameter_type == ["null", "unknown"] else 3, path)
 	try:
-		with pytest.raises(SchemaError, match="Invalid tool parameter schema"):
+		with pytest.raises(PluginInitError, match="参数 JSON Schema 非法"):
 			await template.instantiate(models=AgentModels(default=model))
 		assert model.calls == 0
 		assert not path.exists()
@@ -162,21 +171,29 @@ async def test_invalid_declared_type_fails_before_any_write(tmp_path, parameter_
 
 
 class OptionalUnitWriter(AmountWriter):
-	def get_tools(self):
-		tools = super().get_tools()
-		tools[0].parameters["properties"] = {"amount": {"type": "number"}, "unit": {"type": self.parameter_type}}
-		return tools
+	def initialize(self, config, plugin_ctx):
+		super().initialize(config, plugin_ctx)
+		self._declared_tools = tuple(
+			replace(
+				item,
+				parameters={
+					**item.parameters,
+					"properties": {"amount": {"type": "number"}, "unit": {"type": self.parameter_type}},
+				},
+			)
+			for item in self._declared_tools
+		)
 
 
 @pytest.mark.parametrize("invalid_type", ["str", ["string", "unknown"], []])
 async def test_invalid_optional_type_rejected_before_model_and_corrected_registration_can_run(tmp_path, invalid_type):
-	from axc_agent_engine.host import SchemaError
+	from axc_agent_engine.host import PluginInitError
 
 	host, template = create_writer(tmp_path, invalid_type, OptionalUnitWriter)
 	path = tmp_path / "amounts.txt"
 	model = RepairingModel(True, path)
 	try:
-		with pytest.raises(SchemaError, match="Invalid tool parameter schema"):
+		with pytest.raises(PluginInitError, match="参数 JSON Schema 非法"):
 			await template.instantiate(models=AgentModels(default=model))
 		assert model.calls == 0
 		assert host.find_agent("writer") is None
@@ -189,10 +206,24 @@ async def test_invalid_optional_type_rejected_before_model_and_corrected_registr
 
 
 class EnumWriter(AmountWriter):
-	def get_tools(self):
-		tools = super().get_tools()
-		tools[0].parameters["properties"]["amount"] = {"enum": self.parameter_type}
-		return tools
+	def initialize(self, config, plugin_ctx):
+		self.path = plugin_ctx.resources.require("output")
+		self.parameter_type = plugin_ctx.resources.require("parameter_type")
+		self._declared_tools = (
+			ToolDeclaration(
+				"write_amount",
+				"Write amount",
+				"Write amount",
+				description="Write one numeric amount.",
+				parameters={
+					"type": "object",
+					"properties": {"amount": {"enum": self.parameter_type}},
+					"required": ["amount"],
+				},
+				invocation="agent",
+				availability=None,
+			),
+		)
 
 
 @pytest.mark.parametrize("selection", [([1], True, 1), ([True], 1, True), ([0], False, 0)])

@@ -122,7 +122,9 @@ def _write_package(root, relative, identifier):
 				"schema_version": 1,
 				"id": identifier,
 				"name": identifier,
-				"description": "test package",
+				"name_en": identifier,
+				"description": "测试插件包。",
+				"description_en": "test package",
 				"version": "1.0.0",
 				"entrypoints": {
 					"behavior": {

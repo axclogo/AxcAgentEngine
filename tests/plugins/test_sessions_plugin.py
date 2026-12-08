@@ -7,7 +7,7 @@ import pytest
 from axc_agent_engine.extensions.context import PluginContext
 from axc_agent_engine.extensions.errors import ConfigError, ExecutionCancelledError
 from axc_agent_engine.extensions.execution import ExecutionContext, ExecutionState
-from axc_agent_engine.extensions.resources import ResourceRegistry
+from axc_agent_engine.extensions.resources import ResourceNotFoundError, ResourceRegistry
 from axc_agent_engine.plugins.general.coordination.sessions import SessionsPlugin
 from axc_agent_engine.plugins.general.coordination.sessions.host import SessionMessage
 from axc_agent_engine.plugins.runtime.agent_runtime.registry import PluginRegistry
@@ -83,11 +83,9 @@ def test_invalid_config_fails(config: dict) -> None:
 		make_plugin(FakeSessionService(), **config)
 
 
-async def test_missing_service_is_explicit() -> None:
-	plugin = make_plugin()
-	result = await call_tool(plugin, "session_list", {}, make_ctx())
-	assert result.is_error
-	assert "sessions.service" in result.content
+def test_missing_service_fails_initialization() -> None:
+	with pytest.raises(ResourceNotFoundError, match="sessions.service"):
+		make_plugin()
 
 
 async def test_missing_caller_identity_raises() -> None:
@@ -287,19 +285,10 @@ def test_config_schema_is_registered() -> None:
 	assert fields["max_wakeups"].default == 100
 
 
-async def test_missing_service_is_explicit_for_every_tool() -> None:
-	cases = [
-		("session_read", {"session_id": "s2"}),
-		("session_send", {"session_id": "s2", "text": "x"}),
-		("session_stop", {"session_id": "s2"}),
-		("session_create", {"agent_name": "agent-a", "text": "x"}),
-		("session_watch", {"session_id": "s2"}),
-	]
-	plugin = make_plugin()
-	for name, args in cases:
-		result = await call_tool(plugin, name, args, make_ctx())
-		assert result.is_error
-		assert "sessions.service" in result.content
+def test_required_service_is_declared() -> None:
+	registry = PluginRegistry()
+	registry.register_plugin(SessionsPlugin)
+	assert registry.get_plugin_declaration("sessions").required_resources == ("sessions.service",)
 
 
 async def test_execution_context_is_required() -> None:

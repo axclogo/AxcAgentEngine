@@ -19,6 +19,7 @@ from axc_agent_engine.extensions.resources import ResourceRegistry
 from axc_agent_engine.extensions.run_request import RunCancellation, RunOptions, SendMessageStatus
 from axc_agent_engine.extensions.schema import AgentConfig, LLMMessage
 from axc_agent_engine.extensions.session import RewindResult, Session
+from axc_agent_engine.extensions.tool_call import ToolCallOptions, ToolCallResult
 from axc_agent_engine.extensions.tool_output import ToolOutput
 from axc_agent_engine.kernel import Scope
 
@@ -40,6 +41,10 @@ class Agent(Protocol):
 	def tools(self) -> ToolCatalog: ...
 
 	def inspect(self) -> AgentDescription: ...
+
+	async def call_tool(
+		self, name: str, arguments: dict, *, options: ToolCallOptions | None = None
+	) -> ToolCallResult: ...
 
 	async def run(
 		self, input: str | list[LLMMessage], *, session_id: str | None = None, options: RunOptions | None = None
@@ -178,6 +183,17 @@ class Host(Protocol):
 	def find_agent(self, name: str) -> Agent | None: ...
 
 	def list_agents(self) -> list[Agent]: ...
+
+	async def call_tool(
+		self,
+		plugin: str,
+		name: str,
+		arguments: dict,
+		*,
+		config: dict,
+		workspace: str,
+		options: ToolCallOptions | None = None,
+	) -> ToolCallResult: ...
 
 	def is_run_active(self, run_id: str) -> bool: ...
 

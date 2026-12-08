@@ -6,7 +6,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
 from axc_agent_engine.extensions.declarations import CapabilityDeclaration, ToolDeclaration
-from axc_agent_engine.extensions.schema import ToolDefinition
+from axc_agent_engine.extensions.schema import ToolDefinition, ToolExecution
 from axc_agent_engine.extensions.tool_output import ToolOutput
 
 from .contracts import MediaRecipe
@@ -38,19 +38,65 @@ DECLARATIONS = tuple(
 	ToolDeclaration(
 		f"media_workflow_{name}",
 		title,
+		title_en,
 		description=description,
 		capability=f"media_workflow_{'read' if read else 'write'}",
 		risk_level="safe" if read else "moderate",
+		parameters=model.model_json_schema(),
+		invocation="agent",
+		availability=None,
 		produces_file_changes=not read,
 	)
-	for name, title, description, read in (
-		("save", "Save recipe", "保存校验后的无环媒体配方新版本，不改变已有执行", False),
-		("recipe", "Read recipe", "读取媒体配方的指定版本", True),
-		("start", "Instantiate recipe", "绑定可替换输入并创建固定版本执行，不授权生成费用", False),
-		("read", "Read media workflow", "读取固定输入、原作业编号、已完成步骤与输出哈希", True),
-		("pending_request", "Pending authorization", "读取需要宿主授权的精确生成请求", True),
-		("advance", "Advance media workflow", "有限推进一次媒体加工或核对原生成作业，复用已完成产物", False),
-		("cancel", "Cancel media workflow", "停止当前操作并取消已绑定生成作业，保留现有产物", False),
+	for name, title, title_en, description, read, model in (
+		(
+			"save",
+			"保存配方",
+			"Save recipe",
+			"Save a validated acyclic media recipe as a new version.",
+			False,
+			SaveRecipe,
+		),
+		("recipe", "读取配方", "Read recipe", "Read the requested media recipe revision.", True, RecipeIdentity),
+		(
+			"start",
+			"实例化配方",
+			"Instantiate recipe",
+			"Bind replaceable inputs and create a fixed-version run without authorizing generation costs.",
+			False,
+			StartRecipe,
+		),
+		(
+			"read",
+			"读取媒体工作流",
+			"Read media workflow",
+			"Read fixed inputs, original job IDs, completed steps and output hashes.",
+			True,
+			RunIdentity,
+		),
+		(
+			"pending_request",
+			"待授权请求",
+			"Pending authorization",
+			"Read the exact generation request that needs host authorization.",
+			True,
+			RunIdentity,
+		),
+		(
+			"advance",
+			"推进媒体工作流",
+			"Advance media workflow",
+			"Advance one processing or reconciliation step while reusing completed outputs.",
+			False,
+			RunIdentity,
+		),
+		(
+			"cancel",
+			"取消媒体工作流",
+			"Cancel media workflow",
+			"Stop the current operation and cancel bound generation jobs while retaining outputs.",
+			False,
+			RunIdentity,
+		),
 	)
 )
 CAPABILITIES = (
@@ -85,16 +131,13 @@ def tools(service):
 		(service.cancel, RunIdentity, True),
 	)
 	return [
-		ToolDefinition(
-			name=item.name,
-			display_name=item.display_name,
-			description=item.description,
-			parameters=model.model_json_schema(),
-			execute=handler(operation, model, asynchronous),
-			is_read_only=item.risk_level == "safe",
-			capability=item.capability,
-			risk_level=item.risk_level,
-			timeout=360,
+		ToolDefinition.from_declaration(
+			item,
+			ToolExecution(
+				execute=handler(operation, model, asynchronous),
+				is_read_only=item.risk_level == "safe",
+				timeout=360,
+			),
 		)
 		for item, (operation, model, asynchronous) in zip(DECLARATIONS, bindings, strict=True)
 	]

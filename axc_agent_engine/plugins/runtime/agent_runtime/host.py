@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Iterator
 from contextlib import contextmanager
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from pathlib import Path
 from sys import exception
 from typing import TYPE_CHECKING, Any
@@ -29,10 +29,11 @@ from axc_agent_engine.extensions.errors import (
 	StateConflictError,
 )
 from axc_agent_engine.extensions.events import Event
-from axc_agent_engine.extensions.execution import ExecutionServices
+from axc_agent_engine.extensions.execution import ExecutionConfig, ExecutionContext, ExecutionServices
 from axc_agent_engine.extensions.host import ConcurrencyConfig, HostServices
 from axc_agent_engine.extensions.model_provider import LLMProvider
 from axc_agent_engine.extensions.models import AgentModels
+from axc_agent_engine.extensions.policy import CapabilityPolicyEvaluator
 from axc_agent_engine.extensions.registry import PluginRegistryPort
 from axc_agent_engine.extensions.resources import ResourceRegistry, ensure_resource_registry
 from axc_agent_engine.extensions.run_context import dict_or_empty
@@ -45,17 +46,30 @@ from axc_agent_engine.extensions.runtime_services import (
 	TOOL_REGISTRY_FACTORY,
 )
 from axc_agent_engine.extensions.schema import AgentConfig
+from axc_agent_engine.extensions.tool_call import ToolCallOptions, ToolCallResult
 from axc_agent_engine.extensions.tool_names import ToolNameMappingConfig
 from axc_agent_engine.kernel import Kernel, Plugin, Scope, load_manifest
 from axc_agent_engine.plugin_support.concurrency import ExecutionLimiter
 from axc_agent_engine.plugins.runtime.agent_runtime.config_validation import strategy_configs, validate_agent_config
 from axc_agent_engine.plugins.runtime.agent_runtime.input import PassthroughInputProvider
 from axc_agent_engine.plugins.runtime.agent_runtime.loader import PluginCleanup, initialized_plugins
+from axc_agent_engine.plugins.runtime.agent_runtime.plugin_manager import PluginManager
 from axc_agent_engine.plugins.runtime.agent_runtime.registry import PluginRegistry
+from axc_agent_engine.plugins.runtime.agent_runtime.runtime.manual import ManualToolExecution, execute_manual_tool
 from axc_agent_engine.plugins.runtime.agent_runtime.runtime.run_control import RunControlRegistry
 
 if TYPE_CHECKING:
 	from axc_agent_engine.plugins.runtime.task_runtime.contracts import TaskRuntime
+
+
+@dataclass(frozen=True)
+class _StandaloneToolCall:
+	plugin: str
+	name: str
+	arguments: dict
+	config: dict
+	workspace: str
+	options: ToolCallOptions | None
 
 
 class AgentConfigLoader:
@@ -116,6 +130,7 @@ class Host:
 		self._close_task: asyncio.Task | None = None
 		self._pending_plugin_closes: set[PluginCleanup] = set()
 		self._pending_scopes: set[Scope] = set()
+		self._standalone_calls: set[asyncio.Task] = set()
 		self._bind_kernel(kernel)
 
 	def _bind_kernel(self, kernel: Kernel) -> None:
@@ -273,6 +288,110 @@ class Host:
 	def list_agents(self) -> list[Agent]:
 		return list(self._agents.values())
 
+	async def call_tool(
+		self,
+		plugin: str,
+		name: str,
+		arguments: dict,
+		*,
+		config: dict,
+		workspace: str,
+		options: ToolCallOptions | None = None,
+	) -> ToolCallResult:
+		"""Invoke one standalone tool without constructing an Agent. 不构造 Agent，调用一个 standalone 工具。"""
+		if self._closed:
+			raise StateConflictError("Host is closed")
+		require_identifier(plugin, "plugin")
+		require_identifier(name, "tool name")
+		require_text(workspace, "workspace")
+		if not isinstance(config, dict):
+			raise InvalidArgumentError("config must be a dictionary")
+		if options is not None and not isinstance(options, ToolCallOptions):
+			raise InvalidArgumentError("options must be ToolCallOptions or None")
+		self._require_standalone_tool(plugin, name)
+		call = _StandaloneToolCall(plugin, name, arguments, self._standalone_config(config), workspace, options)
+		task = asyncio.create_task(self._call_standalone(call))
+		self._standalone_calls.add(task)
+		task.add_done_callback(self._standalone_calls.discard)
+		return await task
+
+	def _require_standalone_tool(self, plugin: str, name: str) -> None:
+		declaration = self._plugin_registry.get_plugin_declaration(plugin)
+		tool = next((item for item in declaration.tools if item.name == name), None)
+		if tool is None:
+			raise NotFoundError(f"Plugin {plugin!r} does not declare tool {name!r}")
+		if tool.invocation != "standalone":
+			raise InvalidArgumentError(f"Tool {plugin}.{name} requires an Agent")
+
+	@staticmethod
+	def _standalone_config(config: dict) -> dict:
+		if "enabled" in config and config["enabled"] is not True:
+			raise ConfigError("Standalone tool calls require an enabled plugin configuration")
+		return {"enabled": True, **config}
+
+	async def _call_standalone(self, call: _StandaloneToolCall) -> ToolCallResult:
+		registry, scope, plugin_ctx, ctx = self._standalone_context(call.workspace)
+		pending: set[PluginCleanup] = set()
+		configs = {call.plugin: call.config}
+		if call.plugin != "human_in_the_loop" and "human_in_the_loop" in self._plugin_registry:
+			configs["human_in_the_loop"] = {"enabled": True}
+		try:
+			with initialized_plugins(configs, plugin_ctx, self._plugin_registry, pending) as active:
+				pending.add(PluginCleanup(active, schedule=False))
+				manager = PluginManager(active)
+				for plugin in manager.plugins:
+					tools = plugin.get_tools()
+					plugin.validate_tools(tools)
+					registry.register_many(tools, plugin_name=plugin.name)
+				registry.freeze()
+				execution = ManualToolExecution(registry, manager, ctx, call.options, self._run_control)
+				return await execute_manual_tool(call.name, call.arguments, execution)
+		finally:
+			original = exception()
+			errors = await self._close_standalone(pending, registry, scope)
+			if errors:
+				group = [original, *errors] if original is not None else errors
+				raise BaseExceptionGroup("Standalone tool cleanup failed", group) from None
+
+	def _standalone_context(self, workspace: str) -> tuple[ToolRegistryPort, Scope, PluginContext, ExecutionContext]:
+		registry = self._kernel.require(TOOL_REGISTRY_FACTORY)()
+		scope = self._kernel.scope.child()
+		plugin_ctx = PluginContext(
+			tool_registry=registry,
+			kv_store=self._kv_store,
+			message_persistence=self._message_persistence,
+			span_store=self._span_store,
+			message_bus=self._message_bus,
+			artifact_store=self._artifact_store,
+			resources=self._resources,
+			capabilities=scope,
+			workspace=workspace,
+			agent_info=agent_info_from_runtime(workspace=workspace),
+		)
+		services = replace(self._execution_services, capabilities=scope)
+		if services.policy_evaluator is None:
+			services = replace(services, policy_evaluator=CapabilityPolicyEvaluator())
+		config = ExecutionConfig(workspace=workspace, human_in_the_loop=True, parallel_tool_calls=False)
+		ctx = ExecutionContext(config=config, services=services)
+		ctx.runtime.agent_info = plugin_ctx.agent_info
+		ctx.runtime.model_info = plugin_ctx.model_info
+		return registry, scope, plugin_ctx, ctx
+
+	@staticmethod
+	async def _close_standalone(
+		pending: set[PluginCleanup], registry: ToolRegistryPort, scope: Scope
+	) -> list[BaseException]:
+		async def close_registry() -> None:
+			registry.close()
+
+		results = await asyncio.gather(
+			*(cleanup.finish() for cleanup in tuple(pending)),
+			close_registry(),
+			scope.close(),
+			return_exceptions=True,
+		)
+		return [result for result in results if isinstance(result, BaseException)]
+
 	def is_run_active(self, run_id: str) -> bool:
 		"""Include queued runs until cleanup finishes. 从排队占用到清理完成均视为活动运行。"""
 		require_identifier(run_id, "run_id")
@@ -314,6 +433,8 @@ class Host:
 		await asyncio.shield(self._close_task)
 
 	def _stop_admission(self) -> None:
+		if asyncio.current_task() in self._standalone_calls:
+			raise StateConflictError("An active standalone tool call cannot close its own Host")
 		for agent in self._agents.values():
 			agent._check_shutdown()
 		for agent in self._agents.values():
@@ -324,10 +445,25 @@ class Host:
 		self._stop_admission()
 		operations = [self.unload_agent(name) for name in tuple(self._agents)]
 		operations.append(self._finish_plugin_closes())
+		operations.append(self._close_standalone_calls())
 		results = await asyncio.gather(*operations, return_exceptions=True)
 		errors = [error for error in results if isinstance(error, BaseException)]
 		if errors:
 			raise BaseExceptionGroup("Engine cleanup failed", errors)
+
+	async def _close_standalone_calls(self) -> None:
+		tasks = tuple(self._standalone_calls)
+		for task in tasks:
+			task.cancel()
+		if tasks:
+			results = await asyncio.gather(*tasks, return_exceptions=True)
+			errors = [
+				item
+				for item in results
+				if isinstance(item, BaseException) and not isinstance(item, asyncio.CancelledError)
+			]
+			if errors:
+				raise BaseExceptionGroup("Standalone tool cleanup failed", errors)
 
 	async def _finish_plugin_closes(self) -> None:
 		pending = tuple(self._pending_plugin_closes)

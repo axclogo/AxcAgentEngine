@@ -8,8 +8,10 @@ def make_plugin(identifier, setup, provides=(), requires=(), dependencies=()):
 		{
 			"schema_version": 1,
 			"id": "kernel_contract_fixture",
-			"name": "Kernel contract fixture",
-			"description": "Exercises service graph, ownership and failure contracts in kernel regression tests.",
+			"name": "内核契约夹具",
+			"name_en": "Kernel contract fixture",
+			"description": "用于内核回归测试的服务图、所有权和失败契约。",
+			"description_en": "Exercises service graph, ownership and failure contracts in kernel regression tests.",
 			"version": "1.0.0",
 			"entrypoints": {
 				"test": {

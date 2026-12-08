@@ -9,8 +9,9 @@ from fastapi.testclient import TestClient
 from axc_agent_engine.adapters.api.app import create_app
 from axc_agent_engine.extensions.base import BasePlugin
 from axc_agent_engine.extensions.config_schema import config_schema
+from axc_agent_engine.extensions.declarations import ToolDeclaration
 from axc_agent_engine.extensions.models import AgentModels
-from axc_agent_engine.extensions.schema import LLMStreamChunk, LLMUsage, ToolDefinition
+from axc_agent_engine.extensions.schema import LLMStreamChunk, LLMUsage, ToolDefinition, ToolExecution
 from axc_agent_engine.extensions.tool_output import ToolOutput
 from axc_agent_engine.plugins.runtime.agent_runtime.registry import PluginRegistry
 from tests.host import host_engine
@@ -18,28 +19,32 @@ from tests.manifests import behavior_manifest
 
 
 class APIEchoPlugin(BasePlugin):
+	category = "capability"
 	manifest = behavior_manifest("api_echo")
-	config_schema = config_schema("api_echo", "API Echo", "API integration test tool.", [])
+	config_schema = config_schema([])
 	invocations: ClassVar[list[dict]] = []
+	tool_declarations = (
+		ToolDeclaration(
+			"echo",
+			"测试工具",
+			"Echo",
+			description="Echo text.",
+			parameters={
+				"type": "object",
+				"properties": {"text": {"type": "string"}},
+				"required": ["text"],
+			},
+			invocation="agent",
+			availability=None,
+		),
+	)
 
 	def get_tools(self):
 		async def echo(arguments, context):
 			type(self).invocations.append(dict(arguments))
 			return ToolOutput.json_output({"echo": arguments["text"]})
 
-		return [
-			ToolDefinition(
-				name="echo",
-				description="Echo text",
-				parameters={
-					"type": "object",
-					"properties": {"text": {"type": "string"}},
-					"required": ["text"],
-				},
-				execute=echo,
-				display_name="测试工具",
-			)
-		]
+		return [ToolDefinition.from_declaration(self.tool_declarations[0], ToolExecution(execute=echo))]
 
 
 class APISequenceProvider:

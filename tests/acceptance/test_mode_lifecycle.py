@@ -299,15 +299,28 @@ async def test_explicit_disabled_strategy_is_not_enabled_implicitly(tmp_path):
 async def test_ptc_cancellation_joins_active_child_tool(tmp_path):
 	from axc_agent_engine.extensions.base import BasePlugin
 	from axc_agent_engine.extensions.config_schema import config_schema as make_schema
-	from axc_agent_engine.extensions.schema import ToolDefinition
+	from axc_agent_engine.extensions.declarations import ToolDeclaration
+	from axc_agent_engine.extensions.schema import ToolDefinition, ToolExecution
 	from axc_agent_engine.extensions.tool_output import ToolOutput
 	from tests.manifests import behavior_manifest
 
 	entered, cleaned = asyncio.Event(), asyncio.Event()
 
 	class HeldPlugin(BasePlugin):
+		category = "capability"
 		manifest = behavior_manifest("held")
-		config_schema = make_schema(manifest.id, "Held", "Cancellation fixture", [])
+		config_schema = make_schema([])
+		tool_declarations = (
+			ToolDeclaration(
+				"hold",
+				"等待",
+				"Hold",
+				description="Wait until cancelled.",
+				parameters={"type": "object", "properties": {}},
+				invocation="agent",
+				availability=None,
+			),
+		)
 
 		def get_tools(self):
 			async def hold(args, context):
@@ -318,7 +331,11 @@ async def test_ptc_cancellation_joins_active_child_tool(tmp_path):
 				finally:
 					cleaned.set()
 
-			return [ToolDefinition(name="hold", display_name="等待", execute=hold, is_read_only=True)]
+			return [
+				ToolDefinition.from_declaration(
+					self.tool_declarations[0], ToolExecution(execute=hold, is_read_only=True)
+				)
+			]
 
 	host = create_host()
 	host.plugin_registry.register_plugin(HeldPlugin)

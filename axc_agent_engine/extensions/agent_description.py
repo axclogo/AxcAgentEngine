@@ -3,6 +3,8 @@
 from dataclasses import dataclass
 from typing import Any
 
+from axc_agent_engine.extensions.declarations import ToolDeclaration
+
 
 @dataclass(frozen=True)
 class StrategyDescription:
@@ -14,10 +16,11 @@ class StrategyDescription:
 
 @dataclass(frozen=True)
 class ToolDescription:
-	name: str
-	capability: str
+	"""Complete declaration plus this Agent's authorization state. 完整工具声明及当前 Agent 的授权状态。"""
+
+	declaration: ToolDeclaration
+	plugin_name: str
 	capability_allowed: bool | None
-	risk_level: str
 	deferred: bool
 
 
@@ -46,7 +49,7 @@ class ToolCatalog:
 		from axc_agent_engine.extensions.run_request import require_identifier
 
 		require_identifier(name, "tool name")
-		return next((tool for tool in self._items if tool.name == name), None)
+		return next((tool for tool in self._items if tool.declaration.name == name), None)
 
 	def get_tool(self, name: str) -> ToolDescription:
 		"""Return a description; absent names raise NotFoundError. 返回工具描述；不存在时抛 NotFoundError。"""

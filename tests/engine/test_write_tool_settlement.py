@@ -7,21 +7,23 @@ import pytest
 from axc_agent_engine.adapters.storage.checkpoints import InMemoryCheckpointStore
 from axc_agent_engine.extensions.base import BasePlugin
 from axc_agent_engine.extensions.config_schema import config_schema
+from axc_agent_engine.extensions.declarations import ToolDeclaration
 from axc_agent_engine.extensions.errors import (
 	HostActionRequiredError,
 	StateConflictError,
 )
 from axc_agent_engine.extensions.events import EventType
 from axc_agent_engine.extensions.run_request import RunOptions
-from axc_agent_engine.extensions.schema import ToolDefinition
+from axc_agent_engine.extensions.schema import ToolDefinition, ToolExecution
 from axc_agent_engine.extensions.tool_output import ToolOutput
 from tests.engine.test_session_rewind import ScriptedProvider, _response, collect, host
 from tests.manifests import behavior_manifest
 
 
 class WriteProbe(BasePlugin):
+	category = "capability"
 	manifest = behavior_manifest("write_probe")
-	config_schema = config_schema("write_probe", "Write probe", "Write outcome tests.", [])
+	config_schema = config_schema([])
 
 
 def _write_tool(outcome: str, calls: list[str]) -> ToolDefinition:
@@ -33,13 +35,23 @@ def _write_tool(outcome: str, calls: list[str]) -> ToolDefinition:
 			await asyncio.Event().wait()
 		return ToolOutput.error("Agent 不存在") if outcome == "error" else ToolOutput.text("written")
 
-	return ToolDefinition(name="write_probe", execute=write, is_read_only=False, timeout=0.02, display_name="测试工具")
+	declaration = ToolDeclaration(
+		"write_probe",
+		"测试工具",
+		"Write probe",
+		description="Write a probe value.",
+		parameters={"type": "object", "properties": {}},
+		invocation="agent",
+		availability=None,
+	)
+	return ToolDefinition.from_declaration(declaration, ToolExecution(execute=write, is_read_only=False, timeout=0.02))
 
 
 @pytest.mark.parametrize("outcome", ["success", "error", "exception", "timeout"])
 async def test_write_outcome_controls_resume_and_fork(tmp_path, monkeypatch, outcome):
 	calls: list[str] = []
 	tool = _write_tool(outcome, calls)
+	monkeypatch.setattr(WriteProbe, "tool_declarations", (tool.declaration,))
 	monkeypatch.setattr(WriteProbe, "get_tools", lambda self: [tool])
 	call = {"id": "write-1", "type": "function", "function": {"name": "write_probe", "arguments": "{}"}}
 	provider = ScriptedProvider([_response(tool_calls=[call]), _response("done"), _response("continued")])

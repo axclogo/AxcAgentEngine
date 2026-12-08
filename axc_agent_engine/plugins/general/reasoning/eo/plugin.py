@@ -111,14 +111,12 @@ class EOLoop:
 
 
 class EOPlugin(ExecutionStrategyPlugin):
+	category = "strategy"
 	manifest = load_manifest(Path(__file__).with_name("manifest.json"), entrypoint="behavior")
 	services = (MODEL_TURN, AUXILIARY_MODEL)
 	tool_declarations = ()
 	capability_declarations = ()
 	config_schema = config_schema(
-		manifest.id,
-		manifest.name,
-		manifest.description,
 		[
 			PluginConfigField(key="criteria", label="评估标准", type="string", default="Satisfy the user request."),
 			PluginConfigField(key="max_evaluations", label="最大评估次数", type="integer", default=3),

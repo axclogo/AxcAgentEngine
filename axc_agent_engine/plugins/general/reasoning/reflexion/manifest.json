@@ -2,7 +2,9 @@
   "schema_version": 1,
   "id": "reflexion",
   "name": "自我反思",
-  "description": "Add model-assisted reflection after the configured number of rounds.",
+  "name_en": "Reflexion",
+  "description": "在配置的轮次后加入模型辅助反思。",
+  "description_en": "Add model-assisted reflection after the configured number of rounds.",
   "version": "1.0.0",
   "entrypoints": {
     "behavior": {

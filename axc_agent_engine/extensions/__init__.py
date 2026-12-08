@@ -10,21 +10,29 @@ from axc_agent_engine.extensions.context import (
 )
 from axc_agent_engine.extensions.declarations import (
 	CapabilityDeclaration,
+	ConfigAvailability,
 	DeclarationRisk,
+	PluginCategory,
 	PluginDeclaration,
+	ResourceAvailability,
 	ToolDeclaration,
+	ToolInvocation,
 )
 
 __all__ = [
 	"AgentInfo",
 	"CapabilityDeclaration",
+	"ConfigAvailability",
 	"DeclarationRisk",
 	"ModelInfo",
+	"PluginCategory",
 	"PluginConfigField",
 	"PluginConfigSchema",
 	"PluginContext",
 	"PluginDeclaration",
+	"ResourceAvailability",
 	"ToolDeclaration",
+	"ToolInvocation",
 	"agent_info_from_runtime",
 	"model_info_from_models",
 ]

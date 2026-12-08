@@ -2,7 +2,9 @@
   "schema_version": 1,
   "id": "post_process",
   "name": "执行后处理",
-  "description": "Append configured execution statistics to the final output.",
+  "name_en": "Post-process",
+  "description": "在最终输出后追加配置的执行统计。",
+  "description_en": "Append configured execution statistics to the final output.",
   "version": "1.0.0",
   "entrypoints": {
     "behavior": {

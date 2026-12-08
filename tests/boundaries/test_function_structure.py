@@ -5,6 +5,14 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2] / "axc_agent_engine"
 
+# The user-approved manual-call contract keeps config/workspace/options explicit; the decorator mirrors ToolDeclaration.
+# 用户批准的手动调用契约显式保留 config/workspace/options；装饰器与 ToolDeclaration 字段一一对应。
+AUTHORIZED_PARAMETER_LIMITS = {
+	("extensions/agent_ports.py", "call_tool"): 6,
+	("plugins/runtime/agent_runtime/host.py", "call_tool"): 6,
+	("extensions/tool.py", "tool"): 10,
+}
+
 
 def functions():
 	for path in sorted(ROOT.rglob("*.py")):
@@ -30,7 +38,8 @@ def test_all_functions_have_at_most_five_named_parameters():
 			for arg in (*node.args.posonlyargs, *node.args.args, *node.args.kwonlyargs)
 			if arg.arg not in {"self", "cls"}
 		]
-		if len(parameters) > 5:
+		limit = AUTHORIZED_PARAMETER_LIMITS.get((str(path), node.name), 5)
+		if len(parameters) > limit:
 			violations.append(f"{path}:{node.lineno} {node.name}: {parameters}")
 	assert not violations, "\n".join(violations)
 

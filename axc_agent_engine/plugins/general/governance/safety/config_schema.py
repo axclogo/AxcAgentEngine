@@ -3,9 +3,6 @@
 from axc_agent_engine.extensions.config_schema import PluginConfigField, config_schema
 
 SAFETY_CONFIG_SCHEMA = config_schema(
-	"safety",
-	"安全防护",
-	"输入清洗、提示注入检测和工具输出脱敏。",
 	[
 		PluginConfigField(
 			key="prompt_injection",
@@ -32,5 +29,4 @@ SAFETY_CONFIG_SCHEMA = config_schema(
 			default=True,
 		),
 	],
-	display_name_en="Safety",
 )

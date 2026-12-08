@@ -2,7 +2,9 @@
   "schema_version": 1,
   "id": "hooks",
   "name": "声明式钩子",
-  "description": "Apply configured rules at model, tool, error and planning hook boundaries.",
+  "name_en": "Hooks",
+  "description": "在模型、工具、错误和规划钩子边界应用配置规则。",
+  "description_en": "Apply configured rules at model, tool, error and planning hook boundaries.",
   "version": "1.0.0",
   "entrypoints": {
     "behavior": {

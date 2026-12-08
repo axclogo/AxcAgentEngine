@@ -9,13 +9,13 @@ from axc_agent_engine.extensions.execution import (
 	ExecutionServices,
 	ExecutionState,
 )
-from axc_agent_engine.extensions.schema import ToolDefinition
 from axc_agent_engine.extensions.tool_context import ToolContext
 from axc_agent_engine.extensions.tool_output import ToolOutput
 from axc_agent_engine.plugins.runtime.agent_runtime.plugin_manager import PluginManager
 from axc_agent_engine.plugins.runtime.tool_runtime.tools.executor import execute_tool
 from axc_agent_engine.plugins.runtime.tool_runtime.tools.registry import ToolRegistry
 from tests.tool_host import host_tool_calls as execute_tool_calls
+from tests.tooling import declared_tool
 
 
 class TestExecutionServices:
@@ -106,7 +106,7 @@ class TestOrchestratorServiceInjection:
 
 		reg = ToolRegistry()
 		reg.register(
-			ToolDefinition(
+			declared_tool(
 				name="t", execute=capture, parameters={"type": "object", "properties": {}}, display_name="测试工具"
 			)
 		)
@@ -128,7 +128,7 @@ class TestOrchestratorServiceInjection:
 
 		reg = ToolRegistry()
 		reg.register(
-			ToolDefinition(
+			declared_tool(
 				name="t", execute=capture, parameters={"type": "object", "properties": {}}, display_name="测试工具"
 			)
 		)
@@ -145,7 +145,7 @@ class TestExecutorToolOutputEnforcement:
 		async def bad(args, ctx):
 			return "plain string"
 
-		td = ToolDefinition(name="bad", execute=bad, display_name="测试工具")
+		td = declared_tool(name="bad", execute=bad, display_name="测试工具")
 		with pytest.raises(TypeError, match="必须返回 ToolOutput"):
 			await execute_tool(td, {}, "id1")
 
@@ -154,7 +154,7 @@ class TestExecutorToolOutputEnforcement:
 		async def bad(args, ctx):
 			return {"key": "value"}
 
-		td = ToolDefinition(name="bad", execute=bad, display_name="测试工具")
+		td = declared_tool(name="bad", execute=bad, display_name="测试工具")
 		with pytest.raises(TypeError, match="必须返回 ToolOutput"):
 			await execute_tool(td, {}, "id1")
 
@@ -163,7 +163,7 @@ class TestExecutorToolOutputEnforcement:
 		async def bad(args, ctx):
 			return [1, 2, 3]
 
-		td = ToolDefinition(name="bad", execute=bad, display_name="测试工具")
+		td = declared_tool(name="bad", execute=bad, display_name="测试工具")
 		with pytest.raises(TypeError, match="必须返回 ToolOutput"):
 			await execute_tool(td, {}, "id1")
 
@@ -172,7 +172,7 @@ class TestExecutorToolOutputEnforcement:
 		async def bad(args, ctx):
 			return None
 
-		td = ToolDefinition(name="bad", execute=bad, display_name="测试工具")
+		td = declared_tool(name="bad", execute=bad, display_name="测试工具")
 		with pytest.raises(TypeError, match="必须返回 ToolOutput"):
 			await execute_tool(td, {}, "id1")
 
@@ -181,7 +181,7 @@ class TestExecutorToolOutputEnforcement:
 		async def bad(args, ctx):
 			return 42
 
-		td = ToolDefinition(name="bad", execute=bad, display_name="测试工具")
+		td = declared_tool(name="bad", execute=bad, display_name="测试工具")
 		with pytest.raises(TypeError, match="必须返回 ToolOutput"):
 			await execute_tool(td, {}, "id1")
 
@@ -190,7 +190,7 @@ class TestExecutorToolOutputEnforcement:
 		async def good(args, ctx):
 			return ToolOutput.text("ok")
 
-		td = ToolDefinition(name="good", execute=good, display_name="测试工具")
+		td = declared_tool(name="good", execute=good, display_name="测试工具")
 		result = await execute_tool(td, {}, "id1")
 		assert result.success
 		assert result.output.content == "ok"
@@ -200,7 +200,7 @@ class TestExecutorToolOutputEnforcement:
 		async def err(args, ctx):
 			return ToolOutput.error("something broke")
 
-		td = ToolDefinition(name="err", execute=err, display_name="测试工具")
+		td = declared_tool(name="err", execute=err, display_name="测试工具")
 		result = await execute_tool(td, {}, "id1")
 		assert not result.success
 		assert "something broke" in result.error
@@ -212,7 +212,7 @@ class TestExecutorToolOutputEnforcement:
 		async def json_tool(args, ctx):
 			return ToolOutput.json_output({"status": "ok", "count": 5})
 
-		td = ToolDefinition(name="json_tool", execute=json_tool, display_name="测试工具")
+		td = declared_tool(name="json_tool", execute=json_tool, display_name="测试工具")
 		result = await execute_tool(td, {}, "id1")
 		assert result.success
 		assert result.output.content_type == "json"

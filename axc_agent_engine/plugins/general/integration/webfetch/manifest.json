@@ -2,7 +2,9 @@
   "schema_version": 1,
   "id": "webfetch",
   "name": "网页抓取",
-  "description": "Fetch HTTP and HTTPS content as text, Markdown, or raw HTML with SSRF checks.",
+  "name_en": "Webfetch",
+  "description": "抓取 HTTP 与 HTTPS 内容，支持文本、Markdown、HTML 和 SSRF 检查。",
+  "description_en": "Fetch HTTP and HTTPS content as text, Markdown, or raw HTML with SSRF checks.",
   "version": "1.0.0",
   "entrypoints": {
     "behavior": {

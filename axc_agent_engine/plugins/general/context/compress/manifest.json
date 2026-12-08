@@ -2,7 +2,9 @@
   "schema_version": 1,
   "id": "compress",
   "name": "上下文治理",
-  "description": "Manage context budgets, recent history, summaries, recall and retained tool receipts.",
+  "name_en": "Context compression",
+  "description": "管理上下文预算、近期历史、摘要、召回和持久工具回执。",
+  "description_en": "Manage context budgets, recent history, summaries, recall and retained tool receipts.",
   "version": "2.0.0",
   "entrypoints": {
     "behavior": {

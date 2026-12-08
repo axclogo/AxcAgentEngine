@@ -10,7 +10,7 @@ from pathlib import Path
 
 _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]*\Z")
 _VERSION = re.compile(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\Z")
-_PACKAGE_FIELDS = {"schema_version", "id", "name", "description", "version", "entrypoints"}
+_PACKAGE_FIELDS = {"schema_version", "id", "name", "name_en", "description", "description_en", "version", "entrypoints"}
 _ENTRY_FIELDS = {"id", "dependencies", "provides", "requires"}
 
 
@@ -55,7 +55,9 @@ def _metadata(value: Mapping[str, object]) -> None:
 		raise ManifestError("Only manifest schema_version 1 is supported")
 	_identifier(value["id"], "id")
 	_text(value["name"], "name")
+	_text(value["name_en"], "name_en")
 	_text(value["description"], "description")
+	_text(value["description_en"], "description_en")
 	if not _VERSION.fullmatch(_text(value["version"], "version")):
 		raise ManifestError("version must be three nonnegative integers without leading zeroes")
 
@@ -80,7 +82,9 @@ class PluginManifest:
 	package_id: str
 	id: str
 	name: str
+	name_en: str
 	description: str
+	description_en: str
 	version: str
 	schema_version: int
 	entrypoint: str
@@ -94,7 +98,9 @@ class PluginManifest:
 				"schema_version": self.schema_version,
 				"id": self.package_id,
 				"name": self.name,
+				"name_en": self.name_en,
 				"description": self.description,
+				"description_en": self.description_en,
 				"version": self.version,
 			}
 		)
@@ -149,7 +155,9 @@ def parse_manifest(value: Mapping[str, object] | str, entrypoint: str) -> Plugin
 		package_id=_identifier(package["id"], "id"),
 		id=_identifier(selected["id"], "entrypoint.id"),
 		name=_text(package["name"], "name"),
+		name_en=_text(package["name_en"], "name_en"),
 		description=_text(package["description"], "description"),
+		description_en=_text(package["description_en"], "description_en"),
 		version=_text(package["version"], "version"),
 		schema_version=1,
 		entrypoint=entrypoint,

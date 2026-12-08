@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from axc_agent_engine.extensions.errors import ConfigError
 
@@ -28,53 +28,26 @@ class PluginConfigField(BaseModel):
 
 
 class PluginConfigSchema(BaseModel):
-	"""Structured schema declared by a plugin. 插件声明的结构化配置 Schema。"""
+	"""Configuration fields only; identity belongs to the manifest. 仅含配置字段，插件身份由清单声明。"""
 
-	plugin_name: str = ""
-	display_name: str = ""
-	display_name_en: str = ""
-	description: str = ""
 	fields: list[PluginConfigField] = Field(default_factory=list)
+	model_config = ConfigDict(extra="forbid")
 
 
-def config_schema(
-	plugin_name: str,
-	display_name: str,
-	description: str,
-	fields: list[PluginConfigField],
-	*,
-	display_name_en: str = "",
-) -> PluginConfigSchema:
-	"""Build a plugin-level schema descriptor. 构建插件级配置 Schema 描述。"""
-	return PluginConfigSchema(
-		plugin_name=plugin_name,
-		display_name=display_name,
-		display_name_en=display_name_en,
-		description=description,
-		fields=fields,
-	)
+def config_schema(fields: list[PluginConfigField]) -> PluginConfigSchema:
+	"""Build a field-only configuration schema. 构建仅含字段的配置 Schema。"""
+	return PluginConfigSchema(fields=fields)
 
 
-def normalize_plugin_config_schema(
-	raw_schema: PluginConfigSchema | dict | None,
-	*,
-	plugin_name: str,
-	display_name: str = "",
-) -> PluginConfigSchema:
+def normalize_plugin_config_schema(raw_schema: PluginConfigSchema | dict | None) -> PluginConfigSchema:
 	"""Normalize a declared schema and add shared fields. 规范化插件声明 Schema 并补充通用字段。"""
 	if raw_schema is None:
-		raise ValueError(f"Plugin {plugin_name} must declare config_schema")
+		raise ValueError("Plugin must declare config_schema")
 	schema = (
 		raw_schema.model_copy(deep=True)
 		if isinstance(raw_schema, PluginConfigSchema)
 		else PluginConfigSchema(**raw_schema)
 	)
-	if not schema.plugin_name:
-		schema.plugin_name = plugin_name
-	if schema.plugin_name != plugin_name:
-		raise ValueError(f"Plugin schema name mismatch: {schema.plugin_name} != {plugin_name}")
-	if not schema.display_name:
-		schema.display_name = display_name or plugin_name
 	schema.fields = _with_common_fields(schema.fields)
 	return schema
 

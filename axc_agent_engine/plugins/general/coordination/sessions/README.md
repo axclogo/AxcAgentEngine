@@ -43,7 +43,7 @@ Register the class in the host plugin registry before enabling it in Agent YAML.
 
 Declared tools: `session_list`, `session_read`, `session_send`, `session_stop`, `session_create`, `session_watch`, `session_wait`
 
-The `behavior` entrypoint declares no hard plugin dependencies. Required runtime interfaces, if any, come from [manifest.json](manifest.json) and are checked before Agent initialization; host resources are injected separately.
+The `behavior` entrypoint declares no hard plugin dependencies. Required runtime interfaces, if any, come from [manifest.json](manifest.json) and are checked before Agent initialization; host resources are injected separately. The plugin declares the required resource `sessions.service`; enabling it without that mount fails initialization, and the host retains ownership and closes the service only after its consumers.
 
 ## Source and validation
 

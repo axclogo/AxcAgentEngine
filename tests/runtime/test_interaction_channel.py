@@ -79,7 +79,13 @@ async def test_bad_replies_are_rejected_without_consuming_the_pending_request():
 	with pytest.raises(InteractionRequestClosedError):
 		channel.reply_to_request("missing", reply={"approved": True})
 	channel.reply_to_request(request["request_id"], reply={"approved": False, "reason": "no"})
-	assert await task == {"request_id": request["request_id"], "approved": False, "reason": "no"}
+	assert await task == {
+		"request_id": request["request_id"],
+		"approved": False,
+		"reason": "no",
+		"decision_source": None,
+		"self_check_required": False,
+	}
 	with pytest.raises(InteractionRequestClosedError):
 		channel.reply_to_request(request["request_id"], reply={"approved": True})
 	assert await no_interaction(channel)

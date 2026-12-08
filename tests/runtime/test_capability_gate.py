@@ -3,11 +3,12 @@
 import pytest
 
 from axc_agent_engine.extensions.execution import ExecutionConfig, ExecutionContext, ExecutionState
-from axc_agent_engine.extensions.schema import Capability, ToolDefinition
+from axc_agent_engine.extensions.schema import Capability
 from axc_agent_engine.extensions.tool_output import ToolOutput
 from axc_agent_engine.plugins.runtime.agent_runtime.plugin_manager import PluginManager
 from axc_agent_engine.plugins.runtime.tool_runtime.tools.registry import ToolRegistry
 from tests.tool_host import host_tool_calls as execute_tool_calls
+from tests.tooling import declared_tool
 
 
 class TestCapabilityGate:
@@ -20,7 +21,7 @@ class TestCapabilityGate:
 
 		reg = ToolRegistry()
 		reg.register(
-			ToolDefinition(name="shell", execute=fake_shell, capability=Capability.SHELL, display_name="测试工具")
+			declared_tool(name="shell", execute=fake_shell, capability=Capability.SHELL, display_name="测试工具")
 		)
 		ctx = ExecutionContext(
 			config=ExecutionConfig(allowed_capabilities=frozenset({Capability.FILE_READ})),
@@ -42,7 +43,7 @@ class TestCapabilityGate:
 
 		reg = ToolRegistry()
 		reg.register(
-			ToolDefinition(
+			declared_tool(
 				name="file_read",
 				execute=fake_read,
 				capability=Capability.FILE_READ,
@@ -69,7 +70,7 @@ class TestCapabilityGate:
 
 		reg = ToolRegistry()
 		reg.register(
-			ToolDefinition(name="shell", execute=fake_shell, capability=Capability.SHELL, display_name="测试工具")
+			declared_tool(name="shell", execute=fake_shell, capability=Capability.SHELL, display_name="测试工具")
 		)
 		ctx = ExecutionContext(config=ExecutionConfig(), state=ExecutionState())
 		pm = PluginManager([])
@@ -87,7 +88,7 @@ class TestCapabilityGate:
 			return ToolOutput.text("ok")
 
 		reg = ToolRegistry()
-		reg.register(ToolDefinition(name="custom", execute=fake_tool, display_name="测试工具"))
+		reg.register(declared_tool(name="custom", execute=fake_tool, display_name="测试工具"))
 		ctx = ExecutionContext(
 			config=ExecutionConfig(allowed_capabilities=frozenset({Capability.FILE_READ})),
 			state=ExecutionState(),

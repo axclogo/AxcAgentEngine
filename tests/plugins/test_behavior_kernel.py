@@ -23,6 +23,8 @@ VALUE = ServiceKey[int]("test.value", int)
 
 def behavior(name, log, *, dependencies=(), required=(), fail=False):
 	class Behavior(BasePlugin):
+		category = "capability"
+
 		def initialize(self, config, plugin_ctx):
 			super().initialize(config, plugin_ctx)
 			log.append(f"start:{self.name}")
@@ -36,8 +38,10 @@ def behavior(name, log, *, dependencies=(), required=(), fail=False):
 		{
 			"schema_version": 1,
 			"id": "behavior_fixture",
-			"name": "Behavior lifecycle fixture",
-			"description": "Exercises declared behavior dependencies and kernel-owned rollback in regression tests.",
+			"name": "行为生命周期夹具",
+			"name_en": "Behavior lifecycle fixture",
+			"description": "用于回归测试的声明行为依赖和内核回滚。",
+			"description_en": "Exercises declared behavior dependencies and kernel-owned rollback in regression tests.",
 			"version": "1.0.0",
 			"entrypoints": {
 				"behavior": {
@@ -51,7 +55,7 @@ def behavior(name, log, *, dependencies=(), required=(), fail=False):
 		"behavior",
 	)
 	Behavior.services = tuple(required)
-	Behavior.config_schema = config_schema(name, name, name, [])
+	Behavior.config_schema = config_schema([])
 	return Behavior
 
 

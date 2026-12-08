@@ -3,12 +3,13 @@
 import asyncio
 from dataclasses import FrozenInstanceError
 from inspect import iscoroutinefunction
-from typing import ClassVar
 
 import pytest
 
 from axc_agent_engine.extensions.base import BasePlugin
-from axc_agent_engine.extensions.schema import ToolDefinition
+from axc_agent_engine.extensions.config_schema import config_schema
+from axc_agent_engine.extensions.declarations import ToolDeclaration
+from axc_agent_engine.extensions.schema import ToolDefinition, ToolExecution
 from axc_agent_engine.extensions.tool_output import ToolOutput
 from axc_agent_engine.host import (
 	AgentDescription,
@@ -40,14 +41,26 @@ from tests.manifests import behavior_manifest
 
 
 class LookupPlugin(BasePlugin):
+	category = "capability"
 	manifest = behavior_manifest("lookup")
-	config_schema: ClassVar = {"type": "object", "properties": {"enabled": {"type": "boolean"}}}
+	config_schema = config_schema([])
+	tool_declarations = (
+		ToolDeclaration(
+			"lookup",
+			"查询",
+			"Lookup",
+			description="Look up a value.",
+			parameters={"type": "object", "properties": {}},
+			invocation="agent",
+			availability=None,
+		),
+	)
 
 	def get_tools(self):
 		async def lookup(args, context):
 			return ToolOutput.text("found")
 
-		return [ToolDefinition(name="lookup", display_name="查询", description="Look up a value", execute=lookup)]
+		return [ToolDefinition.from_declaration(self.tool_declarations[0], ToolExecution(execute=lookup))]
 
 
 class PublicModel:
@@ -175,15 +188,15 @@ async def test_typed_messages_options_and_inspection(loaded):
 	assert agent.inspect().strategy.name == "react"
 	catalog = agent.tools
 	assert isinstance(catalog, ToolCatalog)
-	assert catalog.get_tool("lookup").name == "lookup"
+	assert catalog.get_tool("lookup").declaration.name == "lookup"
 	assert catalog.find_tool("unknown") is None
 	assert catalog.list_tools() == agent.inspect().tools
 	with pytest.raises(NotFoundError, match="unknown"):
 		catalog.get_tool("unknown")
 	with pytest.raises(FrozenInstanceError):
-		catalog.get_tool("lookup").name = "changed"
+		catalog.get_tool("lookup").declaration = None
 	await agent.close()
-	assert catalog.get_tool("lookup").name == "lookup"
+	assert catalog.get_tool("lookup").declaration.name == "lookup"
 
 
 @pytest.mark.parametrize("input", [None, {}, [], ["bad"], [{"role": "user", "content": "bad"}]])
@@ -279,7 +292,11 @@ async def test_public_description_types(loaded):
 	_, _, agent, _ = loaded
 	description = agent.inspect()
 	assert isinstance(description.strategy, StrategyDescription)
-	assert isinstance(agent.tools.get_tool("lookup"), ToolDescription)
+	tool = agent.tools.get_tool("lookup")
+	assert isinstance(tool, ToolDescription)
+	assert tool.declaration.name == "lookup"
+	assert tool.declaration.parameters == {"type": "object", "properties": {}}
+	assert tool.declaration.invocation == "agent"
 
 
 async def test_public_fork_and_rewind_results(tmp_path):

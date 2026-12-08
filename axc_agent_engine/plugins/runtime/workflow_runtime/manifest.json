@@ -1,8 +1,10 @@
 {
   "schema_version": 1,
   "id": "workflow_runtime",
-  "name": "Workflow execution",
-  "description": "Provides `WORKFLOW_FACTORY` with the explicitly selected in-memory workflow implementation. Replace this service to select a different workflow backend.",
+  "name": "工作流执行",
+  "name_en": "Workflow execution",
+  "description": "提供 WORKFLOW_FACTORY 和显式选择的内存工作流实现；替换此服务可选择其他后端。",
+  "description_en": "Provide WORKFLOW_FACTORY with the explicitly selected in-memory workflow implementation; replace it to select another backend.",
   "version": "0.1.0",
   "entrypoints": {
     "runtime": {

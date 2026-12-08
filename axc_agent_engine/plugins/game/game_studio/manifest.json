@@ -1,8 +1,10 @@
 {
   "schema_version": 1,
   "id": "game_studio",
-  "name": "Game Studio Tools",
-  "description": "Headless development tools using existing Agent strategies.",
+  "name": "游戏开发工具",
+  "name_en": "Game studio tools",
+  "description": "使用现有 Agent 策略的无头游戏开发工具。",
+  "description_en": "Headless game development tools using existing Agent strategies.",
   "version": "1.0.0",
   "entrypoints": {
     "behavior": {

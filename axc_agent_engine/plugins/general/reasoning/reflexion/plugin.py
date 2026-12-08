@@ -18,6 +18,7 @@ from axc_agent_engine.plugins.general.reasoning.reflexion.prompts import REFLECT
 class ReflexionPlugin(BasePlugin):
 	"""Evaluate each round and inject corrective guidance. 自我反思插件 — 每轮自评，发现问题注入纠正"""
 
+	category = "capability"
 	manifest = load_manifest(Path(__file__).with_name("manifest.json"), entrypoint="behavior")
 	services = (AUXILIARY_MODEL,)
 	priority = 85

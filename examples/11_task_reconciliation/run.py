@@ -13,7 +13,7 @@ from axc_agent_engine.extensions.base import BasePlugin
 from axc_agent_engine.extensions.config_schema import config_schema
 from axc_agent_engine.extensions.context import PluginContext
 from axc_agent_engine.extensions.declarations import CapabilityDeclaration, ToolDeclaration
-from axc_agent_engine.extensions.schema import ToolDefinition
+from axc_agent_engine.extensions.schema import ToolDefinition, ToolExecution
 from axc_agent_engine.extensions.tool_output import ToolOutput
 from axc_agent_engine.host import (
 	AcceptanceCheck,
@@ -79,19 +79,34 @@ class DisconnectLedger:
 
 class DisconnectProbe(BasePlugin):
 	manifest = load_manifest(Path(__file__).with_name("manifest.json"), entrypoint="behavior")
-	config_schema = config_schema(manifest.id, manifest.name, "Isolated write-disconnect fixture.", [])
+	category = "capability"
+	required_resources = ("disconnect_probe.ledger",)
+	config_schema = config_schema([])
 	tool_declarations = (
 		ToolDeclaration(
 			"probe_write",
 			"写入测试账本",
+			"Write probe ledger",
 			"probe_write",
 			"moderate",
 			description="Write value to the external ledger. Call only once. A connection error does not prove no write.",
+			parameters={
+				"type": "object",
+				"properties": {"value": {"type": "string"}},
+				"required": ["value"],
+				"additionalProperties": False,
+			},
+			invocation="agent",
+			availability=None,
 		),
 		ToolDeclaration(
 			"probe_read",
 			"只读核实账本",
+			"Read probe ledger",
 			description="Read exact persisted ledger values and write-call count without modifying anything.",
+			parameters={"type": "object", "properties": {}, "additionalProperties": False},
+			invocation="agent",
+			availability=None,
 		),
 	)
 	capability_declarations = (CapabilityDeclaration("probe_write", "moderate"),)
@@ -101,24 +116,16 @@ class DisconnectProbe(BasePlugin):
 		self.ledger = ctx.resources.require("disconnect_probe.ledger", DisconnectLedger)
 
 	def get_tools(self) -> list[ToolDefinition]:
-		tools = []
-		for item in self.tool_declarations:
-			parameters = {"type": "object", "properties": {}, "additionalProperties": False}
-			if item.name == "probe_write":
-				parameters.update(properties={"value": {"type": "string"}}, required=["value"])
-			tools.append(
-				ToolDefinition(
-					name=item.name,
-					display_name=item.display_name,
-					description=item.description,
-					capability=item.capability,
-					risk_level=item.risk_level,
-					parameters=parameters,
+		return [
+			ToolDefinition.from_declaration(
+				item,
+				ToolExecution(
 					is_read_only=item.name == "probe_read",
 					execute=self._read if item.name == "probe_read" else self._write,
-				)
+				),
 			)
-		return tools
+			for item in self.tool_declarations
+		]
 
 	async def _write(self, args: dict, context: dict) -> ToolOutput:
 		await self.ledger.write(args["value"])

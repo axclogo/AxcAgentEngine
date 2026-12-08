@@ -17,8 +17,9 @@ from tests.manifests import behavior_manifest
 
 
 class SchemaOnlyPlugin(BasePlugin):
+	category = "capability"
 	manifest = behavior_manifest("schema_only", name="Schema 测试")
-	config_schema = config_schema("schema_only", "Schema 测试", "用于验证未知配置兼容。", [])
+	config_schema = config_schema([])
 
 	def initialize(self, config: dict, plugin_ctx) -> None:
 		super().initialize(config, plugin_ctx)
@@ -29,6 +30,11 @@ def test_all_available_builtin_plugins_declare_config_schema():
 	registry = PluginRegistry()
 	registry.register_plugins(BUILTIN_PLUGINS.values())
 	assert set(registry.list_plugin_config_schemas()) == set(BUILTIN_PLUGINS)
+
+
+def test_schema_contains_only_configuration_fields() -> None:
+	schema = config_schema([])
+	assert set(schema.model_dump()) == {"fields"}
 
 
 def test_schema_query_contains_common_fields():
@@ -90,9 +96,6 @@ plugins:
 
 def test_validate_plugin_config_rejects_boundary_errors():
 	schema = config_schema(
-		"strict",
-		"Strict",
-		"Strict schema.",
 		[
 			PluginConfigField(
 				key="mode", label="Mode", type="string", description="Mode.", enum=["a", "b"], required=True
@@ -151,9 +154,6 @@ def test_validate_plugin_config_rejects_boundary_errors():
 
 def test_validate_plugin_config_required_none_is_invalid():
 	schema = config_schema(
-		"strict",
-		"Strict",
-		"Strict schema.",
 		[
 			PluginConfigField(key="name", label="Name", type="string", description="Name.", required=True),
 		],
@@ -165,9 +165,6 @@ def test_validate_plugin_config_required_none_is_invalid():
 @pytest.mark.parametrize("bad", ["read,write", "", {}, [None], ["read", 7], None])
 def test_host_array_requires_an_actual_array_of_strings(bad):
 	schema = config_schema(
-		"example",
-		"Example",
-		"",
 		[
 			PluginConfigField(
 				key="tools",

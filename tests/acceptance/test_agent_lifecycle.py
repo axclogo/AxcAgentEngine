@@ -123,7 +123,9 @@ def manifest(name, *, entrypoint="behavior", provides=(), requires=()):
 			"schema_version": 1,
 			"id": name,
 			"name": name,
-			"description": "External journal integration used by the public lifecycle journey.",
+			"name_en": name,
+			"description": "用于公开生命周期旅程的外部日志集成。",
+			"description_en": "External journal integration used by the public lifecycle journey.",
 			"version": "1.0.0",
 			"entrypoints": {
 				entrypoint: {
@@ -139,12 +141,21 @@ def manifest(name, *, entrypoint="behavior", provides=(), requires=()):
 
 
 class JournalPlugin(BasePlugin):
+	category = "capability"
 	manifest = manifest("external_journal", requires=(JOURNAL,))
 	services = (JOURNAL,)
-	config_schema = config_schema(manifest.id, manifest.name, "Append one actual external record.", [])
+	config_schema = config_schema([])
 	tool_declarations = (
 		ToolDeclaration(
-			"append_record", "追加记录", "journal_write", "moderate", description="Append a journal record."
+			"append_record",
+			"追加记录",
+			"Append record",
+			"journal_write",
+			"moderate",
+			description="Append a journal record.",
+			parameters={"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]},
+			invocation="agent",
+			availability=None,
 		),
 	)
 	capability_declarations = (CapabilityDeclaration("journal_write", "moderate"),)
@@ -155,16 +166,11 @@ class JournalPlugin(BasePlugin):
 		self.actor = ctx.agent_info.name
 
 	def get_tools(self):
+		from axc_agent_engine.extensions.schema import ToolExecution
+
 		return [
-			ToolDefinition(
-				name="append_record",
-				display_name="追加记录",
-				description=self.tool_declarations[0].description,
-				parameters={"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]},
-				execute=self.append,
-				capability="journal_write",
-				risk_level="moderate",
-				is_read_only=False,
+			ToolDefinition.from_declaration(
+				self.tool_declarations[0], ToolExecution(execute=self.append, is_read_only=False)
 			)
 		]
 

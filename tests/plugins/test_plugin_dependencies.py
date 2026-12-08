@@ -13,6 +13,7 @@ from tests.manifests import behavior_manifest
 class TestPluginDependsOn:
 	def test_base_plugin_has_depends_on(self):
 		class DefaultPlugin(BasePlugin):
+			category = "capability"
 			manifest = behavior_manifest("defaults")
 
 		p = DefaultPlugin()
@@ -20,6 +21,7 @@ class TestPluginDependsOn:
 
 	def test_custom_plugin_with_dependency(self):
 		class PluginA(BasePlugin):
+			category = "capability"
 			manifest = behavior_manifest("plugin_a", dependencies=["plugin_b"])
 
 		a = PluginA()
@@ -27,10 +29,12 @@ class TestPluginDependsOn:
 
 	def test_validate_dependencies_reorders(self):
 		class PluginA(BasePlugin):
+			category = "capability"
 			manifest = behavior_manifest("a", dependencies=["b"])
 			priority = 10
 
 		class PluginB(BasePlugin):
+			category = "capability"
 			manifest = behavior_manifest("b")
 			priority = 20
 
@@ -41,10 +45,12 @@ class TestPluginDependsOn:
 
 	def test_validate_dependencies_no_deps_unchanged(self):
 		class PluginA(BasePlugin):
+			category = "capability"
 			manifest = behavior_manifest("a")
 			priority = 10
 
 		class PluginB(BasePlugin):
+			category = "capability"
 			manifest = behavior_manifest("b")
 			priority = 20
 
@@ -55,6 +61,7 @@ class TestPluginDependsOn:
 
 	def test_validate_dependencies_missing_dep_raises(self):
 		class PluginA(BasePlugin):
+			category = "capability"
 			manifest = behavior_manifest("a", dependencies=["nonexistent"])
 
 		plugins = [PluginA()]
@@ -63,10 +70,12 @@ class TestPluginDependsOn:
 
 	def test_validate_dependencies_already_correct_order(self):
 		class PluginA(BasePlugin):
+			category = "capability"
 			manifest = behavior_manifest("a", dependencies=["b"])
 			priority = 20
 
 		class PluginB(BasePlugin):
+			category = "capability"
 			manifest = behavior_manifest("b")
 			priority = 10
 

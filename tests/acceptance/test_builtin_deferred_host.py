@@ -46,7 +46,7 @@ async def test_deferred_tool_real_host_activation_execution_and_hiding(tmp_path,
 	host = create_host(plugin_registry=registry)
 	try:
 		agent = await host.load_agent_template(path).instantiate(models=AgentModels(default=model))
-		assert {entry.name for entry in agent.tools.list_tools()} == expected
+		assert {entry.declaration.name for entry in agent.tools.list_tools()} == expected
 		assert await agent.run("inspect evidence twice") == "done"
 		visible = [{entry["function"]["name"] for entry in request[1]} for request in model.requests]
 		assert ["file_info" in names for names in visible] == [False, True, False, True, False]

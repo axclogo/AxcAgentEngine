@@ -65,6 +65,11 @@ CONFIGURATION_TYPES = (
 	"ToolDeclaration",
 	"CapabilityDeclaration",
 	"PluginDeclaration",
+	"ConfigAvailability",
+	"ResourceAvailability",
+	"ToolCallOptions",
+	"ToolCallError",
+	"ToolCallResult",
 )
 
 

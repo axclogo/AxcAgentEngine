@@ -2,7 +2,14 @@
 
 from copy import deepcopy
 
-from axc_agent_engine.host import AgentConfigIssue, CodeActPlugin, PluginRegistry, ReActPlugin, create_host
+from axc_agent_engine.host import (
+	AgentConfigIssue,
+	CodeActPlugin,
+	PluginCategory,
+	PluginRegistry,
+	ReActPlugin,
+	create_host,
+)
 
 
 async def test_configuration_validation_and_strategy_metadata_are_side_effect_free():
@@ -20,7 +27,8 @@ async def test_configuration_validation_and_strategy_metadata_are_side_effect_fr
 		assert host.validate_agent_config(raw) == []
 		assert raw == before and host.list_agents() == []
 		declaration = registry.get_plugin_declaration("codeact")
-		assert declaration.kind == "strategy"
+		category: PluginCategory = declaration.category
+		assert category == "strategy"
 		assert declaration.required_resources == ("program.executor",)
 		assert declaration.required_services == registry.get_plugin_manifest("codeact").requires
 		issues = host.validate_agent_config({"runtime": {"max_rounds": -1}})
@@ -46,7 +54,7 @@ async def test_non_strategy_is_reported_without_loading():
 	registry.register_plugin(HumanInTheLoopPlugin)
 	host = create_host(plugin_registry=registry)
 	try:
-		assert registry.get_plugin_declaration("human_in_the_loop").kind == "behavior"
+		assert registry.get_plugin_declaration("human_in_the_loop").category == "capability"
 		issues = host.validate_agent_config({"name": "test", "runtime": {"strategy": "human_in_the_loop"}})
 		assert any(issue.code == "strategy_selection" for issue in issues)
 	finally:

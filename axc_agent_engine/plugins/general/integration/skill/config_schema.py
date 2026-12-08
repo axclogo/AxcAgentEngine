@@ -4,9 +4,6 @@ from axc_agent_engine.extensions.config_schema import PluginConfigField, config_
 from axc_agent_engine.plugin_support.schema_items import _string_item
 
 SKILL_CONFIG_SCHEMA = config_schema(
-	"skill",
-	"技能系统",
-	"技能目录加载、过滤和受控脚本执行配置。",
 	[
 		PluginConfigField(
 			key="paths",
@@ -95,5 +92,4 @@ SKILL_CONFIG_SCHEMA = config_schema(
 			default=256000,
 		),
 	],
-	display_name_en="Skill",
 )

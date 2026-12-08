@@ -9,19 +9,16 @@ from axc_agent_engine.extensions.programs import PROGRAM_LOOP_FACTORY, ProgramEx
 from axc_agent_engine.extensions.strategy import ExecutionLoop, ExecutionStrategyPlugin, StrategyRuntime
 from axc_agent_engine.kernel import load_manifest
 
-from .declarations import CAPABILITY_DECLARATIONS, TOOL_DECLARATIONS
+from .declarations import CAPABILITY_DECLARATIONS
 
 
 class CodeActPlugin(ExecutionStrategyPlugin):
+	category = "strategy"
 	manifest = load_manifest(Path(__file__).with_name("manifest.json"), entrypoint="behavior")
 	services = (PROGRAM_LOOP_FACTORY,)
 	required_resources = ("program.executor",)
-	tool_declarations = TOOL_DECLARATIONS
 	capability_declarations = CAPABILITY_DECLARATIONS
 	config_schema = config_schema(
-		manifest.id,
-		manifest.name,
-		manifest.description,
 		[
 			PluginConfigField(key="program_timeout", label="程序超时秒数", type="integer", default=60),
 			PluginConfigField(key="max_output_bytes", label="程序输出上限", type="integer", default=65536),

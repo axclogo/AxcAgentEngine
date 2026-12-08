@@ -1,8 +1,10 @@
 {
   "schema_version": 1,
   "id": "app_release",
-  "name": "Application Releases",
-  "description": "Application Releases services; host-owned resources and explicit activation.",
+  "name": "应用发布",
+  "name_en": "Application releases",
+  "description": "提供应用发布服务；资源归宿主，必须显式激活。",
+  "description_en": "Application release services with host-owned resources and explicit activation.",
   "version": "1.0.0",
   "entrypoints": {
     "runtime": {

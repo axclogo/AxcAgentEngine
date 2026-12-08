@@ -221,14 +221,13 @@ async def test_approval_rejects_text_false_at_host_boundary():
 
 
 async def _hitl_call(plugin: HumanInTheLoopPlugin, ctx: ExecutionContext, name: str, args: dict) -> object:
-	from axc_agent_engine.extensions.schema import ToolDefinition
 	from axc_agent_engine.extensions.tool_call import ToolCallRuntime
 	from axc_agent_engine.plugins.runtime.tool_runtime.tools.runtime import (
 		pop_current_tool_runtime,
 		push_current_tool_runtime,
 	)
 
-	runtime = ToolCallRuntime(name, args, "call", "actor", "session", ToolDefinition(name=name, display_name=name))
+	runtime = ToolCallRuntime(name, args, "call", "actor", "session", declared_tool(name=name, display_name=name))
 	key = push_current_tool_runtime(ctx, runtime)
 	try:
 		return await plugin.pre_tool_call(ctx, name, args)
@@ -237,3 +236,4 @@ async def _hitl_call(plugin: HumanInTheLoopPlugin, ctx: ExecutionContext, name: 
 
 
 from axc_agent_engine.extensions.errors import InvalidArgumentError
+from tests.tooling import declared_tool

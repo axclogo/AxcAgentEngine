@@ -19,6 +19,7 @@ async def audit_runtime(ctx: ExecutionContext, runtime: ToolCallRuntime, event: 
 			tool_name=runtime.name,
 			tool_call_id=runtime.tool_call_id,
 			capability=runtime.tool_def.capability if runtime.tool_def else "",
-			risk_level=runtime.tool_def.risk_level if runtime.tool_def else "",
+			risk_level=runtime.effective_risk_level,
+			metadata={**event.metadata, "initiator": runtime.initiator},
 		)
 	)

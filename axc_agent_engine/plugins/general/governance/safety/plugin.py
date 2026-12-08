@@ -41,6 +41,7 @@ PII_PATTERNS = {
 class SafetyPlugin(BasePlugin):
 	"""Apply configured input filtering and output masking. 按配置过滤输入并脱敏输出。"""
 
+	category = "capability"
 	manifest = load_manifest(Path(__file__).with_name("manifest.json"), entrypoint="behavior")
 	priority = 0
 	config_schema = SAFETY_CONFIG_SCHEMA

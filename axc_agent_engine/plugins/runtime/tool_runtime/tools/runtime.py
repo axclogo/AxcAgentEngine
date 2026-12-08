@@ -24,10 +24,12 @@ def tool_runtime(tc: dict, ctx: ExecutionContext, registry: ToolRegistryPort) ->
 		name=name,
 		arguments=tc.get("arguments", {}),
 		tool_call_id=tc.get("id") or uuid.uuid4().hex,
-		actor=ctx.state.metadata.get("agent_name", ""),
+		actor=ctx.state.metadata.get("actor", ctx.state.metadata.get("agent_name", "")),
 		session_id=ctx.state.metadata.get("session_id", ""),
 		tool_def=registry.get(name),
 		argument_error=tc.get("argument_error", ""),
+		initiator=ctx.state.metadata.get("invocation_initiator", "agent"),
+		explanation=tc.get("explanation", ""),
 	)
 
 
@@ -43,8 +45,9 @@ def push_current_tool_runtime(ctx: ExecutionContext, runtime: ToolCallRuntime) -
 		"tool_call_id": runtime.tool_call_id,
 		"actor": runtime.actor,
 		"session_id": runtime.session_id,
+		"initiator": runtime.initiator,
 		"capability": runtime.tool_def.capability if runtime.tool_def else "",
-		"risk_level": runtime.tool_def.risk_level if runtime.tool_def else "",
+		"risk_level": runtime.effective_risk_level,
 		"is_read_only": runtime.tool_def.is_read_only if runtime.tool_def else False,
 	}
 	return key
@@ -69,6 +72,7 @@ def tool_context(ctx: ExecutionContext, runtime: ToolCallRuntime) -> ToolContext
 		tool_name=runtime.name,
 		tool_call_id=runtime.tool_call_id,
 		interaction_channel=ctx.runtime.interaction_channel,
+		initiator=runtime.initiator,
 	)
 
 

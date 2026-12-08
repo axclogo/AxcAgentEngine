@@ -10,14 +10,23 @@ import pytest
 from axc_agent_engine.bundles.builtin import BUILTIN_PLUGINS
 from axc_agent_engine.extensions.base import BasePlugin
 from axc_agent_engine.extensions.config_schema import config_schema
-from axc_agent_engine.extensions.errors import PluginInitError
+from axc_agent_engine.extensions.errors import ConfigError, PluginInitError
 from axc_agent_engine.extensions.resources import ResourceRegistry
-from axc_agent_engine.extensions.schema import ToolDefinition
+from axc_agent_engine.extensions.schema import ToolDefinition, ToolExecution
 from axc_agent_engine.extensions.strategy import StrategyRuntime
 from axc_agent_engine.extensions.tool import tool
 from axc_agent_engine.extensions.tool_output import ToolOutput
-from axc_agent_engine.host import CapabilityDeclaration, LocalPythonProgramExecutor, PluginDeclaration, ToolDeclaration
+from axc_agent_engine.host import (
+	CapabilityDeclaration,
+	ConfigAvailability,
+	LocalPythonProgramExecutor,
+	PluginDeclaration,
+	ResourceAvailability,
+	ToolDeclaration,
+	UndeclaredResourceError,
+)
 from axc_agent_engine.plugins.general.context.graph.host import InMemoryGraphStore
+from axc_agent_engine.plugins.general.coordination.sessions.host import SessionService
 from axc_agent_engine.plugins.runtime.agent_runtime.loader import load_plugins
 from axc_agent_engine.plugins.runtime.agent_runtime.registry import PluginRegistry
 from axc_agent_engine.plugins.runtime.program_runtime.execution import ProgramExecution
@@ -33,9 +42,21 @@ def declaration_context(plugin_ctx):
 			"program.executor": LocalPythonProgramExecutor(),
 			"skill.catalog": {"skills": [{"name": "demo", "description": "测试技能", "content": "测试内容"}]},
 			"knowledge.index": EmptyKnowledgeIndex(),
+			"sessions.service": Mock(spec=SessionService),
 		}
 	)
 	return plugin_ctx
+
+
+def sample_tool(**changes):
+	fields = {
+		"description": "Return execution statistics.",
+		"parameters": {"type": "object", "properties": {}},
+		"invocation": "agent",
+		"availability": None,
+	}
+	fields.update(changes)
+	return ToolDeclaration("tool", "工具", "Tool", **fields)
 
 
 def assert_tool_declarations(plugin, declaration):
@@ -45,6 +66,7 @@ def assert_tool_declarations(plugin, declaration):
 	for actual in plugin.get_tools():
 		assert actual.name in declared
 		expected = declared[actual.name]
+		assert actual.declaration == expected
 		assert actual.description == expected.description
 		assert actual.description != expected.display_name
 		assert not any("\u4e00" <= char <= "\u9fff" for char in actual.description)
@@ -64,26 +86,26 @@ async def test_all_builtin_default_tools_match_class_declarations(name, declarat
 	registry = PluginRegistry()
 	registry.register_plugin(plugin_cls)
 	declaration = registry.get_plugin_declaration(name)
-	assert "tool_declarations" in plugin_cls.__dict__
-	assert "capability_declarations" in plugin_cls.__dict__
+	assert hasattr(plugin_cls, "tool_declarations")
+	assert hasattr(plugin_cls, "capability_declarations")
 	assert declaration.depends_on == tuple(plugin_cls.depends_on)
 	plugin = plugin_cls()
 	try:
 		plugin.initialize({}, declaration_context)
+		if name in ("collaboration", "swarm"):
+			declaration = replace(declaration, tools=plugin.get_tool_declarations())
 		assert_tool_declarations(plugin, declaration)
 	finally:
 		await plugin.close()
 
 
 @pytest.mark.parametrize("mode", ["codeact", "ptc"])
-def test_run_scoped_program_tool_matches_static_declaration(mode):
+def test_strategy_program_tools_are_not_static_declarations(mode):
 	plugin = BUILTIN_PLUGINS[mode]
 	settings = {field.key: field.default for field in plugin.config_schema.fields}
 	execution = ProgramExecution(Mock(spec=StrategyRuntime), LocalPythonProgramExecutor(), mode, settings)
-	actual = execution.definition()
-	expected = plugin.tool_declarations[0]
-	for field in ("name", "description", "display_name", "capability", "risk_level"):
-		assert getattr(actual, field) == getattr(expected, field)
+	assert plugin.tool_declarations == ()
+	assert execution.definition().name == ("run_code" if mode == "ptc" else "execute_code")
 
 
 @pytest.mark.parametrize(
@@ -107,7 +129,10 @@ async def test_config_gated_tools_remain_declared(name, config, declaration_cont
 		config["load"] = [item.name for item in plugin_cls.tool_declarations if item.loadable]
 	try:
 		plugin.initialize(config, declaration_context)
-		assert_tool_declarations(plugin, registry.get_plugin_declaration(name))
+		declaration = registry.get_plugin_declaration(name, config)
+		if name in ("collaboration", "swarm"):
+			declaration = replace(declaration, tools=plugin.get_tool_declarations())
+		assert_tool_declarations(plugin, declaration)
 		if name == "builtin_tools":
 			assert {item.name for item in plugin.get_tools()} == {item.name for item in plugin_cls.tool_declarations}
 		if name == "collaboration":
@@ -129,7 +154,7 @@ def test_static_discovery_never_constructs_plugins(monkeypatch):
 	for name in registry.list_plugin_ids():
 		assert registry.get_plugin_declaration(name).name == name
 		assert registry.get_plugin_dependencies(name) == []
-		assert registry.get_plugin_config_schema(name).plugin_name == name
+		assert set(registry.get_plugin_config_schema(name).model_dump()) == {"fields"}
 	assert len(registry.list_plugin_config_schemas()) == len(BUILTIN_PLUGINS)
 
 
@@ -139,9 +164,10 @@ def metadata_plugin(name, dependencies=(), *, priority=50, phase="core"):
 		(BasePlugin,),
 		{
 			"manifest": behavior_manifest(name, name="测试插件", dependencies=dependencies),
+			"category": "capability",
 			"priority": priority,
 			"phase": phase,
-			"config_schema": config_schema(name, "测试插件", "声明测试", []),
+			"config_schema": config_schema([]),
 		},
 	)
 
@@ -212,7 +238,8 @@ def test_unknown_plugins_fail_and_factory_metadata_is_explicit():
 @pytest.mark.parametrize("late", [False, True])
 def test_registration_rejects_empty_or_invalid_display_name(label, late):
 	registry = ToolRegistry()
-	definition = ToolDefinition(name="invalid", display_name=label)
+	definition = declared_tool(name="invalid")
+	object.__setattr__(definition.declaration, "display_name", label)
 	with pytest.raises(ValueError, match="display_name"):
 		if late:
 			registry.freeze()
@@ -263,16 +290,16 @@ def test_risk_metadata_is_explicit_and_not_an_authorization_policy():
 	"changes,match",
 	[
 		(
-			{"tools": (ToolDeclaration("tool", "工具", "missing", description="Return execution statistics."),)},
+			{"tools": (sample_tool(capability="missing"),)},
 			"undeclared capability",
 		),
 		(
-			{"tools": (ToolDeclaration("tool", "工具", description="Return execution statistics."),) * 2},
+			{"tools": (sample_tool(),) * 2},
 			"duplicate tools",
 		),
 		({"capabilities": (CapabilityDeclaration("cap", "safe"),) * 2}, "duplicate capabilities"),
 		(
-			{"tools": [ToolDeclaration("tool", "工具", description="Return execution statistics.")]},
+			{"tools": [sample_tool()]},
 			"tuple of ToolDeclaration",
 		),
 		({"capabilities": ("cap",)}, "tuple of CapabilityDeclaration"),
@@ -281,7 +308,17 @@ def test_risk_metadata_is_explicit_and_not_an_authorization_policy():
 	],
 )
 def test_invalid_plugin_declarations_fail(changes, match):
-	valid = PluginDeclaration("test", "测试", (), (), ())
+	valid = PluginDeclaration(
+		"test",
+		"测试",
+		"Test",
+		"测试插件",
+		"Test plugin",
+		(),
+		(),
+		(),
+		"capability",
+	)
 	with pytest.raises(PluginInitError, match=match):
 		replace(valid, **changes)
 
@@ -291,7 +328,7 @@ def test_invalid_declaration_risk_fails(risk):
 	with pytest.raises(PluginInitError, match="risk_level"):
 		CapabilityDeclaration("cap", risk)
 	with pytest.raises(PluginInitError, match="risk_level"):
-		ToolDeclaration("tool", "工具", risk_level=risk, description="Return execution statistics.")
+		sample_tool(risk_level=risk)
 
 
 async def test_mcp_dynamic_tools_have_display_names(declaration_context):
@@ -300,9 +337,11 @@ async def test_mcp_dynamic_tools_have_display_names(declaration_context):
 	plugin = BUILTIN_PLUGINS["mcp"]()
 	plugin.initialize({"capability": "remote_access"}, declaration_context)
 	try:
-		definition = plugin._to_tool_definition("server", MCPTool(name="remote"))
+		definition = plugin._to_tool_definition("server", MCPTool(name="remote", description="Remote tool"))
 		assert definition.display_name == "MCP 工具：remote"
 		assert definition.capability == "remote_access"
+		assert definition.declaration.invocation == "agent"
+		assert definition.declaration.parameters == {"type": "object", "properties": {}}
 		registry = ToolRegistry()
 		registry.register_late(definition, plugin_name="mcp", reason="test discovery")
 		assert registry.get("mcp.server.remote") is definition
@@ -311,14 +350,19 @@ async def test_mcp_dynamic_tools_have_display_names(declaration_context):
 
 
 def test_tool_declaration_requires_explicit_model_description():
-	with pytest.raises(TypeError, match="required keyword-only argument: 'description'"):
-		ToolDeclaration("sample", "示例")
+	with pytest.raises(TypeError, match="required keyword-only arguments"):
+		ToolDeclaration("sample", "示例", "Sample")
+
+
+def test_tool_declaration_requires_parameters_invocation_and_availability():
+	with pytest.raises(TypeError, match="required keyword-only arguments"):
+		ToolDeclaration("sample", "示例", "Sample", description="Return a sample.")
 
 
 @pytest.mark.parametrize("description", ["", " ", None, 123])
 def test_loader_rejects_invalid_model_description(description, plugin_ctx):
 	plugin_cls = metadata_plugin("invalid_description")
-	declaration = ToolDeclaration("sample", "示例", description="Return a sample.")
+	declaration = sample_tool()
 	plugin_cls.tool_declarations = (declaration,)
 	registry = PluginRegistry()
 	registry.register_plugin(plugin_cls)
@@ -330,7 +374,79 @@ def test_loader_rejects_invalid_model_description(description, plugin_ctx):
 @pytest.mark.parametrize("description", ["", " ", None, 123])
 def test_tool_declaration_rejects_invalid_model_description(description):
 	with pytest.raises(PluginInitError, match="Declaration description must be a non-empty string"):
-		ToolDeclaration("sample", "示例", description=description)
+		sample_tool(description=description)
+
+
+def test_registry_returns_config_dependent_parameters_without_construction(monkeypatch):
+	from axc_agent_engine.plugins.general.context.graph.plugin import GraphPlugin
+
+	def forbidden(*args, **kwargs):
+		raise AssertionError("Static discovery constructed a plugin")
+
+	monkeypatch.setattr(GraphPlugin, "__init__", forbidden)
+	registry = PluginRegistry()
+	registry.register_plugin(GraphPlugin)
+	declaration = registry.get_plugin_declaration("graph", {"default_limit": 7})
+	search = next(item for item in declaration.tools if item.name == "graph_search")
+	assert search.parameters["properties"]["limit"]["default"] == 7
+	assert declaration.required_resources == ("graph.store",)
+	assert declaration.category == "resource"
+	with pytest.raises(ConfigError, match="Unknown config field"):
+		registry.get_plugin_declaration("graph", {"unknown": 1})
+
+
+def test_registration_rejects_unknown_availability_config_key():
+	plugin_cls = metadata_plugin("bad_availability")
+	plugin_cls.tool_declarations = (sample_tool(availability=ConfigAvailability("missing", True)),)
+	with pytest.raises(PluginInitError, match="unknown config key"):
+		PluginRegistry().register_plugin(plugin_cls)
+
+
+def test_registration_rejects_undeclared_availability_resource():
+	plugin_cls = metadata_plugin("bad_resource_availability")
+	plugin_cls.tool_declarations = (sample_tool(availability=ResourceAvailability("missing.resource")),)
+	with pytest.raises(PluginInitError, match="undeclared resource"):
+		PluginRegistry().register_plugin(plugin_cls)
+
+
+def test_plugin_cannot_read_an_undeclared_resource(plugin_ctx):
+	class UndeclaredPlugin(BasePlugin):
+		category = "capability"
+		manifest = behavior_manifest("undeclared_resource")
+		config_schema = config_schema([])
+
+		def initialize(self, config, ctx):
+			ctx.resources.require("host.secret")
+
+	registry = PluginRegistry()
+	registry.register_plugin(UndeclaredPlugin)
+	with pytest.raises(PluginInitError, match="was not declared") as caught:
+		load_plugins({UndeclaredPlugin.name: {"enabled": True}}, plugin_ctx, registry)
+	assert isinstance(caught.value.__cause__, UndeclaredResourceError)
+
+
+def test_plugin_tools_must_carry_matching_declarations(plugin_ctx):
+	class MismatchedPlugin(BasePlugin):
+		category = "capability"
+		manifest = behavior_manifest("mismatched_tool")
+		config_schema = config_schema([])
+		tool_declarations = (sample_tool(),)
+
+		def get_tools(self):
+			return [declared_tool(name="tool", display_name="工具", description="Return execution statistics.")]
+
+	plugin = MismatchedPlugin()
+	plugin.initialize({}, plugin_ctx)
+	with pytest.raises(PluginInitError, match="does not match"):
+		plugin.validate_tools(plugin.get_tools())
+
+	declaration = sample_tool()
+	tool = ToolDefinition.from_declaration(declaration, ToolExecution())
+	object.__setattr__(tool.declaration, "description", "Changed after declaration")
+	MismatchedPlugin.tool_declarations = (declaration,)
+	with pytest.raises(PluginInitError, match="does not match"):
+		plugin.validate_tools([tool])
 
 
 from axc_agent_engine.extensions.errors import NotFoundError
+from tests.tooling import declared_tool

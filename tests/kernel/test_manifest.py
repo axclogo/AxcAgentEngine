@@ -21,8 +21,10 @@ def document():
 	return {
 		"schema_version": 1,
 		"id": "example",
-		"name": "Example plugin",
-		"description": "Provides an explicitly declared example interface.",
+		"name": "示例插件",
+		"name_en": "Example plugin",
+		"description": "提供显式声明的示例接口。",
+		"description_en": "Provides an explicitly declared example interface.",
 		"version": "1.2.3",
 		"entrypoints": {
 			"runtime": {"id": "example.runtime", "dependencies": [], "provides": ["example.value"], "requires": []}
@@ -30,7 +32,9 @@ def document():
 	}
 
 
-@pytest.mark.parametrize("field", ["schema_version", "id", "name", "description", "version", "entrypoints"])
+@pytest.mark.parametrize(
+	"field", ["schema_version", "id", "name", "name_en", "description", "description_en", "version", "entrypoints"]
+)
 def test_every_package_field_is_required(field):
 	value = document()
 	del value[field]
@@ -55,7 +59,7 @@ def test_unknown_fields_are_rejected_including_executable_entrypoints(entry):
 		parse_manifest(value, "runtime")
 
 
-@pytest.mark.parametrize("field", ["id", "name", "description", "version"])
+@pytest.mark.parametrize("field", ["id", "name", "name_en", "description", "description_en", "version"])
 @pytest.mark.parametrize("invalid", ["", "  ", True, None, 3, [], {}])
 def test_required_text_has_no_implicit_defaults(field, invalid):
 	value = document()

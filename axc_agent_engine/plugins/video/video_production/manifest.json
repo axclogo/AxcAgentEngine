@@ -1,8 +1,10 @@
 {
   "schema_version": 1,
   "id": "video_production",
-  "name": "Video Production",
-  "description": "Explicit optional video production service and Agent tools.",
+  "name": "视频制作",
+  "name_en": "Video production",
+  "description": "提供显式的可选视频制作服务和 Agent 工具。",
+  "description_en": "Explicit optional video production service and Agent tools.",
   "version": "1.0.0",
   "entrypoints": {
     "runtime": {

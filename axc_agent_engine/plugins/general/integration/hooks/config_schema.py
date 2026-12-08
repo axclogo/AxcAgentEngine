@@ -4,9 +4,6 @@ from axc_agent_engine.extensions.config_schema import PluginConfigField, config_
 from axc_agent_engine.plugin_support.schema_items import _object_item
 
 HOOKS_CONFIG_SCHEMA = config_schema(
-	"hooks",
-	"声明式钩子",
-	"声明式配置 LLM、工具、错误、计划事件的规则。",
 	[
 		PluginConfigField(
 			key="rules",
@@ -60,5 +57,4 @@ HOOKS_CONFIG_SCHEMA = config_schema(
 			default=[],
 		),
 	],
-	display_name_en="Hooks",
 )

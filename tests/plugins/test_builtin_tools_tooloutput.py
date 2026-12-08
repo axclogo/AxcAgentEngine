@@ -935,7 +935,7 @@ plugins:
 		)
 
 		agent = await engine.load_agent_template(str(path)).instantiate(models=AgentModels(default=_DummyLLM()))
-		names = {tool.name for tool in agent.tools.list_tools()}
+		names = {tool.declaration.name for tool in agent.tools.list_tools()}
 
 		assert {"file_read", "file_list", "file_glob", "file_tree", "file_info"}.issubset(names)
 

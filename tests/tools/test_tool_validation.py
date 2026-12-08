@@ -7,6 +7,7 @@ from axc_agent_engine.extensions.schema import ToolDefinition
 from axc_agent_engine.extensions.tool_output import ToolOutput
 from axc_agent_engine.plugins.runtime.tool_runtime.tools.executor import execute_tool
 from axc_agent_engine.plugins.runtime.tool_runtime.tools.validation import ToolArgumentValidator
+from tests.tooling import declared_tool
 
 
 class TestValidateArguments:
@@ -17,7 +18,7 @@ class TestValidateArguments:
 		async def noop(args, ctx):
 			return ToolOutput.text("ok")
 
-		return ToolDefinition(name="test", parameters=parameters, execute=noop, display_name="测试工具")
+		return declared_tool(name="test", parameters=parameters, execute=noop, display_name="测试工具")
 
 	def test_no_schema(self):
 		tool = self._make_tool({})
@@ -185,12 +186,8 @@ class TestValidateArguments:
 
 	@pytest.mark.parametrize("kind", ["custom_type", ["string", "custom_type"], [], None])
 	def test_unknown_type_is_a_configuration_error(self, kind):
-		tool = self._make_tool(
-			{
-				"type": "object",
-				"properties": {"x": {"type": kind}},
-			}
-		)
+		tool = self._make_tool({"type": "object", "properties": {"x": {"type": "string"}}})
+		object.__setattr__(tool.declaration, "parameters", {"type": "object", "properties": {"x": {"type": kind}}})
 		with pytest.raises(SchemaError, match="Invalid tool parameter schema"):
 			self.validator.validate(tool, {"x": "anything"})
 
@@ -221,7 +218,7 @@ class TestExecuteToolValidation:
 		async def noop(args, ctx):
 			return ToolOutput.text("ok")
 
-		tool = ToolDefinition(
+		tool = declared_tool(
 			name="test_tool",
 			parameters={"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]},
 			execute=noop,
@@ -236,7 +233,7 @@ class TestExecuteToolValidation:
 		async def echo(args, ctx):
 			return ToolOutput.json_output(args)
 
-		tool = ToolDefinition(
+		tool = declared_tool(
 			name="echo",
 			parameters={"type": "object", "properties": {"msg": {"type": "string"}}, "required": ["msg"]},
 			execute=echo,
@@ -248,7 +245,7 @@ class TestExecuteToolValidation:
 
 	@pytest.mark.asyncio
 	async def test_no_execute_function(self):
-		tool = ToolDefinition(name="broken", parameters={}, display_name="测试工具")
+		tool = declared_tool(name="broken", parameters={}, display_name="测试工具")
 		result = await execute_tool(tool, {}, "call-3")
 		assert not result.success
 		assert "no execute function" in result.error
@@ -258,7 +255,7 @@ class TestExecuteToolValidation:
 		async def noop(args, ctx):
 			return ToolOutput.text("ok")
 
-		tool = ToolDefinition(
+		tool = declared_tool(
 			name="typed",
 			parameters={"type": "object", "properties": {"count": {"type": "integer"}}, "required": ["count"]},
 			execute=noop,
@@ -271,7 +268,8 @@ class TestExecuteToolValidation:
 
 @pytest.mark.parametrize("declared", ["str", ["string", "unknown"], []])
 def test_direct_execution_validator_rejects_omitted_optional_type(declared):
-	tool = ToolDefinition(name="write", parameters={"type": "object", "properties": {"unit": {"type": declared}}})
+	tool = declared_tool(name="write")
+	object.__setattr__(tool.declaration, "parameters", {"type": "object", "properties": {"unit": {"type": declared}}})
 	with pytest.raises(SchemaError, match="Invalid tool parameter schema"):
 		ToolArgumentValidator().validate(tool, {})
 
@@ -287,11 +285,11 @@ def test_direct_execution_validator_rejects_omitted_optional_type(declared):
 	],
 )
 def test_enum_rule_uses_json_value_equality(choices, value, accepted):
-	tool = ToolDefinition(name="choice", parameters={"type": "object", "properties": {"value": {"enum": choices}}})
+	tool = declared_tool(name="choice", parameters={"type": "object", "properties": {"value": {"enum": choices}}})
 	assert (ToolArgumentValidator().validate(tool, {"value": value}) is None) is accepted
 
 
 @pytest.mark.parametrize("value,accepted", [(1.0, True), (-2.0, True), (1.5, False), (True, False), (None, False)])
 def test_integer_rule_uses_json_numeric_types(value, accepted):
-	tool = ToolDefinition(name="integer", parameters={"type": "object", "properties": {"value": {"type": "integer"}}})
+	tool = declared_tool(name="integer", parameters={"type": "object", "properties": {"value": {"type": "integer"}}})
 	assert (ToolArgumentValidator().validate(tool, {"value": value}) is None) is accepted

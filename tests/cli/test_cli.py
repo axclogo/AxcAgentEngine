@@ -255,5 +255,5 @@ def test_inspect_reports_resolved_configuration_without_credentials(
 	assert result["policy"] == "CapabilityPolicyEvaluator"
 	if reason == "explicit" and driver == "por":
 		assert result["strategy"]["settings"] == {"mode": "auto", "max_parallel_steps": 4}
-		assert [tool["name"] for tool in result["tools"]] == ["get_time"]
+		assert [tool["declaration"]["name"] for tool in result["tools"]] == ["get_time"]
 		assert result["plugins"] == ["builtin_tools", "por"]

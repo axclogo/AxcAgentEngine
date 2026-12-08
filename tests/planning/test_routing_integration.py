@@ -5,9 +5,10 @@ from typing import ClassVar
 
 from axc_agent_engine.extensions.base import BasePlugin
 from axc_agent_engine.extensions.config_schema import config_schema
+from axc_agent_engine.extensions.declarations import ToolDeclaration
 from axc_agent_engine.extensions.events import EventType
 from axc_agent_engine.extensions.models import AgentModels
-from axc_agent_engine.extensions.schema import LLMStreamChunk, LLMUsage, ToolDefinition
+from axc_agent_engine.extensions.schema import LLMStreamChunk, LLMUsage, ToolDefinition, ToolExecution
 from axc_agent_engine.extensions.tool_output import ToolOutput
 from axc_agent_engine.plugins.runtime.agent_runtime.registry import PluginRegistry
 from tests.host import host_engine
@@ -60,27 +61,32 @@ class RoutingProvider:
 
 
 class RoutingToolPlugin(BasePlugin):
+	category = "capability"
 	manifest = behavior_manifest("routing_tool")
-	config_schema = config_schema("routing_tool", "Routing Tool", "Routing precedence test tool.", [])
+	config_schema = config_schema([])
 	invocations: ClassVar[list[dict]] = []
+	tool_declarations = (
+		ToolDeclaration(
+			"routing_echo",
+			"测试工具",
+			"Routing echo",
+			description="Echo a routed value.",
+			parameters={
+				"type": "object",
+				"properties": {"value": {"type": "string"}},
+				"required": ["value"],
+			},
+			invocation="agent",
+			availability=None,
+		),
+	)
 
 	def get_tools(self):
 		async def echo(arguments, context):
 			type(self).invocations.append(dict(arguments))
 			return ToolOutput.text(f"echo:{arguments['value']}")
 
-		return [
-			ToolDefinition(
-				name="routing_echo",
-				parameters={
-					"type": "object",
-					"properties": {"value": {"type": "string"}},
-					"required": ["value"],
-				},
-				execute=echo,
-				display_name="测试工具",
-			)
-		]
+		return [ToolDefinition.from_declaration(self.tool_declarations[0], ToolExecution(execute=echo))]
 
 
 async def _agent(tmp_path, provider, routing_mode: str, with_tool: bool = False):

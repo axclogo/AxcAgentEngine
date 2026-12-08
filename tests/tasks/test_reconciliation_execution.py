@@ -14,7 +14,7 @@ from axc_agent_engine.extensions.declarations import ToolDeclaration
 from axc_agent_engine.extensions.execution import ExecutionContext
 from axc_agent_engine.extensions.models import AgentModels
 from axc_agent_engine.extensions.run_request import RunOptions
-from axc_agent_engine.extensions.schema import ToolDefinition
+from axc_agent_engine.extensions.schema import ToolDefinition, ToolExecution
 from axc_agent_engine.extensions.tool_output import ToolOutput
 from axc_agent_engine.host import (
 	EffectObservation,
@@ -43,14 +43,32 @@ from tests.task_fixtures import contract
 from tests.tasks.test_model_reconciliation import block_child, observe, proposal, setup_tree
 from tests.tasks.test_runtime import resources
 from tests.tool_host import host_tool_calls as execute_tool_calls
+from tests.tooling import declared_tool
 
 
 class ExternalProbe(BasePlugin):
+	category = "capability"
 	manifest = behavior_manifest("external_probe", name="外部状态测试")
-	config_schema = config_schema(manifest.id, manifest.name, "External write and independent read.", [])
+	config_schema = config_schema([])
 	tool_declarations = (
-		ToolDeclaration("external_write", "写入", description="Write a durable external value."),
-		ToolDeclaration("external_read", "读取", description="Read the actual external value without modifying it."),
+		ToolDeclaration(
+			"external_write",
+			"写入",
+			"External write",
+			description="Write a durable external value.",
+			parameters={"type": "object", "properties": {}},
+			invocation="agent",
+			availability=None,
+		),
+		ToolDeclaration(
+			"external_read",
+			"读取",
+			"External read",
+			description="Read the actual external value without modifying it.",
+			parameters={"type": "object", "properties": {}},
+			invocation="agent",
+			availability=None,
+		),
 	)
 	capability_declarations = ()
 
@@ -143,12 +161,12 @@ async def root_engine(service, tmp_path, monkeypatch, applied, conclude):
 
 	def tools(self):
 		return [
-			ToolDefinition(
-				name=d.name,
-				display_name=d.display_name,
-				description=d.description,
-				execute=read if d.name == "external_read" else write,
-				is_read_only=d.name == "external_read",
+			ToolDefinition.from_declaration(
+				d,
+				ToolExecution(
+					execute=read if d.name == "external_read" else write,
+					is_read_only=d.name == "external_read",
+				),
 			)
 			for d in self.tool_declarations
 		]
@@ -345,7 +363,7 @@ async def test_root_run_receives_host_approval_options(service, tmp_path, monkey
 def test_root_registry_blocks_late_writes_and_reserved_tool_replacement():
 	base = ToolRegistry()
 	root = base.read_only_overlay(reconciliation_tool(root=True))
-	write = ToolDefinition(name="late_write", display_name="写入", description="Write", is_read_only=False)
+	write = declared_tool(name="late_write", display_name="写入", description="Write", is_read_only=False)
 	base.register_late(write)
 	assert root.get("late_write") is None
 	with pytest.raises(ValueError, match="read-only"):

@@ -55,6 +55,30 @@ class PolicyEvaluator(Protocol):
 	def evaluate(self, request: PolicyRequest) -> PolicyDecision: ...
 
 
+class CapabilityPolicyEvaluator:
+	"""Default policy evaluator based on allowed capability names. 根据允许的能力名判断操作权限。"""
+
+	def __init__(self, allowed_capabilities: set[str] | frozenset[str] | None = None) -> None:
+		self._allowed_capabilities = frozenset(allowed_capabilities or [])
+
+	def allows_capability(self, capability: str) -> bool:
+		return not capability or capability in self._allowed_capabilities
+
+	def evaluate(self, request: PolicyRequest) -> PolicyDecision:
+		if self.allows_capability(request.capability):
+			return PolicyDecision(allowed=True)
+		return PolicyDecision(
+			allowed=False,
+			reason=f"Capability '{request.capability}' not allowed",
+			code="policy.capability_not_allowed",
+			metadata={
+				"tool_name": request.tool_name,
+				"capability": request.capability,
+				"risk_level": request.risk_level,
+			},
+		)
+
+
 @runtime_checkable
 class CapabilityInspector(Protocol):
 	"""Read capability decisions without executing a policy. 不执行策略即可读取能力判断。"""

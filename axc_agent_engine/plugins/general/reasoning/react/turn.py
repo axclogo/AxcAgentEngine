@@ -57,8 +57,11 @@ class ToolCallFlow:
 		tool_calls: list[dict],
 		emit_events: bool = True,
 		event_sink: EventSink | None = None,
+		explanation: str = "",
 	) -> ToolFlowResult:
 		parsed_calls = parse_tool_calls(tool_calls)
+		for call in parsed_calls:
+			call["explanation"] = explanation
 		parsed_calls = self.resolve_names(parsed_calls)
 		events: list[Event] = []
 		if emit_events:
@@ -124,7 +127,7 @@ class ReActTurnRunner:
 			return
 		tool_flow_result: ToolFlowResult
 		async with managed_stream(
-			self._run_tool_flow(tool_calls, emit_tool_events, event_filter, event_sink)
+			self._run_tool_flow(tool_calls, emit_tool_events, event_filter, event_sink, content)
 		) as stream:
 			async for item in stream:
 				if isinstance(item, ToolFlowResult):
@@ -191,6 +194,7 @@ class ReActTurnRunner:
 		emit_tool_events: bool,
 		event_filter: EventFilter | None,
 		event_sink: EventSink | None,
+		explanation: str,
 	) -> AsyncIterator[Event | ToolFlowResult]:
 		queue: asyncio.Queue[Event | None] = asyncio.Queue()
 
@@ -201,7 +205,9 @@ class ReActTurnRunner:
 
 		async def run_flow() -> ToolFlowResult:
 			try:
-				return await self._tool_flow.run(tool_calls, emit_events=emit_tool_events, event_sink=live_sink)
+				return await self._tool_flow.run(
+					tool_calls, emit_events=emit_tool_events, event_sink=live_sink, explanation=explanation
+				)
 			finally:
 				queue.put_nowait(None)
 

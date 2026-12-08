@@ -20,7 +20,7 @@ from axc_agent_engine.extensions.base import BasePlugin
 from axc_agent_engine.extensions.config_schema import config_schema
 from axc_agent_engine.extensions.declarations import ToolDeclaration
 from axc_agent_engine.extensions.models import AgentModels
-from axc_agent_engine.extensions.schema import LLMMessage, LLMResponse, LLMStreamChunk, ToolDefinition
+from axc_agent_engine.extensions.schema import LLMMessage, LLMResponse, LLMStreamChunk, ToolDefinition, ToolExecution
 from axc_agent_engine.host import TaskRunOptionsFactory, Verifier, WorkspaceProvider
 from axc_agent_engine.plugins.general.coordination.collaboration.plugin import CollaborationPlugin
 from axc_agent_engine.plugins.general.coordination.swarm.plugin import SwarmPlugin
@@ -418,9 +418,21 @@ class DurableLedger:
 
 
 class LedgerPlugin(BasePlugin):
+	category = "capability"
 	manifest = behavior_manifest("ledger")
-	config_schema = config_schema("ledger", "Ledger", "Host-owned durable ledger.", [])
-	tool_declarations = (ToolDeclaration("external_write", "External write", description="Append one durable entry."),)
+	config_schema = config_schema([])
+	required_resources = ("ledger",)
+	tool_declarations = (
+		ToolDeclaration(
+			"external_write",
+			"External write",
+			"External write",
+			description="Append one durable entry.",
+			parameters={"type": "object", "properties": {}},
+			invocation="agent",
+			availability=None,
+		),
+	)
 
 	def initialize(self, config, plugin_ctx):
 		super().initialize(config, plugin_ctx)
@@ -428,12 +440,9 @@ class LedgerPlugin(BasePlugin):
 
 	def get_tools(self):
 		return [
-			ToolDefinition(
-				name="external_write",
-				display_name="External write",
-				description="Append one durable entry.",
-				execute=self.ledger.append_without_acknowledgement,
-				timeout=0,
+			ToolDefinition.from_declaration(
+				self.tool_declarations[0],
+				ToolExecution(execute=self.ledger.append_without_acknowledgement, timeout=0),
 			)
 		]
 

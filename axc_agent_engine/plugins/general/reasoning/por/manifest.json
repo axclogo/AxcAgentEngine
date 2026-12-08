@@ -2,7 +2,9 @@
   "schema_version": 1,
   "id": "por",
   "name": "POR",
-  "description": "Plan work, execute dependent steps, observe and replan. Focus: task decomposition and dependencies rather than ReAct local actions or EO candidate quality. Suitable for complex projects, multi-stage delivery and coordinated tasks. 先规划再按依赖执行并重规划，侧重任务拆解与步骤协调，适合复杂工程、多阶段交付和协作任务。",
+  "name_en": "POR",
+  "description": "先规划，再按依赖执行、观察和重规划，侧重任务拆解与步骤协调，适合复杂工程与多阶段交付。",
+  "description_en": "Plan work, execute dependent steps, observe and replan for complex multi-stage delivery.",
   "version": "0.1.0",
   "entrypoints": {
     "behavior": {

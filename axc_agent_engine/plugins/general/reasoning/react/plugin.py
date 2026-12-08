@@ -79,11 +79,12 @@ class ReActLoop:
 
 
 class ReActPlugin(ExecutionStrategyPlugin):
+	category = "strategy"
 	manifest = load_manifest(Path(__file__).with_name("manifest.json"), entrypoint="behavior")
 	services = (MODEL_TURN,)
 	tool_declarations = ()
 	capability_declarations = ()
-	config_schema = config_schema(manifest.id, manifest.name, manifest.description, [])
+	config_schema = config_schema([])
 
 	def create_loop(self, runtime: StrategyRuntime) -> ReActLoop:
 		return ReActLoop(runtime)

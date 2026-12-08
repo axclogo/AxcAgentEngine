@@ -16,6 +16,7 @@ from axc_agent_engine.extensions.schema import (
 	StepStatus,
 	ToolDefinition,
 )
+from tests.tooling import declared_tool
 
 
 class TestEnums:
@@ -36,15 +37,19 @@ class TestEnums:
 
 
 class TestToolDefinition:
+	def test_requires_a_declaration(self):
+		with pytest.raises(TypeError):
+			ToolDefinition(name="test", description="desc", display_name="测试工具")
+
 	def test_basic(self):
-		td = ToolDefinition(name="test", description="desc", display_name="测试工具")
+		td = declared_tool(name="test", description="desc", display_name="测试工具")
 		assert td.name == "test"
 		assert td.is_read_only is False
 		assert td.timeout == 120
 		assert td.deferred is False
 
 	def test_openai_schema(self):
-		td = ToolDefinition(
+		td = declared_tool(
 			name="echo",
 			description="Echo text",
 			parameters={"type": "object", "properties": {"text": {"type": "string"}}},
@@ -56,20 +61,20 @@ class TestToolDefinition:
 		assert schema["function"]["description"] == "Echo text"
 
 	def test_defaults(self):
-		td = ToolDefinition(name="x", display_name="测试工具")
+		td = declared_tool(name="x", display_name="测试工具")
 		assert td.parameters == {"type": "object", "properties": {}}
 		assert td.execute is None
 
 	def test_direct_creation_copies_parameters(self):
 		parameters = {"type": "object", "properties": {"x": {"type": "string"}}}
-		td = ToolDefinition(name="x", parameters=parameters, display_name="测试工具")
+		td = declared_tool(name="x", parameters=parameters, display_name="测试工具")
 
 		parameters["properties"]["x"]["type"] = "number"
 
 		assert td.parameters == {"type": "object", "properties": {"x": {"type": "string"}}}
 
 	def test_to_openai_schema_copies_parameters(self):
-		td = ToolDefinition(
+		td = declared_tool(
 			name="x", parameters={"type": "object", "properties": {"x": {"type": "string"}}}, display_name="测试工具"
 		)
 		schema = td.to_openai_schema()

@@ -53,7 +53,7 @@ def validate_agent_config(raw: dict[str, Any], registry: PluginRegistryPort) -> 
 	strategies = {
 		name
 		for name in active
-		if registry.find_factory(name) is not None and registry.get_plugin_declaration(name).kind == "strategy"
+		if registry.find_factory(name) is not None and registry.get_plugin_declaration(name).category == "strategy"
 	}
 	try:
 		select_strategy_name(strategies, config.runtime.strategy)

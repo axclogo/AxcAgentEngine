@@ -14,9 +14,10 @@ from tests.manifests import behavior_manifest
 
 def plugin_class(identifier="example", *, requires=()):
 	class Example(BasePlugin):
+		category = "capability"
 		manifest = behavior_manifest(identifier, name="Example display", requires=requires)
 		services = requires
-		config_schema = config_schema(identifier, "Example display", "Configuration fields.", [])
+		config_schema = config_schema([])
 
 	return Example
 
@@ -33,6 +34,8 @@ def test_registration_requires_a_real_plugin_class(candidate):
 
 def test_missing_manifest_is_rejected_without_constructing_plugin():
 	class Missing(BasePlugin):
+		category = "capability"
+
 		def __init__(self):
 			raise AssertionError("Registration must not construct plugins")
 
@@ -55,13 +58,27 @@ def test_runtime_entry_cannot_register_as_behavior():
 		PluginRegistry().register_plugin(plugin)
 
 
-@pytest.mark.parametrize("field", ["name", "display_name", "description", "version", "depends_on", "required_services"])
+@pytest.mark.parametrize(
+	"field",
+	[
+		"name",
+		"display_name",
+		"display_name_en",
+		"description",
+		"description_en",
+		"version",
+		"depends_on",
+		"required_services",
+	],
+)
 def test_duplicate_metadata_is_rejected_at_class_definition(field):
 	with pytest.raises(TypeError, match="duplicate fields"):
 		type("Duplicate", (BasePlugin,), {"manifest": behavior_manifest("duplicate"), field: "override"})
 
 
-@pytest.mark.parametrize("field", ["name", "display_name", "description", "version", "depends_on"])
+@pytest.mark.parametrize(
+	"field", ["name", "display_name", "display_name_en", "description", "description_en", "version", "depends_on"]
+)
 def test_instance_metadata_views_are_read_only(field):
 	plugin = plugin_class()()
 	with pytest.raises(AttributeError, match="immutable manifest"):

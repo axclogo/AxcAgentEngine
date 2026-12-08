@@ -19,6 +19,7 @@ class RunControlToken:
 	run_id: str
 	cancelled: bool = False
 	reason: str = ""
+	cancelled_event: asyncio.Event = field(default_factory=asyncio.Event)
 	tasks: set[asyncio.Task] = field(default_factory=set)
 	contexts: list[ExecutionContext] = field(default_factory=list)
 	children: dict[str, RunTokenPort] = field(default_factory=dict)
@@ -32,6 +33,7 @@ class RunControlToken:
 	def cancel(self, reason: str = "cancelled") -> None:
 		self.cancelled = True
 		self.reason = reason or "cancelled"
+		self.cancelled_event.set()
 		for child in list(self.children.values()):
 			child.cancel(self.reason)
 		for ctx in list(self.contexts):

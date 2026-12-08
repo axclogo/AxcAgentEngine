@@ -2,9 +2,9 @@
 
 import pytest
 
-from axc_agent_engine.extensions.schema import ToolDefinition
 from axc_agent_engine.extensions.tool_output import ToolOutput
 from axc_agent_engine.plugins.runtime.tool_runtime.tools.registry import ToolRegistry
+from tests.tooling import declared_tool
 
 
 async def _run(arguments, context):
@@ -24,7 +24,7 @@ def test_repeated_overlay_close_preserves_owner_aliases():
 
 
 def _tool(name, read_only=True):
-	return ToolDefinition(name=name, description=name, display_name=name, is_read_only=read_only, execute=_run)
+	return declared_tool(name=name, description=name, display_name=name, is_read_only=read_only, execute=_run)
 
 
 def test_closing_owner_revokes_nested_overlays_and_rejects_late_registration():
@@ -64,8 +64,10 @@ def test_missing_name_rejected_without_changing_registry(late, name):
 	if late:
 		registry.freeze()
 	register = registry.register_late if late else registry.register
+	invalid = declared_tool(name="invalid", display_name="Invalid")
+	object.__setattr__(invalid.declaration, "name", name)
 	with pytest.raises(SchemaError, match="non-empty name"):
-		register(ToolDefinition(name=name, display_name="Invalid"))
+		register(invalid)
 	assert [tool.name for tool in registry.get_all()] == ["existing"]
 	assert registry.schema_version == 1
 	assert registry.registration_log() == before
@@ -115,7 +117,7 @@ def test_invalid_schema_does_not_publish_or_reserve_alias(late, schema):
 		registry.freeze()
 	register = registry.register_late if late else registry.register
 	invalid = _tool("a.b")
-	invalid.parameters = schema
+	object.__setattr__(invalid.declaration, "parameters", schema)
 	with pytest.raises(SchemaError, match="Invalid tool parameter schema"):
 		register(invalid)
 	assert [tool.name for tool in registry.get_all()] == ["existing"]

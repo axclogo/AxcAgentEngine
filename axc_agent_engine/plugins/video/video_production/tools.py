@@ -6,7 +6,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict
 
 from axc_agent_engine.extensions.declarations import CapabilityDeclaration, ToolDeclaration
-from axc_agent_engine.extensions.schema import ToolDefinition
+from axc_agent_engine.extensions.schema import ToolDefinition, ToolExecution
 from axc_agent_engine.extensions.tool_output import ToolOutput
 
 from .contracts import ProductionSpec
@@ -35,34 +35,48 @@ class CancelRequest(BaseModel):
 DECLARATIONS = (
 	ToolDeclaration(
 		"video_production_prepare",
-		"Prepare",
-		capability="video_production_write",
-		risk_level="moderate",
-		description="固定项目版本及已授权分镜作业，创建制作记录",
+		"准备制作",
+		"Prepare production",
+		"video_production_write",
+		"moderate",
+		description="Pin project and authorized shot jobs, then create a production record.",
+		parameters=PrepareRequest.model_json_schema(),
+		invocation="agent",
+		availability=None,
 		produces_file_changes=True,
 	),
 	ToolDeclaration(
 		"video_production_read",
-		"Read",
-		capability="video_production_read",
-		risk_level="safe",
-		description="读取制作进度及审查证据，ready 不代表任务已验收",
-		produces_file_changes=False,
+		"读取制作",
+		"Read production",
+		"video_production_read",
+		description="Read production progress and review evidence; ready does not mean accepted.",
+		parameters=ReadRequest.model_json_schema(),
+		invocation="agent",
+		availability=None,
 	),
 	ToolDeclaration(
 		"video_production_advance",
-		"Advance",
-		capability="video_production_write",
-		risk_level="moderate",
-		description="有限推进生成、渲染和审查，不忙轮询或自动重试付费生成",
+		"推进制作",
+		"Advance production",
+		"video_production_write",
+		"moderate",
+		description="Advance generation, rendering and review once without busy polling or paid retries.",
+		parameters=AdvanceRequest.model_json_schema(),
+		invocation="agent",
+		availability=None,
 		produces_file_changes=True,
 	),
 	ToolDeclaration(
 		"video_production_cancel",
-		"Cancel",
-		capability="video_production_write",
-		risk_level="moderate",
-		description="取消制作并核对生成作业取消回执，保留既有产物",
+		"取消制作",
+		"Cancel production",
+		"video_production_write",
+		"moderate",
+		description="Cancel production and reconcile generation cancellation while retaining existing outputs.",
+		parameters=CancelRequest.model_json_schema(),
+		invocation="agent",
+		availability=None,
 		produces_file_changes=True,
 	),
 )
@@ -75,27 +89,23 @@ CAPABILITIES = (
 def tools(service):
 	async def prepare(arguments, context):
 		request = PrepareRequest.model_validate(arguments)
-		result = service.prepare(request.spec)
-		payload = result.model_dump(mode="json")
-		return ToolOutput(content=payload, content_type="json")
+		return ToolOutput(content=service.prepare(request.spec).model_dump(mode="json"), content_type="json")
 
 	async def read(arguments, context):
 		request = ReadRequest.model_validate(arguments)
-		result = service.read(request.production_id)
-		payload = result.model_dump(mode="json")
-		return ToolOutput(content=payload, content_type="json")
+		return ToolOutput(content=service.read(request.production_id).model_dump(mode="json"), content_type="json")
 
 	async def advance(arguments, context):
 		request = AdvanceRequest.model_validate(arguments)
-		result = await service.advance(request.production_id)
-		payload = result.model_dump(mode="json")
-		return ToolOutput(content=payload, content_type="json")
+		return ToolOutput(
+			content=(await service.advance(request.production_id)).model_dump(mode="json"), content_type="json"
+		)
 
 	async def cancel(arguments, context):
 		request = CancelRequest.model_validate(arguments)
-		result = await service.cancel(request.production_id)
-		payload = result.model_dump(mode="json")
-		return ToolOutput(content=payload, content_type="json")
+		return ToolOutput(
+			content=(await service.cancel(request.production_id)).model_dump(mode="json"), content_type="json"
+		)
 
 	bindings: tuple[tuple[Callable[..., Any], type[BaseModel], bool], ...] = (
 		(prepare, PrepareRequest, False),
@@ -104,16 +114,6 @@ def tools(service):
 		(cancel, CancelRequest, False),
 	)
 	return [
-		ToolDefinition(
-			name=declaration.name,
-			display_name=declaration.display_name,
-			description=declaration.description,
-			parameters=request.model_json_schema(),
-			execute=execute,
-			is_read_only=read,
-			capability=declaration.capability,
-			risk_level=declaration.risk_level,
-			timeout=360,
-		)
-		for declaration, (execute, request, read) in zip(DECLARATIONS, bindings, strict=True)
+		ToolDefinition.from_declaration(declaration, ToolExecution(execute=execute, is_read_only=read, timeout=360))
+		for declaration, (execute, _, read) in zip(DECLARATIONS, bindings, strict=True)
 	]

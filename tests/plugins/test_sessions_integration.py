@@ -191,7 +191,9 @@ async def test_invalid_max_wakeups_fails_at_agent_load(tmp_path: Path, value) ->
 	try:
 		template = engine.load_agent_template(str(path))
 		with pytest.raises(ConfigError):
-			await template.instantiate(models=AgentModels(default=ScriptedProvider([])))
+			await template.instantiate(
+				models=AgentModels(default=ScriptedProvider([])), mounts={"sessions.service": FakeSessionService()}
+			)
 	finally:
 		await engine.close()
 

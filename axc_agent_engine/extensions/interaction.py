@@ -13,7 +13,8 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 from axc_agent_engine.extensions.errors import ExecutionTimeoutError, InvalidArgumentError, StateConflictError
 
 RequestKind = Literal["approval_request", "question"]
-CloseReason = Literal["timeout", "run_cancelled", "run_finished"]
+CloseReason = Literal["timeout", "run_cancelled", "run_finished", "self_check_required"]
+DecisionSource = Literal["human", "strategy"]
 
 
 class InteractionRequestClosedError(StateConflictError, ValueError):
@@ -27,6 +28,8 @@ class InteractionTimeoutError(ExecutionTimeoutError, TimeoutError):
 class ApprovalReply(TypedDict):
 	approved: bool
 	reason: NotRequired[str]
+	decision_source: NotRequired[DecisionSource]
+	self_check_required: NotRequired[bool]
 
 
 class QuestionReply(TypedDict):
@@ -41,6 +44,8 @@ class ApprovalRequest(TypedDict):
 	risk_level: Literal["safe", "moderate", "dangerous", "blocked"]
 	file_changes: NotRequired[list[dict[str, Any]]]
 	reconciliation: NotRequired[dict[str, Any]]
+	explanation: NotRequired[str]
+	self_checked: NotRequired[bool]
 
 
 class QuestionRequest(TypedDict):
@@ -68,12 +73,16 @@ class InteractionReply(TypedDict):
 	approved: NotRequired[bool]
 	reason: NotRequired[str]
 	answer: NotRequired[str]
+	decision_source: NotRequired[DecisionSource]
+	self_check_required: NotRequired[bool]
 
 
 class _ApprovalReply(BaseModel):
 	model_config = ConfigDict(extra="forbid", strict=True)
 	approved: bool
 	reason: str = ""
+	decision_source: DecisionSource | None = None
+	self_check_required: bool = False
 
 
 class _QuestionReply(BaseModel):
@@ -181,7 +190,13 @@ class InteractionChannel(AsyncIterator[InteractionMessage]):
 			payload = model.model_validate(reply).model_dump()
 		except ValidationError as exc:
 			raise InvalidArgumentError(f"Invalid reply for interaction request {request_id}: {exc}") from exc
+		if payload.get("self_check_required") and payload["approved"]:
+			raise InvalidArgumentError("A self-check request cannot also approve the tool call")
 		del self._pending[request_id]
+		if payload.get("self_check_required"):
+			self._outbound.put_nowait(
+				{"type": "request_closed", "request_id": request_id, "reason": "self_check_required"}
+			)
 		pending.future.set_result(payload)
 
 	def _close_run(self, reason: Literal["run_cancelled", "run_finished"] = "run_finished") -> None:

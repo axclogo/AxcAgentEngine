@@ -14,8 +14,9 @@ from tests.manifests import behavior_manifest
 
 def host(tmp_path, log, *, failure="", circular=False):
 	class Dependency(BasePlugin):
+		category = "capability"
 		manifest = behavior_manifest("dep", dependencies=["child"] if circular else [])
-		config_schema = config_schema(manifest.id, "", "", [])
+		config_schema = config_schema([])
 
 		def initialize(self, config, ctx):
 			log.append("open dep")
@@ -24,9 +25,10 @@ def host(tmp_path, log, *, failure="", circular=False):
 			log.append("close dep")
 
 	class Child(BasePlugin):
+		category = "capability"
 		cleanup_failed = failure == "init"
 		manifest = behavior_manifest("child", dependencies=["dep"])
-		config_schema = config_schema(manifest.id, "", "", [])
+		config_schema = config_schema([])
 
 		def initialize(self, config, ctx):
 			log.append("open child")

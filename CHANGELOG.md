@@ -2,6 +2,9 @@
 
 ## 4.0.0
 
+- 统一插件声明：manifest 成为名称与用途唯一来源，新增 `category`、完整资源声明、工具参数 JSON Schema、结构化 `availability` 与 `invocation`；运行时工具由声明生成并核对一致性，`ToolDefinition` 只保留执行策略并通过声明读取元数据，删除重复元数据和自由文本条件。
+- 新增人工手动工具调用：`Agent.call_tool` 与 standalone `Host.call_tool` 复用模型调用的参数、授权、审批、钩子、超时、审计和取消管线，不调用模型；返回含错误码、耗时与产物引用的 `ToolCallResult`，可通过 `Host.cancel_run` 停止。
+- 新增按 Agent 配置的人工交互自检：`ask_human` 使用运行内一次性编号，审批支持说明、自检状态、决定来源和需要自检回复；人工手动调用与自动放行绕过自检。
 - 合并 `ask_human` 超时跳过功能：人工审批与提问超时拆分为 `approval_timeout` / `ask_human_timeout`，提问超时返回可持久化的 `skipped` 指引；旧 `timeout` 配置删除。
 - 新增独立 `webfetch` 插件：只读抓取 HTTP/HTTPS 网页，支持文本、Markdown 和 HTML 输出，逐跳复用 SSRF 策略，并可在宿主提供 ArtifactStore 且存在可用附件读取工具时外部化大正文。
 - 修复应用启动期间停止、浏览器桥接操作阻挡关闭，以及生成提交阻挡取消的问题；保留远端未知作业的预算与待核对状态。已持久化的 Agent 失败与后续监控清理失败同时保留。关闭时自有 worker 的取消不会误取消后台消费者；调用者主动取消仍传播，根核对收尾取消仍保留已经结算的原始错误。
@@ -48,7 +51,7 @@
 - 知识导入明确报告缺 PDF 依赖和显式来源无解析器；sidecar 评估、嵌入和仿真报告生成错误原样传播或明确抛出协议错误，删除伪造评分/空匹配/旧摘要的静默兜底。
 - 修复 defer-only 工具激活后无法执行的问题：按 load/default 加 defer 注册，保留延迟展示和调用后隐藏语义。
 - 修复 tracing 并发导出首错后丢失在途任务、关闭提前成功和重复报告错误；取消/超时后保留任务供关闭重试，完整传播并发失败。
-- 工具声明新增 `loadable` 和 `condition`，可直接生成 builtin_tools 加载名单，排除条件自动出现的 tool_search；提示词文本明确不属于宿主接口。
+- 工具声明新增 `loadable`，可直接生成 builtin_tools 加载名单；自动出现条件使用结构化 `availability`，提示词文本明确不属于宿主接口。
 - 图存储采用单调 ID，修复删除后插入覆盖现存记录；GraphStore 显式提供精确计数，GraphService 不再依赖实现私有字典。
 - 增加 `axc_agent_engine.host` 宿主门面，统一 `Host`、`Agent`、`AgentTemplate`、模型、交互、任务、存储与异常入口。
 - `create_host` 取代 `create_agent_host` / `Engine`；模板仅保留异步 `instantiate`。

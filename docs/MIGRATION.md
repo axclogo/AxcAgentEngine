@@ -6,6 +6,30 @@
 
 `media` extra 使用 `Pillow>=13,<14`，移除会锁定已知漏洞版本的 `<13` 上限。宿主如单独固定 Pillow，应同步更新并核对自身图片处理集成。
 
+## 插件声明统一与工具手动调用
+
+本次按授权重开公开接口，旧字段和旧入口直接删除，不保留别名、兼容壳或双实现。
+
+| 旧用法 / 行为 | 当前用法 / 行为 |
+| --- | --- |
+| 插件中文名、英文名、用途说明写在 config_schema，与 manifest 重复 | 名称和用途只从 manifest 的 `name`、`name_en`、`description`、`description_en` 读取；config_schema 只声明配置字段 |
+| `PluginDeclaration.kind="behavior" / "strategy"` | `PluginDeclaration.category="strategy" / "resource" / "capability"`；宿主按类别分组，不再维护插件名单 |
+| `ToolDeclaration.condition` 自由文本 | `availability=ConfigAvailability(...)` 或 `ResourceAvailability(...)`；注册表校验引用真实存在 |
+| `ToolDeclaration` 只有显示名和说明，没有参数与调用方式 | `display_name_en`、`parameters`、`invocation`、`availability` 均为必填字段；不再接受 `condition` |
+| 工具参数只能在插件实例内取得 | `PluginRegistry.get_plugin_declaration(name, config=...)` 返回完整 `parameters`、`invocation` 和 `availability`；`Agent.tools.list_tools()` 返回实例实际工具的完整声明、授权状态与 `plugin_name` |
+| `ToolDefinition` 重复声明显示名、说明、参数、能力和风险 | `ToolDefinition` 只接受 `declaration` 与执行策略，元数据通过声明只读投影；用 `ToolDefinition.from_declaration(declaration, ToolExecution(...))` 构造，执行函数、超时、校验回调等仍由插件提供，注册时核对声明一致性；`register_many(tools, plugin_name=...)` 记录工具来源 |
+| 必需资源漏声明或读取未声明资源 | 在 `required_resources` / `optional_resources` 完整声明；graph、knowledge、sessions 分别补 `graph.store`、`knowledge.index`、`sessions.service`，未声明访问抛 `UndeclaredResourceError` |
+| 只能由模型发起工具调用 | `await agent.call_tool(name, arguments, options=ToolCallOptions(...))`；standalone 工具用 `await host.call_tool(plugin, name, arguments, config=..., workspace=..., options=...)` |
+| 手动调用需要模拟模型消息或绕过管线 | 直接调用公开入口；共用参数、授权、审批、钩子、超时、审计和取消，不调用模型 |
+| 工具调用结果由宿主自行拼接 | `ToolCallResult` / `ToolCallError`，含运行 ID、调用 ID、内容、错误码、耗时和产物引用；`to_dict()` 用于持久化 |
+| 审批请求没有自检状态，审批回复没有决定来源 | 请求新增 `explanation`、`self_checked`；回复使用 `decision_source="human" / "strategy"`，需要自检时设置 `self_check_required=True` |
+| `ask_human` 只有 question/options | 新增 `self_check_token`；开启自检后首次调用返回准则和一次性编号，带有效编号重新提交才向人发布 |
+| `request_closed.reason` 只有 timeout/run_cancelled/run_finished | 新增 `self_check_required`，表示宿主要求 Agent 先自检 |
+
+`ToolCallOptions` 从 `axc_agent_engine.host` 导入，字段为 `run_id`、`interaction_channel`、`initiator="human"` 和 `metadata`。`metadata` 用于宿主可信身份与审计归属，不能授予工具权限；引擎强制人工发起身份。需要会话类工具的宿主提供 `metadata["session_id"]`。手动调用及其审批不触发自检，但仍走正常授权与审批。
+
+完整返回、异常和停止语义见 [SDK](SDK.md#manual-tool-call)，声明字段见[插件声明](PLUGIN_DECLARATIONS.md)。
+
 ## human_in_the_loop 超时拆分
 
 `human_in_the_loop.timeout` 删除，改为两个独立配置；旧值需要迁移到 `approval_timeout`。
@@ -106,12 +130,12 @@ None 模式原子处理当前任务及事务内可见的后代，但仍只提交
 | 解析 send_message 的 StateConflictError 文本 | 捕获 MessageDeliveryError，按 MessageDeliveryCode 分支；不存在仍 NotFoundError |
 | task_runtime 只能查询已加载 Agent | 可给 TaskResources 注入 agent_resolver: TaskAgentResolver，异步返回 Agent；默认不变 |
 | 保存配置前需创建 Agent | host.validate_agent_config(dict) 返回 AgentConfigIssue 列表，只做静态校验 |
-| 用插件开发基类判断策略 | registry.get_plugin_declaration(id).kind；required_services / required_resources 显示挂载要求 |
+| 用插件开发基类判断策略 | registry.get_plugin_declaration(id).category；required_services / required_resources 显示挂载要求 |
 | 自定义 provider 只接收模型参数 | chat/stream 接收 context: ModelCallContext \| None；purpose 供本地路由和记账，不转发网络参数 |
 | ApprovalRequest.risk_level 可缺失 | 生产方必须给出 safe/moderate/dangerous/blocked；通道拒绝缺失或非法值 |
 | 正文、原因等使用 require_identifier | 插件开发改用 extensions.run_request.require_text；标识继续 require_identifier |
 
-PluginDeclaration 新增 kind、required_services、required_resources；TaskResources 新增 agent_resolver。任务列表的记录方法及新 DTO、异常均从 axc_agent_engine.host 导入。自定义配置校验不会执行插件初始化或探测文件/外部资源；静态通过不能替代真实装配。详细行为和异常见 [SDK](SDK.md) 与 [任务运行时](TASK_RUNTIME.md)。
+PluginDeclaration 使用 category、required_services、required_resources 和 optional_resources；TaskResources 新增 agent_resolver。任务列表的记录方法及新 DTO、异常均从 axc_agent_engine.host 导入。自定义配置校验不会执行插件初始化或探测文件/外部资源；静态通过不能替代真实装配。详细行为和异常见 [SDK](SDK.md) 与 [任务运行时](TASK_RUNTIME.md)。
 
 
 [公开 SDK](SDK.md) · [能力覆盖清单](API_COVERAGE.md) · [工作方式](HOW_IT_WORKS.md)
@@ -232,7 +256,7 @@ GraphStore 实现方还须实现 `find_entity(name, entity_type="concept", alias
 
 通知 ID 的两段会话/运行 ID 采用百分号编码，包含 `:` / `%` 的 ID 不再互相碰撞；普通字母数字 ID 结果不变。
 
-工具配置从声明生成：`[tool.name for tool in declaration.tools if tool.loadable]`。builtin_tools 的 tool_search 只会在 defer 非空时自动出现，不能写入 load/defer；出现条件由 `condition` 描述。固定自动工具 loadable=False，动态工具由 dynamic_tools 标明，静态声明不授权调用。
+工具配置从声明生成：`[tool.name for tool in declaration.tools if tool.loadable]`。builtin_tools 的 tool_search 只会在 defer 非空时自动出现，不能写入 load/defer；出现条件由结构化 `availability` 描述。固定自动工具 loadable=False，动态工具由 dynamic_tools 标明，静态声明不授权调用。
 
 TASK_PROMPT_PREFIX、memory 的 EXTRACT_PROMPT、por 的 OBSERVE_PROMPT 从未作为宿主稳定协议；本次不公开它们，宿主使用主门面的任务/需求记录与插件公开资源。内部提示词可以随实现调整。memory 的内部抽取服务、BM25 等知识策略和 MCP 传输生命周期实现均不公开。
 
@@ -383,7 +407,7 @@ TASK_PROMPT_PREFIX、memory 的 EXTRACT_PROMPT、por 的 OBSERVE_PROMPT 从未�
 | `InputProvider`、`InputProviderResult` | 宿主门面的输入协议；默认原样输入无需创建适配器 |
 | `PassthroughInputProvider` | 默认输入处理属于内部实现，不再要求宿主创建 |
 | `PolicyDecision`、`PolicyEvaluator`、`PolicyRequest` | 宿主门面的权限协议 |
-| `CapabilityPolicyEvaluator` | 工具运行插件的具体实现；宿主用 allowed_capabilities 或注入 PolicyEvaluator |
+| `CapabilityPolicyEvaluator` | `extensions.policy` 中的公开参考实现；宿主用 allowed_capabilities 或注入 PolicyEvaluator |
 | `ResourceRegistry` | 插件开发层 `extensions.resources`；普通宿主通过 `create_host(resources=...)`、模板 mounts 注入对象 |
 | `ResourceError`、`DuplicateResourceError`、`ResourceNotFoundError`、`ResourceTypeError` | 宿主门面的公开异常；缺失或冲突直接报错 |
 | `ErrorCategory`、`ErrorEnvelope` | 公开错误数据；方法异常分类见 SDK |

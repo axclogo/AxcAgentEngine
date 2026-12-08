@@ -2,7 +2,9 @@
   "schema_version": 1,
   "id": "human_in_the_loop",
   "name": "人工审批",
-  "description": "Request human input and approval for tool calls and reconciliation proposals.",
+  "name_en": "Human in the loop",
+  "description": "为工具调用和核对提案请求人工输入与审批。",
+  "description_en": "Request human input and approval for tool calls and reconciliation proposals.",
   "version": "1.0.0",
   "entrypoints": {
     "behavior": {

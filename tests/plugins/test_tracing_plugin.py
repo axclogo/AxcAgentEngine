@@ -9,7 +9,6 @@ from axc_agent_engine.adapters.storage.in_memory import InMemorySpanStore
 from axc_agent_engine.extensions import AgentInfo, ModelInfo, PluginContext
 from axc_agent_engine.extensions.errors import ErrorEnvelope
 from axc_agent_engine.extensions.execution import ExecutionConfig, ExecutionContext, ExecutionRuntimeState
-from axc_agent_engine.extensions.schema import ToolDefinition
 from axc_agent_engine.extensions.tool_output import ToolOutput
 from axc_agent_engine.plugin_support.common import bounded_int, strict_bounded_int
 from axc_agent_engine.plugins.general.observability.tracing.plugin import (
@@ -24,6 +23,7 @@ from axc_agent_engine.plugins.general.observability.tracing.plugin import (
 )
 from axc_agent_engine.plugins.runtime.tool_runtime.tools.registry import ToolRegistry
 from tests.tool_host import host_tool_calls as execute_tool_calls
+from tests.tooling import declared_tool
 
 
 def _plugin(config: dict | None = None, span_store=None):
@@ -78,7 +78,7 @@ async def test_tracing_span_store_receives_execution_metadata_and_parent_id():
 		return ToolOutput.text("ok")
 
 	reg.register(
-		ToolDefinition(name="tool", execute=tool, is_read_only=True, risk_level="safe", display_name="测试工具")
+		declared_tool(name="tool", execute=tool, is_read_only=True, risk_level="safe", display_name="测试工具")
 	)
 	ctx = ExecutionContext(
 		runtime=ExecutionRuntimeState(
@@ -129,10 +129,10 @@ async def test_tracing_correlates_concurrent_tools_without_parent_mislink():
 		return ToolOutput.text("fast")
 
 	reg.register(
-		ToolDefinition(name="slow", execute=slow, is_read_only=True, risk_level="safe", display_name="测试工具")
+		declared_tool(name="slow", execute=slow, is_read_only=True, risk_level="safe", display_name="测试工具")
 	)
 	reg.register(
-		ToolDefinition(name="fast", execute=fast, is_read_only=True, risk_level="safe", display_name="测试工具")
+		declared_tool(name="fast", execute=fast, is_read_only=True, risk_level="safe", display_name="测试工具")
 	)
 	ctx = ExecutionContext()
 	await p.on_execution_start(ctx)
@@ -166,7 +166,7 @@ async def test_tracing_correlates_same_name_concurrent_tools_by_call_id():
 		await asyncio.sleep(args["delay"])
 		return ToolOutput.text(args["value"])
 
-	reg.register(ToolDefinition(name="same", execute=same, is_read_only=True, display_name="测试工具"))
+	reg.register(declared_tool(name="same", execute=same, is_read_only=True, display_name="测试工具"))
 	ctx = ExecutionContext()
 	await p.on_execution_start(ctx)
 
@@ -202,7 +202,7 @@ async def test_tracing_redacts_arguments_and_results():
 	async def secret_tool(args, ctx):
 		return ToolOutput.text("abcdef")
 
-	reg.register(ToolDefinition(name="secret_tool", execute=secret_tool, is_read_only=True, display_name="测试工具"))
+	reg.register(declared_tool(name="secret_tool", execute=secret_tool, is_read_only=True, display_name="测试工具"))
 	ctx = ExecutionContext()
 	await p.on_execution_start(ctx)
 	await execute_tool_calls(
@@ -229,7 +229,7 @@ async def test_tracing_records_tool_output_errors():
 	async def bad(args, ctx):
 		return ToolOutput.error("failed hard")
 
-	reg.register(ToolDefinition(name="bad", execute=bad, display_name="测试工具"))
+	reg.register(declared_tool(name="bad", execute=bad, display_name="测试工具"))
 	ctx = ExecutionContext()
 	await p.on_execution_start(ctx)
 
@@ -252,7 +252,7 @@ async def test_tracing_closes_rejected_tool_spans():
 		return ToolOutput.text("never")
 
 	reg.register(
-		ToolDefinition(
+		declared_tool(
 			name="protected", execute=protected, capability="shell", risk_level="dangerous", display_name="测试工具"
 		)
 	)
@@ -386,7 +386,7 @@ async def test_tracing_exporter_callback_schedule_and_audit_branches():
 	async def tool(args, context):
 		return ToolOutput.text("result")
 
-	reg.register(ToolDefinition(name="tool", execute=tool, is_read_only=True, display_name="测试工具"))
+	reg.register(declared_tool(name="tool", execute=tool, is_read_only=True, display_name="测试工具"))
 	with pytest.raises(RuntimeError, match="callback failed"):
 		await execute_tool_calls(
 			[{"name": "tool", "arguments": {"password": "secret"}, "id": "audit-1"}], reg, [p], ctx
@@ -608,7 +608,7 @@ async def test_audit_uses_runtime_tool_id_and_redacts_arguments():
 	async def read(args, context):
 		return ToolOutput.text("result")
 
-	registry.register(ToolDefinition(name="read", execute=read, is_read_only=True, display_name="测试工具"))
+	registry.register(declared_tool(name="read", execute=read, is_read_only=True, display_name="测试工具"))
 	(result,) = await execute_tool_calls(
 		[{"name": "read", "arguments": {"password": "secret"}}], registry, [plugin], ctx
 	)

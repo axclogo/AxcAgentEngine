@@ -6,7 +6,13 @@ from collections.abc import Callable, Coroutine
 from dataclasses import dataclass
 from typing import Any, get_type_hints
 
-from axc_agent_engine.extensions.schema import ToolDefinition
+from axc_agent_engine.extensions.declarations import (
+	DeclarationRisk,
+	ToolAvailability,
+	ToolDeclaration,
+	ToolInvocation,
+)
+from axc_agent_engine.extensions.schema import ToolDefinition, ToolExecution
 from axc_agent_engine.extensions.tool_output import ToolOutput
 
 _PYTHON_TYPE_TO_JSON = {
@@ -29,42 +35,68 @@ class ToolOptions:
 
 
 def tool(
-	name: str = "", description: str = "", *, display_name: str = "", options: ToolOptions | None = None
+	name: str = "",
+	description: str = "",
+	*,
+	display_name: str = "",
+	display_name_en: str = "",
+	capability: str = "",
+	risk_level: DeclarationRisk = "safe",
+	invocation: ToolInvocation = "agent",
+	availability: ToolAvailability = None,
+	loadable: bool = False,
+	options: ToolOptions | None = None,
 ) -> Callable:
 	"""Build an async tool; reject non-ToolOutput return annotations. 从异步函数创建工具；拒绝其他返回类型标注。"""
-	options = options if options is not None else ToolOptions()
+	metadata = {
+		"name": name,
+		"description": description,
+		"display_name": display_name,
+		"display_name_en": display_name_en,
+		"capability": capability,
+		"risk_level": risk_level,
+		"invocation": invocation,
+		"availability": availability,
+		"loadable": loadable,
+	}
+	return lambda fn: _decorate_tool(fn, metadata, options if options is not None else ToolOptions())
 
-	def decorator(fn: Callable[..., Coroutine]) -> Callable:
-		tool_name = name or fn.__name__
-		tool_desc = description or (fn.__doc__ or "").strip().split("\n")[0]
-		parameters = _build_parameters_schema(fn)
-		# Validate the return annotation. 校验返回类型标注
-		hints = get_type_hints(fn)
-		return_type = hints.get("return")
-		if return_type is not None and return_type is not ToolOutput:
-			raise TypeError(f"工具 '{tool_name}' 必须返回 ToolOutput，实际返回标注为：{return_type}")
 
-		execute = _tool_executor(fn)
-
-		tool_def = ToolDefinition(
-			name=tool_name,
-			display_name=display_name,
-			description=tool_desc,
-			parameters=parameters,
-			execute=execute,
+def _decorate_tool(fn: Callable[..., Coroutine], metadata: dict[str, Any], options: ToolOptions) -> Callable:
+	tool_name = metadata["name"] or fn.__name__
+	tool_desc = metadata["description"] or (fn.__doc__ or "").strip().split("\n")[0] or f"Invoke {tool_name}."
+	hints = get_type_hints(fn)
+	return_type = hints.get("return")
+	if return_type is not None and return_type is not ToolOutput:
+		raise TypeError(f"工具 '{tool_name}' 必须返回 ToolOutput，实际返回标注为：{return_type}")
+	declaration = ToolDeclaration(
+		tool_name,
+		metadata["display_name"],
+		metadata["display_name_en"] or metadata["display_name"] or tool_name,
+		metadata["capability"],
+		metadata["risk_level"],
+		description=tool_desc,
+		parameters=_build_parameters_schema(fn),
+		invocation=metadata["invocation"],
+		availability=metadata["availability"],
+		loadable=metadata["loadable"],
+	)
+	tool_def = ToolDefinition.from_declaration(
+		declaration,
+		ToolExecution(
+			execute=_tool_executor(fn),
 			is_read_only=options.is_read_only,
 			timeout=options.timeout,
 			deferred=options.deferred,
-		)
+		),
+	)
 
-		@functools.wraps(fn)
-		async def wrapper(*a, **kw):
-			return await fn(*a, **kw)
+	@functools.wraps(fn)
+	async def wrapper(*a, **kw):
+		return await fn(*a, **kw)
 
-		wrapper.__dict__["tool_definition"] = tool_def
-		return wrapper
-
-	return decorator
+	wrapper.__dict__["tool_definition"] = tool_def
+	return wrapper
 
 
 def _build_parameters_schema(fn: Callable) -> dict[str, Any]:

@@ -4,7 +4,7 @@ import asyncio
 from copy import deepcopy
 
 from axc_agent_engine.extensions.execution import ExecutionContext
-from axc_agent_engine.extensions.schema import ToolDefinition
+from axc_agent_engine.extensions.schema import ToolDefinition, ToolExecution
 from axc_agent_engine.extensions.tool_output import ToolOutput
 from axc_agent_engine.plugins.runtime.task_runtime.declarations import RECONCILIATION_DECLARATION
 from axc_agent_engine.plugins.runtime.task_runtime.domain.binding import TaskBinding, current_binding
@@ -75,17 +75,14 @@ async def reconcile(arguments: dict, context: dict) -> ToolOutput:
 
 def reconciliation_tool(*, root: bool = False) -> ToolDefinition:
 	declaration = RECONCILIATION_DECLARATION
-	return ToolDefinition(
-		name=declaration.name,
-		display_name=declaration.display_name,
-		description=declaration.description,
-		parameters=ReconciliationProposal.model_json_schema(),
-		capability=declaration.capability,
-		risk_level=declaration.risk_level,
-		is_read_only=False,
-		tracks_effects=False,
-		ends_run=root,
-		execute=reconcile,
-		validate_arguments=preflight,
-		timeout=0,
+	return ToolDefinition.from_declaration(
+		declaration,
+		ToolExecution(
+			is_read_only=False,
+			tracks_effects=False,
+			ends_run=root,
+			execute=reconcile,
+			validate_arguments=preflight,
+			timeout=0,
+		),
 	)

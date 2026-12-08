@@ -1,8 +1,10 @@
 {
   "schema_version": 1,
   "id": "media_processing",
-  "name": "Media Processing",
-  "description": "Explicit optional media processing service and Agent tools.",
+  "name": "媒体处理",
+  "name_en": "Media processing",
+  "description": "提供显式的可选媒体处理服务和 Agent 工具。",
+  "description_en": "Explicit optional media processing service and Agent tools.",
   "version": "1.0.0",
   "entrypoints": {
     "runtime": {

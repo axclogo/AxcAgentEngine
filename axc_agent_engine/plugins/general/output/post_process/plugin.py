@@ -15,6 +15,7 @@ if TYPE_CHECKING:
 class PostProcessPlugin(BasePlugin):
 	"""Postprocess results with optional run statistics. 执行后处理 — 可选追加执行统计"""
 
+	category = "capability"
 	manifest = load_manifest(Path(__file__).with_name("manifest.json"), entrypoint="behavior")
 	priority = 94
 	config_schema = POST_PROCESS_CONFIG_SCHEMA

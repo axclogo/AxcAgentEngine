@@ -4,9 +4,6 @@ from axc_agent_engine.extensions.config_schema import PluginConfigField, config_
 from axc_agent_engine.plugin_support.schema_items import _string_item
 
 MCP_CONFIG_SCHEMA = config_schema(
-	"mcp",
-	"MCP 工具",
-	"连接 MCP Server 并将远端工具注册进引擎。",
 	[
 		PluginConfigField(
 			key="servers",
@@ -151,5 +148,4 @@ MCP_CONFIG_SCHEMA = config_schema(
 			default=512000,
 		),
 	],
-	display_name_en="MCP tools",
 )

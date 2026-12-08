@@ -18,7 +18,7 @@ from axc_agent_engine.adapters.commands._workspace import WorkspaceCommandExecut
 from axc_agent_engine.extensions.base import BasePlugin
 from axc_agent_engine.extensions.commands import CommandSpec
 from axc_agent_engine.extensions.errors import ConfigError, ErrorCategory, ErrorEnvelope, MissingServiceError
-from axc_agent_engine.extensions.schema import ToolDefinition
+from axc_agent_engine.extensions.schema import ToolDefinition, ToolExecution
 from axc_agent_engine.kernel import load_manifest
 from axc_agent_engine.plugin_support.common import (
 	ToolAuditIdentity,
@@ -30,11 +30,7 @@ from axc_agent_engine.plugin_support.common import (
 	strict_bounded_int,
 )
 from axc_agent_engine.plugins.general.integration.skill.config_schema import SKILL_CONFIG_SCHEMA
-from axc_agent_engine.plugins.general.integration.skill.declarations import (
-	CAPABILITY_DECLARATIONS,
-	TOOL_DECLARATIONS,
-	TOOL_DESCRIPTIONS,
-)
+from axc_agent_engine.plugins.general.integration.skill.declarations import CAPABILITY_DECLARATIONS, TOOL_DECLARATIONS
 
 if TYPE_CHECKING:
 	from axc_agent_engine.extensions.context import PluginContext
@@ -192,11 +188,13 @@ class ScriptAttempt:
 
 
 class SkillPlugin(BasePlugin):
+	category = "resource"
 	manifest = load_manifest(Path(__file__).with_name("manifest.json"), entrypoint="behavior")
 	priority = 20
 	config_schema = SKILL_CONFIG_SCHEMA
 	tool_declarations = TOOL_DECLARATIONS
 	capability_declarations = CAPABILITY_DECLARATIONS
+	optional_resources = ("skill.catalog",)
 
 	def initialize(self, config: dict, plugin_ctx: PluginContext) -> None:
 		self._plugin_ctx = plugin_ctx
@@ -247,82 +245,22 @@ class SkillPlugin(BasePlugin):
 		]
 
 	def _list_skills_definition(self) -> ToolDefinition:
-		return ToolDefinition(
-			name="list_skills",
-			display_name="列出技能",
-			description=TOOL_DESCRIPTIONS["list_skills"],
-			parameters={
-				"type": "object",
-				"properties": {
-					"query": {"type": "string", "description": "关键词，可为空", "default": ""},
-				},
-			},
-			is_read_only=True,
-			capability="skill_read",
-			risk_level="safe",
-			execute=self._tool_list_skills,
-		)
+		return self._tool_definition("list_skills", ToolExecution(is_read_only=True, execute=self._tool_list_skills))
 
 	def _load_skill_definition(self) -> ToolDefinition:
-		return ToolDefinition(
-			name="load_skill",
-			display_name="加载技能",
-			description=TOOL_DESCRIPTIONS["load_skill"],
-			parameters={
-				"type": "object",
-				"properties": {
-					"skill_name": {"type": "string", "description": "技能名称"},
-				},
-				"required": ["skill_name"],
-			},
-			is_read_only=True,
-			capability="skill_read",
-			risk_level="safe",
-			execute=self._tool_load_skill,
-		)
+		return self._tool_definition("load_skill", ToolExecution(is_read_only=True, execute=self._tool_load_skill))
 
 	def _skill_status_definition(self) -> ToolDefinition:
-		return ToolDefinition(
-			name="skill_status",
-			display_name="查看技能状态",
-			description=TOOL_DESCRIPTIONS["skill_status"],
-			parameters={"type": "object", "properties": {}},
-			is_read_only=True,
-			capability="skill_read",
-			risk_level="safe",
-			execute=self._tool_skill_status,
-		)
+		return self._tool_definition("skill_status", ToolExecution(is_read_only=True, execute=self._tool_skill_status))
 
 	def _reload_skills_definition(self) -> ToolDefinition:
-		return ToolDefinition(
-			name="reload_skills",
-			display_name="重新加载技能",
-			description=TOOL_DESCRIPTIONS["reload_skills"],
-			parameters={"type": "object", "properties": {}},
-			is_read_only=False,
-			capability="skill_read",
-			risk_level="moderate",
-			execute=self._tool_reload_skills,
+		return self._tool_definition(
+			"reload_skills", ToolExecution(is_read_only=False, execute=self._tool_reload_skills)
 		)
 
 	def _run_skill_script_definition(self) -> ToolDefinition:
-		return ToolDefinition(
-			name="run_skill_script",
-			display_name="执行技能脚本",
-			description=TOOL_DESCRIPTIONS["run_skill_script"],
-			parameters={
-				"type": "object",
-				"properties": {
-					"skill_name": {"type": "string", "description": "技能名称"},
-					"script_name": {"type": "string", "description": "脚本文件名"},
-					"args": {"type": "string", "description": "脚本参数", "default": ""},
-				},
-				"required": ["skill_name", "script_name"],
-			},
-			is_read_only=False,
-			capability="shell",
-			risk_level="dangerous",
-			execute=self._tool_run_script,
+		return self._tool_definition(
+			"run_skill_script", ToolExecution(is_read_only=False, execute=self._tool_run_script)
 		)
 
 	def _load_skills(self) -> None:

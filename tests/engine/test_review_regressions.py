@@ -8,7 +8,7 @@ import pytest
 from axc_agent_engine.extensions import PluginContext
 from axc_agent_engine.extensions.execution import ExecutionContext
 from axc_agent_engine.extensions.host import HostServices
-from axc_agent_engine.extensions.schema import ToolDefinition
+from axc_agent_engine.extensions.resources import ResourceRegistry
 from axc_agent_engine.extensions.tool_output import ToolOutput
 from axc_agent_engine.plugins.general.context.graph.host import InMemoryGraphStore
 from axc_agent_engine.plugins.general.context.graph.plugin import GraphPlugin
@@ -16,13 +16,16 @@ from axc_agent_engine.plugins.runtime.tool_runtime.tools.registry import ToolReg
 from axc_agent_engine.sidecar.multi_agent import SimulationAgents, SimulationSession
 from axc_agent_engine.sidecar.simulation import AgentProfile, Scenario, SimulationRunner, SimulationScheduling
 from tests.tool_host import host_tool_calls as execute_tool_calls
+from tests.tooling import declared_tool
 
 
 @pytest.mark.parametrize("args", [{"name": "Acme", "entity_type": "company"}, {"name": "  "}])
 async def test_rejected_entity_does_not_mutate(args):
 	store = InMemoryGraphStore()
 	plugin = GraphPlugin()
-	plugin.initialize({"allowed_entity_types": ["person"]}, PluginContext(resources={"graph.store": store}))
+	plugin.initialize(
+		{"allowed_entity_types": ["person"]}, PluginContext(resources=ResourceRegistry({"graph.store": store}))
+	)
 	assert (
 		await next(tool for tool in plugin.get_tools() if tool.name == "graph_upsert_entity").execute(args, {})
 	).is_error
@@ -33,7 +36,9 @@ async def test_rejected_entity_does_not_mutate(args):
 async def test_rejected_relation_does_not_create_endpoints(kind, source):
 	store = InMemoryGraphStore()
 	plugin = GraphPlugin()
-	plugin.initialize({"allowed_relation_types": ["WORKS_AT"]}, PluginContext(resources={"graph.store": store}))
+	plugin.initialize(
+		{"allowed_relation_types": ["WORKS_AT"]}, PluginContext(resources=ResourceRegistry({"graph.store": store}))
+	)
 	assert (
 		await next(tool for tool in plugin.get_tools() if tool.name == "graph_upsert_relation").execute(
 			{"source": source, "target": "Acme", "relation_type": kind}, {}
@@ -51,7 +56,7 @@ def test_internal_services_cannot_be_injected(field):
 async def test_custom_wait_task_has_no_task_protocol_dependency():
 	execute = AsyncMock(return_value=ToolOutput.text("custom"))
 	registry = ToolRegistry()
-	registry.register(ToolDefinition(name="wait_task", display_name="custom", execute=execute))
+	registry.register(declared_tool(name="wait_task", display_name="custom", execute=execute))
 	result = await execute_tool_calls(
 		[{"id": "1", "name": "wait_task", "arguments": {}}], registry, [], ExecutionContext()
 	)
@@ -67,7 +72,7 @@ async def test_custom_wait_task_has_no_task_protocol_dependency():
 async def test_fatal_error_propagates_with_any_effect_tracking(error, tracks_effects):
 	registry = ToolRegistry()
 	registry.register(
-		ToolDefinition(
+		declared_tool(
 			name="crash", display_name="crash", execute=AsyncMock(side_effect=error), tracks_effects=tracks_effects
 		)
 	)
@@ -137,7 +142,7 @@ async def test_invalid_declared_timeout_fails_before_execution(timeout):
 	execute = AsyncMock(return_value=ToolOutput.text("unused"))
 	registry = ToolRegistry()
 	registry.register(
-		ToolDefinition(name="test", display_name="test", execute=execute, orchestration_timeout=lambda args: timeout)
+		declared_tool(name="test", display_name="test", execute=execute, orchestration_timeout=lambda args: timeout)
 	)
 	with pytest.raises(ValueError, match="finite and nonnegative"):
 		await execute_tool_calls([{"id": "1", "name": "test", "arguments": {}}], registry, [], ExecutionContext())

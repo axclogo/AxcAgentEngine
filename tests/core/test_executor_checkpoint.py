@@ -14,7 +14,7 @@ from axc_agent_engine.extensions.events import Event, EventType
 from axc_agent_engine.extensions.execution import ExecutionConfig, ExecutionContext, ExecutionServices
 from axc_agent_engine.extensions.models import AgentModels
 from axc_agent_engine.extensions.run_request import RunOptions
-from axc_agent_engine.extensions.schema import LLMMessage, LLMResponse, ToolDefinition
+from axc_agent_engine.extensions.schema import LLMMessage, LLMResponse
 from axc_agent_engine.extensions.tool_output import ToolOutput
 from axc_agent_engine.host import Checkpoint, CheckpointStatus, LLMUsage
 from axc_agent_engine.plugins.general.observability.tracing.plugin import TracingPlugin
@@ -24,6 +24,7 @@ from axc_agent_engine.plugins.runtime.model_runtime.caller import LLMCaller
 from axc_agent_engine.plugins.runtime.tool_runtime.tools.registry import ToolRegistry
 from axc_agent_engine.plugins.runtime.workflow_runtime.workflow.state import resume_snapshot_from_checkpoint
 from tests.host import fixture_strategy, host_agent, host_executor
+from tests.tooling import declared_tool
 
 
 def _provider(responses: list[dict]):
@@ -137,7 +138,7 @@ async def test_executor_writes_round_completed_checkpoint_after_tool_call():
 		return ToolOutput.text(args["msg"])
 
 	registry.register(
-		ToolDefinition(
+		declared_tool(
 			name="echo",
 			execute=echo,
 			parameters={"type": "object", "properties": {"msg": {"type": "string"}}, "required": ["msg"]},

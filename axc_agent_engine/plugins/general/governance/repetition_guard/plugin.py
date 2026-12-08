@@ -36,6 +36,7 @@ class RepetitionState:
 class RepetitionGuardPlugin(BasePlugin):
 	"""Detect repeated calls, responses and results. 检测重复调用、响应和结果。"""
 
+	category = "capability"
 	manifest = load_manifest(Path(__file__).with_name("manifest.json"), entrypoint="behavior")
 	priority = 6
 	config_schema = REPETITION_GUARD_CONFIG_SCHEMA

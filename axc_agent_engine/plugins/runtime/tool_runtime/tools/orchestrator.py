@@ -236,9 +236,15 @@ class _ToolInvocation:
 				ctx, runtime, AuditEvent(type=AuditEventType.TOOL_CALL_COMPLETED, duration_ms=result.duration_ms)
 			)
 			return result
+		if not result.error_code:
+			result.error_code = (
+				result.output.metadata.get("error_code", "tool.execution_failed")
+				if result.output
+				else "tool.execution_failed"
+			)
 		await self.fail(
 			ErrorEnvelope(
-				code="tool.execution_failed",
+				code=result.error_code,
 				message=result.error,
 				category=ErrorCategory.TOOL,
 				details={"tool_name": runtime.name},
@@ -268,6 +274,7 @@ class _ToolInvocation:
 			arguments=runtime.arguments,
 			error=error.message,
 			success=False,
+			error_code=error.code,
 		)
 
 

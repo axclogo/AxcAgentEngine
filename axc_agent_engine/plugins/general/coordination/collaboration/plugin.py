@@ -1,6 +1,7 @@
 """Typed task delegation and inspection tools. 类型化任务委派和查询工具。"""
 
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -9,7 +10,7 @@ from pydantic import BaseModel
 
 from axc_agent_engine.extensions.base import BasePlugin
 from axc_agent_engine.extensions.context import PluginContext
-from axc_agent_engine.extensions.schema import ToolDefinition
+from axc_agent_engine.extensions.schema import ToolDefinition, ToolExecution
 from axc_agent_engine.extensions.tool_output import ToolOutput
 from axc_agent_engine.kernel import load_manifest
 from axc_agent_engine.plugins.general.coordination.collaboration.config_schema import COLLABORATION_CONFIG_SCHEMA
@@ -30,6 +31,7 @@ from axc_agent_engine.plugins.runtime.task_runtime.schema import canonical_json
 
 
 class CollaborationPlugin(BasePlugin):
+	category = "capability"
 	manifest = load_manifest(Path(__file__).with_name("manifest.json"), entrypoint="behavior")
 	services = (TASKS,)
 	priority = 40
@@ -41,11 +43,15 @@ class CollaborationPlugin(BasePlugin):
 		if plugin_ctx.capabilities is None:
 			raise ValueError("collaboration requires explicitly injected TaskResources")
 		super().initialize(config, plugin_ctx)
+		self._set_declaration_context(config)
 		self._access = plugin_ctx.capabilities.require(TASKS).delegation_access(
 			frozenset(config.get("allowed_agents", [])),
 			frozenset(config.get("denied_agents", [])),
 		)
 		self._expose_agent_list = config.get("expose_agent_list", True)
+		self._declared_tools = tuple(
+			replace(item, parameters=self._access.parameter_schema(item.parameters)) for item in self.tool_declarations
+		)
 
 	def get_tools(self) -> list[ToolDefinition]:
 		tools = [
@@ -63,21 +69,15 @@ class CollaborationPlugin(BasePlugin):
 	def _tool(
 		self, name: str, model: type[BaseModel] | None, execute: Callable[..., Awaitable[ToolOutput]]
 	) -> ToolDefinition:
-		declaration = next(item for item in self.tool_declarations if item.name == name)
-		return ToolDefinition(
-			name=name,
-			display_name=declaration.display_name,
-			description=declaration.description,
-			parameters=self._access.parameter_schema(model.model_json_schema())
-			if model
-			else {"type": "object", "properties": {}, "additionalProperties": False},
-			is_read_only=name in {"agent_list", "inspect_task"},
-			capability=declaration.capability,
-			risk_level=declaration.risk_level,
-			timeout=0,
-			orchestration_timeout=self._wait_timeout if model is TaskWait else None,
-			execute=execute,
-			validate_arguments=partial(self._validate_arguments, model) if model else None,
+		return self._tool_definition(
+			name,
+			ToolExecution(
+				is_read_only=name in {"agent_list", "inspect_task"},
+				timeout=0,
+				orchestration_timeout=self._wait_timeout if model is TaskWait else None,
+				execute=execute,
+				validate_arguments=partial(self._validate_arguments, model) if model else None,
+			),
 		)
 
 	@staticmethod

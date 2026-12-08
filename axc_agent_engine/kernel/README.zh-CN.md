@@ -20,14 +20,16 @@
 服务缺失、依赖环、重复服务、类型不匹配直接失败。无依赖关系的插件保留组合中的先后顺序。
 
 每个插件包只有一个 `manifest.json`。一个包可提供多个入口，共享包信息，分别声明运行时与行为接口。
-ID、显示名和说明必须明确填写，内核不会自动补造。
+ID、中英文显示名和用途说明必须明确填写，内核不会自动补造。
 
 ```json
 {
   "schema_version": 1,
   "id": "example_label",
   "name": "示例标签",
+  "name_en": "Example label",
   "description": "向示例应用提供标签服务。",
+  "description_en": "Publishes the label used by the example application.",
   "version": "1.0.0",
   "entrypoints": {
     "runtime": {
@@ -55,8 +57,8 @@ assert kernel.require(label) == "ready"
 await kernel.close()
 ```
 
-`PluginManifest.package_id` 是包 ID，`id` 是选中入口的 ID；`name`、`description`、`version`、
-`schema_version`、`entrypoint` 保存其元信息。`dependencies`、`provides`、`requires` 是不可变 ID 元组。
+`PluginManifest.package_id` 是包 ID，`id` 是选中入口的 ID；`name`、`name_en`、`description`、
+`description_en`、`version`、`schema_version`、`entrypoint` 保存其元信息。`dependencies`、`provides`、`requires` 是不可变 ID 元组。
 基座使用入口 ID 激活和卸载。`dependencies` 是同一基座内的硬插件 ID 依赖；需要替换实现时应优先声明
 `requires` 接口 ID，它可从父作用域取得。`services` 必须恰好把清单的提供与依赖接口全集绑定为 Python
 `ServiceKey`，方向只由清单确定；遗漏、额外或重复的绑定都会失败。

@@ -5,11 +5,11 @@ from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from typing import Any
 
-from axc_agent_engine.extensions.schema import ToolDefinition
+from axc_agent_engine.extensions.declarations import ToolDeclaration
+from axc_agent_engine.extensions.schema import ToolDefinition, ToolExecution
 from axc_agent_engine.extensions.tool_output import ToolOutput
 
 from ._support.retrieval import KnowledgeSearchResponse
-from .declarations import TOOL_DESCRIPTIONS
 
 
 def reading_response(response: KnowledgeSearchResponse, index: Any) -> KnowledgeSearchResponse:
@@ -30,54 +30,14 @@ def reading_response(response: KnowledgeSearchResponse, index: Any) -> Knowledge
 	)
 
 
-_READ_PARAMETERS = {
-	"type": "object",
-	"properties": {
-		"document_id": {
-			"type": "string",
-			"minLength": 1,
-			"description": "Document ID from a search citation. 搜索引用中的文档 ID。",
-		},
-		"expected_sha256": {
-			"type": "string",
-			"minLength": 1,
-			"description": "doc_sha256 from that citation. 同一搜索引用中的版本哈希。",
-		},
-		"section": {
-			"type": "string",
-			"minLength": 1,
-			"description": "Explicit heading path joined with ' > '. 省略时读全文；命中分块可能跨章节。",
-		},
-		"offset": {
-			"type": "integer",
-			"minimum": 0,
-			"default": 0,
-			"description": "Character offset within the document or selected section. 全文或所选章节内的字符偏移。",
-		},
-		"max_chars": {"type": "integer", "minimum": 1, "maximum": 20000, "default": 20000},
-	},
-	"required": ["document_id", "expected_sha256"],
-	"additionalProperties": False,
-}
-
-
-def reading_tools(index: Any) -> list[ToolDefinition]:
+def reading_tools(index: Any, declaration: ToolDeclaration) -> list[ToolDefinition]:
 	reader = getattr(index, "read_document", None)
 	if reader is None:
 		return []
 	if not callable(reader):
 		raise TypeError("knowledge.index.read_document must be callable")
 	return [
-		ToolDefinition(
-			name="knowledge_read",
-			display_name="阅读知识原文",
-			description=TOOL_DESCRIPTIONS["knowledge_read"],
-			parameters=_READ_PARAMETERS,
-			is_read_only=True,
-			capability="knowledge_read",
-			risk_level="safe",
-			execute=_read_executor(reader),
-		)
+		ToolDefinition.from_declaration(declaration, ToolExecution(execute=_read_executor(reader), is_read_only=True))
 	]
 
 

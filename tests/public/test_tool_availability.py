@@ -2,7 +2,14 @@
 
 import pytest
 
-from axc_agent_engine.host import BuiltinToolsPlugin, PluginInitError, PluginRegistry, ToolDeclaration
+from axc_agent_engine.host import (
+	BuiltinToolsPlugin,
+	ConfigAvailability,
+	PluginInitError,
+	PluginRegistry,
+	ToolDeclaration,
+	ToolInvocation,
+)
 
 
 def declaration():
@@ -46,7 +53,9 @@ async def test_declared_loadable_names_are_exactly_the_accepted_tools(deferred):
 async def test_conditional_tools_are_not_selectable_by_name(field):
 	conditional = [item for item in declaration().tools if not item.loadable]
 	assert [item.name for item in conditional] == ["tool_search"]
-	assert "defer" in conditional[0].condition
+	invocation: ToolInvocation = conditional[0].invocation
+	assert invocation == "agent"
+	assert conditional[0].availability == ConfigAvailability("defer", operator="non_empty")
 	plugin = BuiltinToolsPlugin()
 	try:
 		with pytest.raises(ValueError, match="tool_search"):
@@ -55,7 +64,14 @@ async def test_conditional_tools_are_not_selectable_by_name(field):
 		await plugin.close()
 
 
-@pytest.mark.parametrize("kwargs,match", [({"loadable": 1}, "loadable"), ({"condition": None}, "condition")])
+@pytest.mark.parametrize("kwargs,match", [({"loadable": 1}, "loadable"), ({"availability": "defer"}, "availability")])
 def test_declarations_reject_unusable_availability_metadata(kwargs, match):
 	with pytest.raises(PluginInitError, match=match):
-		ToolDeclaration("tool", "工具", description="Return data.", **kwargs)
+		fields = {
+			"description": "Return data.",
+			"parameters": {"type": "object"},
+			"invocation": "standalone",
+			"availability": None,
+			**kwargs,
+		}
+		ToolDeclaration("tool", "工具", "Tool", **fields)

@@ -10,10 +10,11 @@ import pytest
 from axc_agent_engine.bundles.default import create_runtime_kernel, runtime_scope
 from axc_agent_engine.extensions.base import BasePlugin
 from axc_agent_engine.extensions.config_schema import config_schema
+from axc_agent_engine.extensions.declarations import ToolDeclaration
 from axc_agent_engine.extensions.errors import PluginInitError
 from axc_agent_engine.extensions.models import AgentModels
 from axc_agent_engine.extensions.runtime_services import AGENT_HOST_FACTORY
-from axc_agent_engine.extensions.schema import LLMMessage, LLMResponse, ToolDefinition
+from axc_agent_engine.extensions.schema import LLMMessage, LLMResponse, ToolDefinition, ToolExecution
 from axc_agent_engine.extensions.tool_output import ToolOutput
 from axc_agent_engine.kernel import Plugin, ServiceKey, load_manifest
 from axc_agent_engine.plugins.general.reasoning.react.plugin import ReActPlugin
@@ -93,8 +94,10 @@ def manifest_file(directory, identifier, provides=(), requires=()):
 			{
 				"schema_version": 1,
 				"id": identifier,
-				"name": f"Acceptance {identifier}",
-				"description": "Third-party file journal integration used through the public plugin contracts.",
+				"name": f"验收 {identifier}",
+				"name_en": f"Acceptance {identifier}",
+				"description": "通过公开插件契约集成的第三方文件日志。",
+				"description_en": "Third-party file journal integration used through the public plugin contracts.",
 				"version": "1.0.0",
 				"entrypoints": {
 					entrypoint: {
@@ -127,9 +130,10 @@ def relay_type(directory, log):
 	declaration = manifest_file(directory / "relay", "relay", (WRITER,), (JOURNAL,))
 
 	class Relay(BasePlugin):
+		category = "capability"
 		manifest = declaration
 		services = JOURNAL, WRITER
-		config_schema = config_schema("relay", "Relay", "Publish a scoped journal writer.", [])
+		config_schema = config_schema([])
 
 		def initialize(self, config, plugin_ctx):
 			self.journal = plugin_ctx.capabilities.require(JOURNAL)
@@ -146,9 +150,21 @@ def tool_type(directory, log, fail_initialize=False, close_failures=0):
 	declaration = manifest_file(directory / "notes", "notes", requires=(WRITER,))
 
 	class Notes(BasePlugin):
+		category = "capability"
 		manifest = declaration
 		services = (WRITER,)
-		config_schema = config_schema("notes", "Notes", "Record notes through a declared journal writer.", [])
+		config_schema = config_schema([])
+		tool_declarations = (
+			ToolDeclaration(
+				"record_note",
+				"Record note",
+				"Record note",
+				description="Persist the supplied note in the host journal.",
+				parameters={"type": "object", "properties": {"note": {"type": "string"}}, "required": ["note"]},
+				invocation="agent",
+				availability=None,
+			),
+		)
 
 		def __init__(self):
 			self.close_failures = close_failures
@@ -163,15 +179,7 @@ def tool_type(directory, log, fail_initialize=False, close_failures=0):
 			return ToolOutput.text(await self.writer(arguments["note"]))
 
 		def get_tools(self):
-			return [
-				ToolDefinition(
-					name="record_note",
-					description="Persist the supplied note in the host journal.",
-					display_name="Record note",
-					parameters={"type": "object", "properties": {"note": {"type": "string"}}, "required": ["note"]},
-					execute=self.record,
-				)
-			]
+			return [ToolDefinition.from_declaration(self.tool_declarations[0], ToolExecution(execute=self.record))]
 
 		async def close(self):
 			if self.close_failures:

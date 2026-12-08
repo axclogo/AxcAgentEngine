@@ -39,6 +39,7 @@ from axc_agent_engine.extensions.errors import (
 	MessageDeliveryError,
 	MissingServiceError,
 	NotFoundError,
+	PluginInitError,
 	ProviderError,
 	StateConflictError,
 )
@@ -69,6 +70,7 @@ from axc_agent_engine.extensions.runtime_services import (
 )
 from axc_agent_engine.extensions.schema import LLMMessage
 from axc_agent_engine.extensions.session import RewindResult, Session
+from axc_agent_engine.extensions.tool_call import ToolCallOptions, ToolCallResult
 from axc_agent_engine.extensions.workflow import (
 	WorkflowResumePlan,
 	WorkflowResumeRequest,
@@ -86,6 +88,7 @@ from axc_agent_engine.plugins.runtime.agent_runtime.plugin_manager import Plugin
 from axc_agent_engine.plugins.runtime.agent_runtime.runtime.concurrency import SessionExecutionGate
 from axc_agent_engine.plugins.runtime.agent_runtime.runtime.inbox import receipt
 from axc_agent_engine.plugins.runtime.agent_runtime.runtime.lifecycle import RunStreams
+from axc_agent_engine.plugins.runtime.agent_runtime.runtime.manual import ManualToolExecution, execute_manual_tool
 from axc_agent_engine.plugins.runtime.agent_runtime.runtime.run_control import RunControlRegistry
 from axc_agent_engine.plugins.runtime.agent_runtime.strategy_selection import select_strategy
 
@@ -179,7 +182,8 @@ class Agent:
 		)
 		for plugin in plugins:
 			tools = plugin.get_tools()
-			self._registry.register_many(tools)
+			plugin.validate_tools(tools)
+			self._registry.register_many(tools, plugin_name=plugin.name)
 		self._registry.freeze()
 		self._scope.before_close(self._streams.close)
 		logger.info(f"Agent '{definition.name}' loaded: {len(plugins)} plugins, {self._registry.count} tools")
@@ -243,23 +247,45 @@ class Agent:
 
 	@property
 	def tools(self) -> ToolCatalog:
-		"""Return a read-only snapshot of available tools. 返回可用工具描述的只读快照，不暴露执行和注册。"""
+		"""Return a read-only tool snapshot; execute through call_tool. 返回工具只读快照；通过 call_tool 执行。"""
 		policy = self._services.policy_evaluator
 		assert policy is not None
-		return ToolCatalog(
-			tuple(
+		descriptions = []
+		sources = {item["name"]: item["source"] for item in self._registry.registration_log()}
+		for tool in self._registry.get_all():
+			if tool.declaration is None:
+				raise PluginInitError(f"Tool {tool.name} does not carry a complete declaration")
+			descriptions.append(
 				ToolDescription(
-					name=tool.name,
-					capability=tool.capability,
+					declaration=tool.declaration,
 					capability_allowed=policy.allows_capability(tool.capability)
 					if isinstance(policy, CapabilityInspector)
 					else None,
-					risk_level=tool.risk_level,
 					deferred=tool.deferred,
+					plugin_name=sources.get(tool.name, ""),
 				)
-				for tool in self._registry.get_all()
 			)
+		return ToolCatalog(tuple(descriptions))
+
+	async def call_tool(self, name: str, arguments: dict, *, options: ToolCallOptions | None = None) -> ToolCallResult:
+		"""Invoke one tool as a human without running the model. 以人工身份调用一个工具，不运行模型。"""
+		self._streams.require_open()
+		require_identifier(name, "tool name")
+		options = ToolCallOptions() if options is None else options
+		if not isinstance(options, ToolCallOptions):
+			raise InvalidArgumentError("options must be ToolCallOptions or None")
+		name = self._registry.resolve_name(name)
+		if options.run_id is None:
+			options = replace(options, run_id=uuid4().hex)
+		request = RunRequest.create(
+			"",
+			stream=False,
+			options=RunOptions(run_id=options.run_id, interaction_channel=options.interaction_channel),
 		)
+		execution = ManualToolExecution(
+			self._registry, self._plugin_manager, self._execution_context(request), options, self._run_control
+		)
+		return await self._streams.call(lambda: execute_manual_tool(name, arguments, execution))
 
 	async def send_message(
 		self, run_id: str, text: str, *, message_id: str, session_id: str | None = None

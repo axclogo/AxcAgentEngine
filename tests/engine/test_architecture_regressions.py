@@ -1,13 +1,13 @@
 """Regression coverage for explicit composition and shutdown boundaries."""
 
 import asyncio
-from typing import ClassVar
 from unittest.mock import AsyncMock
 
 import pytest
 
 from axc_agent_engine.bundles.default import create_host
 from axc_agent_engine.extensions.base import BasePlugin
+from axc_agent_engine.extensions.config_schema import config_schema
 from axc_agent_engine.extensions.errors import ExecutionCancelledError, PluginInitError, StateConflictError
 from axc_agent_engine.extensions.execution import ExecutionConfig, ExecutionContext
 from axc_agent_engine.extensions.models import AgentModels
@@ -45,8 +45,9 @@ class Provider:
 
 
 class Resource(BasePlugin):
+	category = "capability"
 	manifest = behavior_manifest("resource")
-	config_schema: ClassVar = {"type": "object", "properties": {"enabled": {"type": "boolean"}}}
+	config_schema = config_schema([])
 
 	def __init__(self):
 		self.close = AsyncMock()
@@ -188,6 +189,7 @@ async def test_schema_budget_checked_after_hooks_before_provider(in_hook):
 	tools = [{"type": "function", "function": {"name": "large", "description": "x" * 20000}}]
 
 	class Inflate(BasePlugin):
+		category = "capability"
 		manifest = behavior_manifest("inflate")
 
 		def pre_llm_call(self, ctx, messages, supplied):

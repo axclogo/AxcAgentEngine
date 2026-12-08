@@ -24,4 +24,4 @@ runtime:
 
 任务必须由 WorkspaceHandle.program_executor 提供专属执行器；GitWorktreeProvider 可配置 program_executor_factory。不会用 Agent 全局 mount 绕过任务工作区隔离要求。
 
-通过 PluginRegistry.get_plugin_declaration 静态查询可得到 kind="strategy"、required_resources=("program.executor",) 和来自清单的 required_services；查询不构造执行器。
+通过 PluginRegistry.get_plugin_declaration 静态查询可得到 category="strategy"、required_resources=("program.executor",) 和来自清单的 required_services；查询不构造执行器。

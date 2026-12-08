@@ -184,6 +184,7 @@ class TestInputProvider:
 		captured_ctx = []
 
 		class CapturePlugin(BasePlugin):
+			category = "capability"
 			manifest = behavior_manifest("capture")
 
 			async def on_execution_start(self, exec_ctx):

@@ -4,13 +4,13 @@ from __future__ import annotations
 
 from axc_agent_engine.adapters.storage.audit import InMemoryAuditSink
 from axc_agent_engine.extensions.execution import ExecutionConfig, ExecutionContext, ExecutionServices
-from axc_agent_engine.extensions.policy import PolicyRequest
-from axc_agent_engine.extensions.schema import Capability, ToolDefinition
+from axc_agent_engine.extensions.policy import CapabilityPolicyEvaluator, PolicyRequest
+from axc_agent_engine.extensions.schema import Capability
 from axc_agent_engine.extensions.tool_output import ToolOutput
 from axc_agent_engine.host import PolicyDecision, PolicyEvaluator
-from axc_agent_engine.plugins.runtime.tool_runtime.capability_policy import CapabilityPolicyEvaluator
 from axc_agent_engine.plugins.runtime.tool_runtime.tools.registry import ToolRegistry
 from tests.tool_host import host_tool_calls as execute_tool_calls
+from tests.tooling import declared_tool
 
 
 def test_capability_policy_allows_when_no_capability():
@@ -77,7 +77,7 @@ async def test_custom_policy_evaluator_blocks_tool_and_is_audited():
 		return ToolOutput.text("should not run")
 
 	registry = ToolRegistry()
-	registry.register(ToolDefinition(name="echo", execute=echo, display_name="测试工具"))
+	registry.register(declared_tool(name="echo", execute=echo, display_name="测试工具"))
 	audit = InMemoryAuditSink()
 	ctx = ExecutionContext(
 		services=ExecutionServices(policy_evaluator=DenyAllPolicy(), audit_sink=audit),
@@ -101,7 +101,7 @@ async def test_default_policy_preserves_allowed_capabilities_behavior():
 		return ToolOutput.text("ok")
 
 	registry = ToolRegistry()
-	registry.register(ToolDefinition(name="shell", execute=shell, capability=Capability.SHELL, display_name="测试工具"))
+	registry.register(declared_tool(name="shell", execute=shell, capability=Capability.SHELL, display_name="测试工具"))
 	ctx = ExecutionContext(config=ExecutionConfig(allowed_capabilities=frozenset({Capability.SHELL})))
 
 	results = await execute_tool_calls(

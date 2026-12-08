@@ -12,9 +12,10 @@ from .tools import DECLARATIONS, tools
 
 
 class VideoEditingPlugin(BasePlugin):
+	category = "capability"
 	manifest = load_manifest(Path(__file__).with_name("manifest.json"), "behavior")
 	services = (EDITING,)
-	config_schema = config_schema(manifest.id, manifest.name, manifest.description, [])
+	config_schema = config_schema([])
 	tool_declarations = DECLARATIONS
 	capability_declarations = (
 		CapabilityDeclaration("video_project_read", "safe"),

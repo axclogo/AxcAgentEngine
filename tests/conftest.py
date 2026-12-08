@@ -13,9 +13,9 @@ from axc_agent_engine.adapters.storage.in_memory import InMemoryKVStore, InMemor
 from axc_agent_engine.bundles.default import create_runtime_kernel
 from axc_agent_engine.extensions import PluginContext
 from axc_agent_engine.extensions.execution import ExecutionConfig, ExecutionContext, ExecutionServices, ExecutionState
-from axc_agent_engine.extensions.schema import ToolDefinition
 from axc_agent_engine.extensions.tool_output import ToolOutput
 from axc_agent_engine.plugins.runtime.tool_runtime.tools.registry import ToolRegistry
+from tests.tooling import declared_tool
 
 
 @pytest.fixture
@@ -103,7 +103,7 @@ def tool_registry():
 		return ToolOutput.text(args.get("text", ""))
 
 	registry.register(
-		ToolDefinition(
+		declared_tool(
 			name="echo",
 			description="Echo text",
 			is_read_only=True,
@@ -117,7 +117,7 @@ def tool_registry():
 		return ToolOutput.json_output({"written": True})
 
 	registry.register(
-		ToolDefinition(
+		declared_tool(
 			name="write_file",
 			description="Write file",
 			is_read_only=False,

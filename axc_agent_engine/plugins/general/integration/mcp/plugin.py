@@ -7,10 +7,11 @@ import logging
 import time
 from pathlib import Path
 from sys import exception
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from axc_agent_engine.extensions.base import BasePlugin
-from axc_agent_engine.extensions.schema import ToolDefinition
+from axc_agent_engine.extensions.declarations import DeclarationRisk, ToolDeclaration
+from axc_agent_engine.extensions.schema import ToolDefinition, ToolExecution
 from axc_agent_engine.kernel import load_manifest
 from axc_agent_engine.plugin_support.common import (
 	artifact_store_from_context,
@@ -45,16 +46,24 @@ class MCPToolFactory:
 		)
 		capability = str(override.get("capability", plugin._default_capability))
 		timeout = strict_bounded_int(override.get("timeout", 120), 1, 3600, f"mcp.tool_overrides.{tool_name}.timeout")
-		return ToolDefinition(
-			name=tool_name,
-			display_name=f"MCP 工具：{tool.name}",
+		declaration = ToolDeclaration(
+			tool_name,
+			f"MCP 工具：{tool.name}",
+			f"MCP tool: {tool.name}",
+			capability,
+			cast(DeclarationRisk, risk_level),
 			description=tool.description,
 			parameters=tool.input_schema,
-			is_read_only=read_only,
-			timeout=timeout,
-			capability=capability,
-			risk_level=risk_level,
-			execute=plugin._make_execute_fn(server_name, tool.name),
+			invocation="agent",
+			availability=None,
+		)
+		return ToolDefinition.from_declaration(
+			declaration,
+			ToolExecution(
+				is_read_only=read_only,
+				timeout=timeout,
+				execute=plugin._make_execute_fn(server_name, tool.name),
+			),
 		)
 
 
@@ -123,6 +132,7 @@ class MCPOutputPresenter:
 
 
 class MCPPlugin(BasePlugin):
+	category = "resource"
 	manifest = load_manifest(Path(__file__).with_name("manifest.json"), entrypoint="behavior")
 	priority = 30
 	config_schema = MCP_CONFIG_SCHEMA

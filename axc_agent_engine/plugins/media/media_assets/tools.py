@@ -6,7 +6,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
 from axc_agent_engine.extensions.declarations import CapabilityDeclaration, ToolDeclaration
-from axc_agent_engine.extensions.schema import ToolDefinition
+from axc_agent_engine.extensions.schema import ToolDefinition, ToolExecution
 from axc_agent_engine.extensions.tool_output import ToolOutput
 
 from .contracts import AssetImport
@@ -43,18 +43,43 @@ DECLARATIONS = tuple(
 	ToolDeclaration(
 		f"media_assets_{name}",
 		title,
+		title_en,
 		capability=f"media_assets_{'read' if read else 'write'}",
 		risk_level="safe" if read else "moderate",
 		description=description,
+		parameters=model.model_json_schema(),
+		invocation="agent",
+		availability=None,
 		produces_file_changes=not read,
 	)
-	for name, title, description, read in (
-		("import", "Import asset", "复制工作区素材到素材库，保留原文件并记录内容哈希与来源", False),
-		("read", "Read asset", "读取素材不可变引用和元数据", True),
-		("search", "Search assets", "按名称、类型和标签检索未归档素材", True),
-		("update", "Update asset", "按预期版本更新标签、名称、许可或归档状态", False),
-		("pin", "Retain assets", "按项目或制作归属保留素材，禁止宿主回收仍被引用的文件", False),
-		("usage", "Storage usage", "读取工作区素材存储容量与剩余额度", True),
+	for name, title, title_en, description, read, model in (
+		(
+			"import",
+			"导入素材",
+			"Import asset",
+			"Copy a workspace asset into the library with provenance and hash.",
+			False,
+			AssetImport,
+		),
+		("read", "读取素材", "Read asset", "Read an immutable asset reference and its metadata.", True, Identity),
+		("search", "搜索素材", "Search assets", "Search unarchived assets by name, kind and tag.", True, Query),
+		(
+			"update",
+			"更新素材",
+			"Update asset",
+			"Update tags, name, license or archive state at an expected revision.",
+			False,
+			Update,
+		),
+		(
+			"pin",
+			"保留素材",
+			"Retain assets",
+			"Retain assets for a project or production and prevent host reclamation.",
+			False,
+			Retain,
+		),
+		("usage", "存储用量", "Storage usage", "Read workspace asset capacity and remaining quota.", True, Empty),
 	)
 )
 CAPABILITIES = (
@@ -91,16 +116,9 @@ def tools(service):
 		(Empty, handler(service.usage, Empty)),
 	)
 	return [
-		ToolDefinition(
-			name=item.name,
-			display_name=item.display_name,
-			description=item.description,
-			parameters=model.model_json_schema(),
-			execute=execute,
-			is_read_only=item.risk_level == "safe",
-			capability=item.capability,
-			risk_level=item.risk_level,
-			timeout=360,
+		ToolDefinition.from_declaration(
+			item,
+			ToolExecution(execute=execute, is_read_only=item.risk_level == "safe", timeout=360),
 		)
-		for item, (model, execute) in zip(DECLARATIONS, bindings, strict=True)
+		for item, (_, execute) in zip(DECLARATIONS, bindings, strict=True)
 	]

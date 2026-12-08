@@ -92,7 +92,15 @@ from axc_agent_engine.extensions.checkpoint import (
 from axc_agent_engine.extensions.commands import CommandExecutor, CommandResult, CommandSpec
 from axc_agent_engine.extensions.compaction import CompactionState
 from axc_agent_engine.extensions.config_validation import AgentConfigIssue
-from axc_agent_engine.extensions.declarations import CapabilityDeclaration, PluginDeclaration, ToolDeclaration
+from axc_agent_engine.extensions.declarations import (
+	CapabilityDeclaration,
+	ConfigAvailability,
+	PluginCategory,
+	PluginDeclaration,
+	ResourceAvailability,
+	ToolDeclaration,
+	ToolInvocation,
+)
 from axc_agent_engine.extensions.errors import (
 	AxcError,
 	ConfigError,
@@ -154,6 +162,7 @@ from axc_agent_engine.extensions.resources import (
 	ResourceError,
 	ResourceNotFoundError,
 	ResourceTypeError,
+	UndeclaredResourceError,
 )
 from axc_agent_engine.extensions.run_request import (
 	RunCancellation,
@@ -179,6 +188,7 @@ from axc_agent_engine.extensions.storage import (
 	VectorSearchMatch,
 	VectorStore,
 )
+from axc_agent_engine.extensions.tool_call import ToolCallError, ToolCallOptions, ToolCallResult
 from axc_agent_engine.extensions.tool_names import (
 	ToolNameMappingConfig,
 	ToolNameMappingError,
@@ -315,6 +325,14 @@ __all__ = [  # noqa: RUF022
 	"StrategyDescription",
 	"ToolDescription",
 	"ToolCatalog",
+	"ToolCallOptions",
+	"ToolCallError",
+	"ToolCallResult",
+	"ConfigAvailability",
+	"PluginCategory",
+	"ResourceAvailability",
+	"ToolInvocation",
+	"UndeclaredResourceError",
 	"PluginRegistry",
 	"BUILTIN_PLUGINS",
 	# Models and messages. / 模型与消息

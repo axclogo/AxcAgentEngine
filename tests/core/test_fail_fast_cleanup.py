@@ -15,7 +15,6 @@ from axc_agent_engine.extensions.errors import (
 	StateConflictError,
 )
 from axc_agent_engine.extensions.execution import ExecutionContext, ExecutionServices
-from axc_agent_engine.extensions.schema import ToolDefinition
 from axc_agent_engine.plugins.general.context.compress.context.boundary import KVCompressionBoundaryStore
 from axc_agent_engine.plugins.runtime.agent_runtime.plugin_manager import PluginManager
 from axc_agent_engine.plugins.runtime.model_runtime.caller import LLMCaller
@@ -28,9 +27,11 @@ from tests.host import host_executor
 from tests.llm.test_stream_error_body import UnreadBody
 from tests.manifests import behavior_manifest
 from tests.tool_host import host_tool_calls as execute_tool_calls
+from tests.tooling import declared_tool
 
 
 class ScopedPlugin(BasePlugin):
+	category = "capability"
 	manifest = behavior_manifest("scoped")
 	requires_persisted_scope = True
 
@@ -76,7 +77,7 @@ async def test_malformed_sse_stops_instead_of_delivering_later_success() -> None
 async def test_configured_audit_failure_prevents_tool_execution() -> None:
 	execute = AsyncMock()
 	registry = ToolRegistry()
-	registry.register(ToolDefinition(name="write", display_name="写入", description="write", execute=execute))
+	registry.register(declared_tool(name="write", display_name="写入", description="write", execute=execute))
 	sink = SimpleNamespace(record=AsyncMock(side_effect=OSError("audit storage unavailable")))
 	ctx = ExecutionContext(services=ExecutionServices(audit_sink=sink))
 	with pytest.raises(OSError, match="audit storage unavailable"):

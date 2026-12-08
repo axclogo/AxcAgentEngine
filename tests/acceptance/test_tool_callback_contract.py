@@ -1,14 +1,16 @@
 """Exercise declared callbacks and boolean schemas through a host. 经宿主验证执行回调及布尔声明。"""
 
 import json
+from dataclasses import replace
 
 import pytest
 
-from axc_agent_engine.extensions.schema import ToolDefinition
+from axc_agent_engine.extensions.declarations import ToolDeclaration
 from axc_agent_engine.extensions.tool_output import ToolOutput
 from axc_agent_engine.host import AgentModels, LLMMessage, LLMResponse, RunOptions
 from axc_agent_engine.plugins.runtime.tool_runtime.tools.executor import SingleToolExecutor
 from tests.acceptance.test_tool_argument_types import AmountWriter, RepairingModel, create_writer
+from tests.tooling import declared_tool
 
 
 class SizedWrite:
@@ -33,10 +35,12 @@ class SizedWriterPlugin(AmountWriter):
 
 
 class BooleanWriterPlugin(AmountWriter):
-	def get_tools(self):
-		tools = super().get_tools()
-		tools[0].parameters = {"type": "object", "properties": {"amount": self.parameter_type}}
-		return tools
+	def initialize(self, config, plugin_ctx):
+		super().initialize(config, plugin_ctx)
+		self._declared_tools = tuple(
+			replace(item, parameters={"type": "object", "properties": {"amount": self.parameter_type}})
+			for item in self._declared_tools
+		)
 
 	async def write(self, arguments, context):
 		if "amount" not in arguments:
@@ -45,14 +49,23 @@ class BooleanWriterPlugin(AmountWriter):
 
 
 class ObjectKeywordPlugin(AmountWriter):
-	def get_tools(self):
-		tools = super().get_tools()
-		tools[0].parameters["properties"]["amount"] = {"type": "number"}
-		if self.parameter_type == "omitted":
-			del tools[0].parameters["type"]
-		else:
-			tools[0].parameters["type"] = self.parameter_type
-		return tools
+	def initialize(self, config, plugin_ctx):
+		self.path = plugin_ctx.resources.require("output")
+		self.parameter_type = plugin_ctx.resources.require("parameter_type")
+		parameters = {"properties": {"amount": {"type": "number"}}, "required": ["amount"]}
+		if self.parameter_type != "omitted":
+			parameters["type"] = self.parameter_type
+		self._declared_tools = (
+			ToolDeclaration(
+				"write_amount",
+				"Write amount",
+				"Write amount",
+				description="Write one numeric amount.",
+				parameters=parameters,
+				invocation="agent",
+				availability=None,
+			),
+		)
 
 
 class WriteModel:
@@ -163,6 +176,6 @@ async def test_empty_sized_before_execute_callback_is_called_in_order():
 		events.append("execute")
 		return ToolOutput.text("done")
 
-	tool = ToolDefinition(name="ordered", display_name="Ordered", execute=execute)
+	tool = declared_tool(name="ordered", display_name="Ordered", execute=execute)
 	assert (await SingleToolExecutor().execute(tool, {}, before_execute=Prepare())).success
 	assert events == ["prepare", "execute"]

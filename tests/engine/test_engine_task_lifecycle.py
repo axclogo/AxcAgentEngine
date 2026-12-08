@@ -10,9 +10,17 @@ import pytest
 from axc_agent_engine.adapters.storage.in_memory import InMemoryMessageBus
 from axc_agent_engine.extensions.base import BasePlugin
 from axc_agent_engine.extensions.config_schema import config_schema
+from axc_agent_engine.extensions.declarations import ToolDeclaration
 from axc_agent_engine.extensions.host import HostServices
 from axc_agent_engine.extensions.models import AgentModels
-from axc_agent_engine.extensions.schema import LLMMessage, LLMResponse, LLMStreamChunk, LLMUsage, ToolDefinition
+from axc_agent_engine.extensions.schema import (
+	LLMMessage,
+	LLMResponse,
+	LLMStreamChunk,
+	LLMUsage,
+	ToolDefinition,
+	ToolExecution,
+)
 from axc_agent_engine.extensions.tool_names import ToolNameMappingConfig
 from axc_agent_engine.extensions.tool_output import ToolOutput
 from axc_agent_engine.plugins.general.coordination.collaboration.plugin import CollaborationPlugin
@@ -98,16 +106,26 @@ def _response(content: str = "", tool_calls: list[dict] | None = None) -> LLMRes
 
 
 class ChildToolPlugin(BasePlugin):
+	category = "capability"
 	manifest = behavior_manifest("child_tools")
-	config_schema = config_schema("child_tools", "Child Tools", "Test child tools.", [])
+	config_schema = config_schema([])
+	tool_declarations = (
+		ToolDeclaration(
+			"child_tool",
+			"测试工具",
+			"Child tool",
+			description="Return child tool evidence.",
+			parameters={"type": "object", "properties": {}},
+			invocation="agent",
+			availability=None,
+		),
+	)
 
 	def get_tools(self):
 		async def child_tool(args, ctx):
 			return ToolOutput.text("child tool result")
 
-		return [
-			ToolDefinition(name="child_tool", description="child tool", execute=child_tool, display_name="测试工具")
-		]
+		return [ToolDefinition.from_declaration(self.tool_declarations[0], ToolExecution(execute=child_tool))]
 
 
 async def test_real_engine_nested_tools_work_with_one_execution_slot(tmp_path):

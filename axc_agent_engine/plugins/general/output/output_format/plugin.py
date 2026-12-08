@@ -8,13 +8,12 @@ from typing import TYPE_CHECKING, Any
 from axc_agent_engine.extensions.base import BasePlugin
 from axc_agent_engine.extensions.errors import ErrorCategory, ErrorEnvelope
 from axc_agent_engine.extensions.model_calls import AUXILIARY_MODEL
-from axc_agent_engine.extensions.schema import ToolDefinition
+from axc_agent_engine.extensions.schema import ToolDefinition, ToolExecution
 from axc_agent_engine.kernel import load_manifest
 from axc_agent_engine.plugins.general.output.output_format.config_schema import OUTPUT_FORMAT_CONFIG_SCHEMA
 from axc_agent_engine.plugins.general.output.output_format.declarations import (
 	CAPABILITY_DECLARATIONS,
 	TOOL_DECLARATIONS,
-	TOOL_DESCRIPTIONS,
 )
 from axc_agent_engine.plugins.general.output.output_format.errors import OutputContractError
 from axc_agent_engine.plugins.general.output.output_format.support import OutputFormatService
@@ -33,6 +32,7 @@ FORMAT_PROMPTS = {
 
 
 class OutputFormatPlugin(BasePlugin):
+	category = "capability"
 	manifest = load_manifest(Path(__file__).with_name("manifest.json"), entrypoint="behavior")
 	services = (AUXILIARY_MODEL,)
 	priority = 95
@@ -97,22 +97,8 @@ class OutputFormatPlugin(BasePlugin):
 
 	def get_tools(self) -> list[ToolDefinition]:
 		return [
-			ToolDefinition(
-				name="output_format_validate",
-				display_name="校验输出格式",
-				description=TOOL_DESCRIPTIONS["output_format_validate"],
-				parameters={
-					"type": "object",
-					"properties": {
-						"content": {"type": "string", "description": "需要校验的草稿内容"},
-						"repair": {"type": "boolean", "description": "是否尝试修复", "default": False},
-					},
-					"required": ["content"],
-				},
-				is_read_only=True,
-				capability="output_validation",
-				risk_level="safe",
-				execute=self._tool_validate,
+			self._tool_definition(
+				"output_format_validate", ToolExecution(execute=self._tool_validate, is_read_only=True)
 			)
 		]
 

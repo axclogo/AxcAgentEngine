@@ -1,25 +1,36 @@
 """collaboration public tool contracts. collaboration 公开工具契约。"""
 
-from axc_agent_engine.extensions.declarations import CapabilityDeclaration, ToolDeclaration
+from axc_agent_engine.extensions.declarations import CapabilityDeclaration, ConfigAvailability, ToolDeclaration
 from axc_agent_engine.plugins.runtime.task_runtime.declarations import RECONCILIATION_DECLARATION
+from axc_agent_engine.plugins.runtime.task_runtime.proposals import (
+	ArtifactPublication,
+	Delegation,
+	TaskCancellation,
+	TaskSelector,
+	TaskWait,
+)
 
 TOOL_DECLARATIONS = (
 	RECONCILIATION_DECLARATION,
 	ToolDeclaration(
 		"agent_list",
 		"列出智能体",
+		"List agents",
 		"agent_call",
 		"safe",
-		condition="collaboration.expose_agent_list is true.",
 		description=(
 			"List agents available for delegation and their host-provided descriptions. Use this to select a "
 			"permitted delegate; listing an agent does not create or execute a task. Returns agent names and "
 			"descriptions unchanged."
 		),
+		parameters={"type": "object", "properties": {}, "additionalProperties": False},
+		invocation="agent",
+		availability=ConfigAvailability("expose_agent_list", True),
 	),
 	ToolDeclaration(
 		"delegate_task",
 		"委派契约任务",
+		"Delegate contract task",
 		"agent_call",
 		"moderate",
 		description=(
@@ -30,14 +41,15 @@ TOOL_DECLARATIONS = (
 			"repeated or overridden. Use only persisted dependency IDs, or IDs in the same atomic batch. "
 			"Returns the authoritative task record; submission is not acceptance. Do not use the child result "
 			"as a delivery basis until its status is accepted."
-			' For artifact-valued output_schema use {"$ref":"#/$defs/ArtifactRef"} directly or in a property '
-			"or items schema. The engine freezes the canonical definition in the contract; do not handwrite "
-			"or override the reference structure."
 		),
+		parameters=Delegation.model_json_schema(),
+		invocation="agent",
+		availability=None,
 	),
 	ToolDeclaration(
 		"inspect_task",
 		"查询契约任务",
+		"Inspect contract task",
 		"agent_call",
 		"safe",
 		description=(
@@ -46,10 +58,14 @@ TOOL_DECLARATIONS = (
 			"not query ancestors, siblings or tasks outside this subtree. Returns the actual task record; "
 			"candidate claims do not establish acceptance."
 		),
+		parameters=TaskSelector.model_json_schema(),
+		invocation="agent",
+		availability=None,
 	),
 	ToolDeclaration(
 		"wait_task",
 		"等待契约任务",
+		"Wait for contract task",
 		"agent_call",
 		"moderate",
 		description=(
@@ -59,10 +75,14 @@ TOOL_DECLARATIONS = (
 			"return a nonterminal state. candidate.output is a candidate claim, not authoritative status; use "
 			"verifications for independent acceptance evidence."
 		),
+		parameters=TaskWait.model_json_schema(),
+		invocation="agent",
+		availability=None,
 	),
 	ToolDeclaration(
 		"cancel_task",
 		"取消契约任务",
+		"Cancel contract task",
 		"agent_call",
 		"moderate",
 		description=(
@@ -71,10 +91,14 @@ TOOL_DECLARATIONS = (
 			"task. Returns the actual persisted state. A cancellation request is not proof of completed "
 			"cancellation; inspect the returned status and reconciliation requirements."
 		),
+		parameters=TaskCancellation.model_json_schema(),
+		invocation="agent",
+		availability=None,
 	),
 	ToolDeclaration(
 		"publish_task_artifact",
 		"发布任务产物",
+		"Publish task artifact",
 		"agent_call",
 		"moderate",
 		description=(
@@ -84,6 +108,9 @@ TOOL_DECLARATIONS = (
 			"returned field exactly when submitting or forwarding the artifact; never handwrite or guess IDs, "
 			"hashes or producer identities. Publication alone does not establish task acceptance."
 		),
+		parameters=ArtifactPublication.model_json_schema(),
+		invocation="agent",
+		availability=None,
 	),
 )
 
@@ -91,6 +118,3 @@ CAPABILITY_DECLARATIONS = (
 	CapabilityDeclaration("agent_call", "safe"),
 	CapabilityDeclaration("task_reconcile", "moderate"),
 )
-
-TOOL_DISPLAY_NAMES = {tool.name: tool.display_name for tool in TOOL_DECLARATIONS}
-TOOL_DESCRIPTIONS = {tool.name: tool.description for tool in TOOL_DECLARATIONS}

@@ -4,12 +4,12 @@ import pytest
 
 from axc_agent_engine.extensions.base import BasePlugin
 from axc_agent_engine.extensions.execution import ExecutionConfig, ExecutionContext, ExecutionState
-from axc_agent_engine.extensions.schema import ToolDefinition
 from axc_agent_engine.extensions.tool_output import ToolOutput
 from axc_agent_engine.plugins.runtime.agent_runtime.plugin_manager import PluginManager
 from axc_agent_engine.plugins.runtime.tool_runtime.tools.registry import ToolRegistry
 from tests.manifests import behavior_manifest
 from tests.tool_host import host_tool_calls as execute_tool_calls
+from tests.tooling import declared_tool
 
 
 class TestPluginPostToolCallToolOutput:
@@ -19,6 +19,7 @@ class TestPluginPostToolCallToolOutput:
 		received = {}
 
 		class CapturePlugin(BasePlugin):
+			category = "capability"
 			manifest = behavior_manifest("capture")
 
 			async def post_tool_call(self, exec_ctx, tool_name, arguments, result, duration_ms):
@@ -31,7 +32,7 @@ class TestPluginPostToolCallToolOutput:
 
 		reg = ToolRegistry()
 		reg.register(
-			ToolDefinition(
+			declared_tool(
 				name="t", execute=my_tool, parameters={"type": "object", "properties": {}}, display_name="测试工具"
 			)
 		)
@@ -47,6 +48,7 @@ class TestPluginPostToolCallToolOutput:
 		"""Plugin can modify ToolOutput content."""
 
 		class ModifyPlugin(BasePlugin):
+			category = "capability"
 			manifest = behavior_manifest("modify")
 
 			async def post_tool_call(self, exec_ctx, tool_name, arguments, result, duration_ms):
@@ -58,7 +60,7 @@ class TestPluginPostToolCallToolOutput:
 
 		reg = ToolRegistry()
 		reg.register(
-			ToolDefinition(
+			declared_tool(
 				name="t", execute=my_tool, parameters={"type": "object", "properties": {}}, display_name="测试工具"
 			)
 		)
@@ -73,6 +75,7 @@ class TestPluginPostToolCallToolOutput:
 		"""Multiple plugins chain post_tool_call correctly."""
 
 		class Plugin1(BasePlugin):
+			category = "capability"
 			manifest = behavior_manifest("p1")
 			priority = 10
 
@@ -81,6 +84,7 @@ class TestPluginPostToolCallToolOutput:
 				return result
 
 		class Plugin2(BasePlugin):
+			category = "capability"
 			manifest = behavior_manifest("p2")
 			priority = 20
 
@@ -93,7 +97,7 @@ class TestPluginPostToolCallToolOutput:
 
 		reg = ToolRegistry()
 		reg.register(
-			ToolDefinition(
+			declared_tool(
 				name="t", execute=my_tool, parameters={"type": "object", "properties": {}}, display_name="测试工具"
 			)
 		)
@@ -108,6 +112,7 @@ class TestPluginPostToolCallToolOutput:
 		"""Plugin post_tool_call errors propagate."""
 
 		class BadPlugin(BasePlugin):
+			category = "capability"
 			manifest = behavior_manifest("bad")
 
 			async def post_tool_call(self, exec_ctx, tool_name, arguments, result, duration_ms):
@@ -118,7 +123,7 @@ class TestPluginPostToolCallToolOutput:
 
 		reg = ToolRegistry()
 		reg.register(
-			ToolDefinition(
+			declared_tool(
 				name="t", execute=my_tool, parameters={"type": "object", "properties": {}}, display_name="测试工具"
 			)
 		)
@@ -132,6 +137,7 @@ class TestPluginPostToolCallToolOutput:
 		"""Plugin hook errors propagate without opt-in flags."""
 
 		class StrictPlugin(BasePlugin):
+			category = "capability"
 			manifest = behavior_manifest("strict")
 
 			async def post_tool_call(self, exec_ctx, tool_name, arguments, result, duration_ms):
@@ -142,7 +148,7 @@ class TestPluginPostToolCallToolOutput:
 
 		reg = ToolRegistry()
 		reg.register(
-			ToolDefinition(
+			declared_tool(
 				name="t", execute=my_tool, parameters={"type": "object", "properties": {}}, display_name="测试工具"
 			)
 		)
@@ -157,6 +163,7 @@ class TestPluginPostToolCallToolOutput:
 		called = {"count": 0}
 
 		class CountPlugin(BasePlugin):
+			category = "capability"
 			manifest = behavior_manifest("count")
 
 			async def post_tool_call(self, exec_ctx, tool_name, arguments, result, duration_ms):
@@ -168,7 +175,7 @@ class TestPluginPostToolCallToolOutput:
 
 		reg = ToolRegistry()
 		reg.register(
-			ToolDefinition(
+			declared_tool(
 				name="t", execute=failing_tool, parameters={"type": "object", "properties": {}}, display_name="测试工具"
 			)
 		)
@@ -210,7 +217,7 @@ class TestTracingWithToolOutput:
 		async def test_tool(args, ctx):
 			return ToolOutput.text("tool result")
 
-		reg.register(ToolDefinition(name="test_tool", execute=test_tool, is_read_only=True, display_name="测试工具"))
+		reg.register(declared_tool(name="test_tool", execute=test_tool, is_read_only=True, display_name="测试工具"))
 		ctx = ExecutionContext()
 		await p.on_execution_start(ctx)
 		await execute_tool_calls(

@@ -24,10 +24,10 @@ from axc_agent_engine.extensions.events import Event, EventType
 from axc_agent_engine.extensions.host import HostServices
 from axc_agent_engine.extensions.models import AgentModels
 from axc_agent_engine.extensions.run_request import RunOptions
-from axc_agent_engine.extensions.schema import LLMStreamChunk, ToolDefinition
+from axc_agent_engine.extensions.schema import LLMStreamChunk
 from axc_agent_engine.plugins.runtime.agent_runtime.registry import PluginRegistry
 from tests.docs.models import ScriptedModel
-from tests.engine.test_strategy_plugins import CountPlugin
+from tests.engine.test_strategy_plugins import CountPlugin, ToolPlugin, declared_tool
 from tests.host import host_engine
 from tests.models import scripted_text_model
 from tests.planning.test_routing_integration import RoutingProvider
@@ -38,7 +38,7 @@ EXAMPLES = Path(__file__).resolve().parents[2] / "examples"
 @asynccontextmanager
 async def host(tmp_path, plugins, model, store=None, extra=None, name="host"):
 	registry = PluginRegistry()
-	registry.register_plugins([ReActPlugin, PORPlugin, CompressPlugin, *([extra] if extra else [])])
+	registry.register_plugins([ReActPlugin, PORPlugin, CompressPlugin, ToolPlugin, *([extra] if extra else [])])
 	path = tmp_path / f"{name}.yaml"
 	path.write_text(yaml.safe_dump({"name": name, "plugins": plugins}))
 	engine = host_engine(plugin_registry=registry, services=HostServices(checkpoint_store=store))
@@ -144,11 +144,10 @@ async def test_write_interrupted_before_result_requires_reconciliation(tmp_path,
 			yield Event.done("unexpected")
 
 	monkeypatch.setattr(CountPlugin, "create_loop", lambda _, runtime: Loop(runtime))
-	monkeypatch.setattr(
-		CountPlugin, "get_tools", lambda _: [ToolDefinition(name="invoice", execute=write, display_name="测试工具")]
-	)
+	tool = declared_tool("invoice", write)
+	monkeypatch.setattr(ToolPlugin, "get_tools", lambda _: [tool])
 	store = InMemoryCheckpointStore()
-	config = {"count": {"enabled": True}}
+	config = {"count": {"enabled": True}, "tool_probe": {"enabled": True}}
 	async with host(tmp_path, config, ScriptedModel([]), store, CountPlugin) as (engine, agent):
 		task = asyncio.create_task(collect(agent.stream_run("write", session_id="s", options=RunOptions(run_id="r"))))
 		await asyncio.wait_for(written.wait(), 2)
@@ -367,13 +366,13 @@ async def test_parallel_tool_batch_admits_input_before_next_model_call(tmp_path,
 			else:
 				yield LLMStreamChunk(content_delta=messages[-1]["content"])
 
-	monkeypatch.setattr(
-		ReActPlugin,
-		"get_tools",
-		lambda _: [ToolDefinition(name="read", is_read_only=True, execute=read, display_name="测试工具")],
-	)
+	tool = declared_tool("read", read, is_read_only=True)
+	monkeypatch.setattr(ToolPlugin, "get_tools", lambda _: [tool])
 	model, store = Model(), InMemoryCheckpointStore()
-	async with host(tmp_path, {"react": {"enabled": True}}, model, store) as (_, agent):
+	async with host(tmp_path, {"react": {"enabled": True}, "tool_probe": {"enabled": True}}, model, store) as (
+		_,
+		agent,
+	):
 		task = asyncio.create_task(collect(agent.stream_run("original", options=RunOptions(run_id="r"))))
 		await asyncio.wait_for(both.wait(), 2)
 		assert await agent.send_message("r", "followup", session_id=None, message_id="one") == "accepted"
@@ -411,10 +410,10 @@ async def test_por_durable_write_boundary(tmp_path, monkeypatch, interrupted):
 				yield LLMStreamChunk(content_delta="saved")
 
 	model, store = Model(), InMemoryCheckpointStore()
-	monkeypatch.setattr(
-		PORPlugin, "get_tools", lambda _: [ToolDefinition(name="invoice", execute=invoice, display_name="测试工具")]
-	)
-	async with host(tmp_path, {"por": {"enabled": True}}, model, store) as (engine, agent):
+	tool = declared_tool("invoice", invoice)
+	monkeypatch.setattr(ToolPlugin, "get_tools", lambda _: [tool])
+	config = {"por": {"enabled": True}, "tool_probe": {"enabled": True}}
+	async with host(tmp_path, config, model, store) as (engine, agent):
 		task = asyncio.create_task(collect(agent.stream_run("write", options=RunOptions(run_id="r"))))
 		await asyncio.wait_for(written.wait(), 2)
 		if interrupted:
@@ -528,27 +527,13 @@ async def test_child_input_and_parent_cancellation_remain_separate(tmp_path):
 
 
 @pytest.mark.parametrize("has_callback", [False, True])
-async def test_rejected_write_can_resume_without_reconciliation(tmp_path, has_callback):
+async def test_rejected_write_can_resume_without_reconciliation(tmp_path, has_callback, monkeypatch):
 	invocations = []
 
+	async def issue(args, ctx):
+		invocations.append(args)
+
 	class Plugin(CountPlugin):
-		def get_tools(self):
-			async def issue(args, ctx):
-				invocations.append(args)
-
-			return [
-				ToolDefinition(
-					name="issue",
-					execute=issue if has_callback else None,
-					parameters={
-						"type": "object",
-						"required": ["qty"],
-						"properties": {"qty": {"type": "integer"}},
-					},
-					display_name="测试工具",
-				)
-			]
-
 		def create_loop(self, runtime):
 			class Loop:
 				async def run(self, message, state):
@@ -563,8 +548,15 @@ async def test_rejected_write_can_resume_without_reconciliation(tmp_path, has_ca
 
 			return Loop()
 
+	tool = declared_tool(
+		"issue",
+		issue if has_callback else None,
+		parameters={"type": "object", "required": ["qty"], "properties": {"qty": {"type": "integer"}}},
+	)
+	monkeypatch.setattr(ToolPlugin, "get_tools", lambda _: [tool])
 	store = InMemoryCheckpointStore()
-	async with host(tmp_path, {"count": {"enabled": True}}, ScriptedModel([]), store, Plugin) as (_, agent):
+	config = {"count": {"enabled": True}, "tool_probe": {"enabled": True}}
+	async with host(tmp_path, config, ScriptedModel([]), store, Plugin) as (_, agent):
 		await collect(agent.stream_run("issue", options=RunOptions(run_id="r")))
 		assert all("unsettled_writes" not in checkpoint.state for checkpoint in await store.list_checkpoints("r"))
 		assert await agent.resume_run("r") == "restored"

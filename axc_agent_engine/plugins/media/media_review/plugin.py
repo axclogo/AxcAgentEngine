@@ -28,9 +28,10 @@ def review_plugin(reviewer: SemanticReviewer | None = None) -> Plugin:
 
 
 class MediaReviewPlugin(BasePlugin):
+	category = "capability"
 	manifest = load_manifest(Path(__file__).with_name("manifest.json"), "behavior")
 	services = (REVIEW,)
-	config_schema = config_schema(manifest.id, manifest.name, manifest.description, [])
+	config_schema = config_schema([])
 	tool_declarations = DECLARATIONS
 	capability_declarations = CAPABILITIES
 	supports_session_fork = False

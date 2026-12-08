@@ -75,6 +75,7 @@ class ProgramLoop:
 			if call["name"] not in visible:
 				raise ValueError(f"Tool {call['name']} is not exposed by this strategy")
 			call["name"] = runtime.tools.resolve_name(call["name"])
+			call["explanation"] = content
 			yield Event.tool_call(call["name"], call["id"], call["arguments"])
 		results = await runtime.execute_tools(calls)
 		runtime.append_tool_results(results)

@@ -11,7 +11,7 @@ from axc_agent_engine.bundles.default import create_runtime_kernel
 from axc_agent_engine.extensions.errors import SchemaError
 from axc_agent_engine.extensions.events import EventType
 from axc_agent_engine.extensions.execution import ExecutionConfig, ExecutionContext, ExecutionServices
-from axc_agent_engine.extensions.schema import LLMMessage, LLMResponse, LLMUsage, StepStatus, ToolDefinition
+from axc_agent_engine.extensions.schema import LLMMessage, LLMResponse, LLMUsage, StepStatus
 from axc_agent_engine.extensions.tool_output import ToolOutput
 from axc_agent_engine.plugins.general.reasoning.por.planning.observer import StepOutcome, observe_step
 from axc_agent_engine.plugins.general.reasoning.por.planning.planner import Plan, PlanStep, create_plan, validate_plan
@@ -31,6 +31,7 @@ from axc_agent_engine.plugins.runtime.model_runtime.caller import LLMCaller
 from axc_agent_engine.plugins.runtime.session_runtime.messages import MessageStore
 from axc_agent_engine.plugins.runtime.tool_runtime.tools.registry import ToolRegistry
 from tests.models import ObservationProvider, TextProvider
+from tests.tooling import declared_tool
 
 
 class TestCreatePlan:
@@ -407,7 +408,7 @@ class TestPORRunner:
 		ms = MessageStore()
 		reg = ToolRegistry()
 		reg.register(
-			ToolDefinition(
+			declared_tool(
 				name="noop", execute=noop, parameters={"type": "object", "properties": {}}, display_name="测试工具"
 			)
 		)
@@ -474,7 +475,7 @@ class TestPORRunner:
 		ms = MessageStore()
 		reg = ToolRegistry()
 		reg.register(
-			ToolDefinition(
+			declared_tool(
 				name="noop", execute=noop, parameters={"type": "object", "properties": {}}, display_name="测试工具"
 			)
 		)

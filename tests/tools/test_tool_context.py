@@ -63,6 +63,7 @@ class TestToolContext:
 			"tool_name",
 			"tool_call_id",
 			"interaction_channel",
+			"initiator",
 			"artifact_store",
 			"command_executor",
 		}

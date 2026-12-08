@@ -1,8 +1,10 @@
 {
   "schema_version": 1,
   "id": "model_runtime",
-  "name": "Model invocation",
-  "description": "Provides `MODEL_CALLER_FACTORY`, implementing model invocation, explicit retry/fallback policy, and lifecycle hooks. Model instances and credentials remain host-owned.",
+  "name": "模型调用",
+  "name_en": "Model invocation",
+  "description": "提供 MODEL_CALLER_FACTORY，实现模型调用、显式重试与回退策略及生命周期钩子；模型和凭据归宿主。",
+  "description_en": "Provide MODEL_CALLER_FACTORY for model invocation, explicit retry/fallback policy and lifecycle hooks; models and credentials remain host-owned.",
   "version": "0.1.0",
   "entrypoints": {
     "runtime": {

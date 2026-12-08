@@ -68,8 +68,8 @@ registry.register_plugin(BuiltinToolsPlugin)
 load = [tool.name for tool in registry.get_plugin_declaration("builtin_tools").tools if tool.loadable]
 ```
 
-上表是**潜在工具**清单，不能直接作为 load。`loadable=True` 的 17 项才可写入 load/defer；`tool_search.loadable=False`，仅 defer 非空时自动出现，条件见 `condition`。空 load 使用默认工具集；静态声明不代表当前权限允许调用。
-The list above contains potential tools, not a load list. Only the 17 entries with `loadable=True` may appear in load/defer. `tool_search` is automatic when defer is non-empty, as documented by `condition`. Empty load selects the defaults; declarations do not grant permissions.
+上表是**潜在工具**清单，不能直接作为 load。`loadable=True` 的 17 项才可写入 load/defer；`tool_search.loadable=False`，仅 defer 非空时自动出现，条件见结构化 `availability`。空 load 使用默认工具集；静态声明不代表当前权限允许调用。
+The list above contains potential tools, not a load list. Only the 17 entries with `loadable=True` may appear in load/defer. `tool_search` is automatic when defer is non-empty, as defined by its structured `availability`. Empty load selects the defaults; declarations do not grant permissions.
 
 实际注册工具为 load（为空时取默认集）加上 defer 中尚未注册的工具；defer 不必是 load 的子集。延迟项最初不发送模型 schema，tool_search 激活后才提供，调用后再次隐藏。即使全部工具都延迟，tool_search 仍可用于激活。宿主仍须提供对应资源与权限。
 Registered tools are the load list (or defaults when empty), plus deferred tools not already registered. Defer need not be a subset of load. Deferred schemas are initially hidden, become visible after tool_search activation, and hide again after invocation. Tool_search remains available when all tools are deferred. Required host resources and permissions still apply.

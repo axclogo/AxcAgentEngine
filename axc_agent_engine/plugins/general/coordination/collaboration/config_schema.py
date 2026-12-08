@@ -4,9 +4,6 @@ from axc_agent_engine.extensions.config_schema import PluginConfigField, config_
 from axc_agent_engine.plugin_support.schema_items import _string_item
 
 COLLABORATION_CONFIG_SCHEMA = config_schema(
-	"collaboration",
-	"Agent 协作",
-	"基于持久任务契约的 Agent 委派。",
 	[
 		PluginConfigField(
 			key="allowed_agents",
@@ -32,5 +29,4 @@ COLLABORATION_CONFIG_SCHEMA = config_schema(
 			default=True,
 		),
 	],
-	display_name_en="Collaboration",
 )

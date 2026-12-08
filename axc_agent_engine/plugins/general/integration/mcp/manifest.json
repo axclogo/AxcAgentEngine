@@ -2,7 +2,9 @@
   "schema_version": 1,
   "id": "mcp",
   "name": "MCP 工具",
-  "description": "Connect configured MCP servers and expose their allowed tools with local policy metadata.",
+  "name_en": "MCP tools",
+  "description": "连接配置的 MCP 服务器，并按本地策略暴露允许的工具。",
+  "description_en": "Connect configured MCP servers and expose their allowed tools with local policy metadata.",
   "version": "2.0.0",
   "entrypoints": {
     "behavior": {

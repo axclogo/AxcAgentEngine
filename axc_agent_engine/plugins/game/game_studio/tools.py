@@ -7,7 +7,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, create_model
 
 from axc_agent_engine.extensions.declarations import CapabilityDeclaration, ToolDeclaration
-from axc_agent_engine.extensions.schema import ToolDefinition
+from axc_agent_engine.extensions.schema import ToolDefinition, ToolExecution
 from axc_agent_engine.extensions.tool_output import ToolOutput
 from axc_agent_engine.kernel import ServiceKey
 from axc_agent_engine.plugins.game.godot.contracts import GODOT, GodotExport, GodotRun, GodotTest
@@ -161,13 +161,17 @@ CAPABILITIES = tuple(CapabilityDeclaration(f"game_studio_{risk}", risk) for risk
 DECLARATIONS = tuple(
 	ToolDeclaration(
 		name,
+		description,
 		name.replace("_", " "),
-		description=description,
+		description=f"Execute {name.replace('_', ' ')} through the host-owned game development service.",
+		parameters=model.model_json_schema(),
+		invocation="agent",
+		availability=None,
 		capability=f"game_studio_{risk}",
 		risk_level=risk,
 		produces_file_changes=risk != "safe",
 	)
-	for name, _, _, _, _, risk, description in BINDINGS
+	for name, _, _, model, _, risk, description in BINDINGS
 )
 
 
@@ -201,16 +205,13 @@ def execute_binding(service, method, model, wrapped):
 
 def tools(services):
 	return [
-		ToolDefinition(
-			name=item.name,
-			display_name=item.display_name,
-			description=item.description,
-			parameters=model.model_json_schema(),
-			execute=execute_binding(services[key], method, model, wrapped),
-			is_read_only=risk == "safe",
-			capability=item.capability,
-			risk_level=risk,
-			timeout=660,
+		ToolDefinition.from_declaration(
+			item,
+			ToolExecution(
+				execute=execute_binding(services[key], method, model, wrapped),
+				is_read_only=risk == "safe",
+				timeout=660,
+			),
 		)
 		for item, (_, key, method, model, wrapped, risk, _) in zip(DECLARATIONS, BINDINGS, strict=True)
 	]

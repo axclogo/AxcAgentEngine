@@ -11,12 +11,12 @@ import pytest
 from axc_agent_engine.adapters.storage.audit import InMemoryAuditSink
 from axc_agent_engine.extensions.base import BasePlugin
 from axc_agent_engine.extensions.execution import ExecutionConfig, ExecutionContext, ExecutionServices
-from axc_agent_engine.extensions.schema import ToolDefinition
 from axc_agent_engine.extensions.tool_output import ToolOutput
 from axc_agent_engine.host import AuditEventType
 from axc_agent_engine.plugins.runtime.tool_runtime.tools.registry import ToolRegistry
 from tests.manifests import behavior_manifest
 from tests.tool_host import host_tool_calls as execute_tool_calls
+from tests.tooling import declared_tool
 
 
 @pytest.mark.parametrize("phase", [AuditEventType.TOOL_CALL_STARTED, AuditEventType.TOOL_CALL_COMPLETED])
@@ -31,7 +31,7 @@ async def test_audit_timeout_is_not_reported_as_retryable_tool_timeout(phase):
 
 	execute = AsyncMock(return_value=ToolOutput.text("written"))
 	registry = ToolRegistry()
-	registry.register(ToolDefinition(name="write", execute=execute, is_read_only=False, display_name="写入"))
+	registry.register(declared_tool(name="write", execute=execute, is_read_only=False, display_name="写入"))
 	ctx = ExecutionContext(
 		config=ExecutionConfig(step_timeout=10),
 		services=ExecutionServices(audit_sink=SimpleNamespace(record=record)),
@@ -47,6 +47,7 @@ async def test_audit_timeout_is_not_reported_as_retryable_tool_timeout(phase):
 
 
 class HangingPostHookPlugin(BasePlugin):
+	category = "capability"
 	manifest = behavior_manifest("hanging_post_hook")
 
 	async def post_tool_call(self, exec_ctx, tool_name, arguments, result, duration_ms):
@@ -58,10 +59,11 @@ async def test_nested_hook_tool_call_preserves_outer_runtime_identity():
 	registry = ToolRegistry()
 	for name in ("outer", "inner"):
 		registry.register(
-			ToolDefinition(name=name, execute=AsyncMock(return_value=ToolOutput.text("ok")), display_name=name)
+			declared_tool(name=name, execute=AsyncMock(return_value=ToolOutput.text("ok")), display_name=name)
 		)
 
 	class NestedHook(BasePlugin):
+		category = "capability"
 		manifest = behavior_manifest("nestedhook")
 
 		async def post_tool_call(self, ctx, tool_name, arguments, result, duration_ms):
@@ -85,7 +87,7 @@ async def test_returned_write_is_settled_before_post_hook_timeout(is_error):
 		return ToolOutput.error("rejected") if is_error else ToolOutput.text("written")
 
 	registry = ToolRegistry()
-	registry.register(ToolDefinition(name="write", execute=write, is_read_only=False, display_name="测试工具"))
+	registry.register(declared_tool(name="write", execute=write, is_read_only=False, display_name="测试工具"))
 	ctx = ExecutionContext(config=ExecutionConfig(step_timeout=0.02))
 	settled = []
 	ctx.runtime.after_write = settled.append
@@ -102,7 +104,7 @@ async def test_step_timeout_bounds_entire_tool_orchestration():
 		return ToolOutput.text("ok")
 
 	registry = ToolRegistry()
-	registry.register(ToolDefinition(name="fast", execute=fast_tool, timeout=10, display_name="测试工具"))
+	registry.register(declared_tool(name="fast", execute=fast_tool, timeout=10, display_name="测试工具"))
 	audit = InMemoryAuditSink()
 	ctx = ExecutionContext(
 		config=ExecutionConfig(step_timeout=0.02),
@@ -137,7 +139,7 @@ async def test_task_wait_requested_timeout_extends_step_timeout():
 
 	registry = ToolRegistry()
 	registry.register(
-		ToolDefinition(
+		declared_tool(
 			name="wait_task",
 			execute=wait_task,
 			timeout=0,

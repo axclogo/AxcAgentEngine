@@ -5,9 +5,6 @@ from axc_agent_engine.extensions.config_schema import PluginConfigField, config_
 RETRIEVAL_MODES = ("WenSuo-BGE", "External-Embedding")
 
 KNOWLEDGE_CONFIG_SCHEMA = config_schema(
-	"knowledge",
-	"知识库",
-	"选择文索 BGE 或外部向量模型；宿主统一挂载 knowledge.index。",
 	[
 		PluginConfigField(
 			key="mode",
@@ -51,5 +48,4 @@ KNOWLEDGE_CONFIG_SCHEMA = config_schema(
 			default=False,
 		),
 	],
-	display_name_en="Knowledge",
 )

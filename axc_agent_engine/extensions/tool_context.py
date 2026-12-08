@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from axc_agent_engine.extensions.approval import ToolApproval
 from axc_agent_engine.extensions.interaction import InteractionChannel
@@ -26,6 +26,7 @@ class ToolContext:
 	tool_name: str = ""
 	tool_call_id: str = ""
 	interaction_channel: InteractionChannel | None = None
+	initiator: Literal["agent", "human"] = "agent"
 
 	@property
 	def artifact_store(self) -> ArtifactStore | None:
@@ -46,6 +47,7 @@ class ToolContext:
 			"tool_name": self.tool_name,
 			"tool_call_id": self.tool_call_id,
 			"interaction_channel": self.interaction_channel,
+			"initiator": self.initiator,
 			"artifact_store": self.artifact_store,
 			"command_executor": self.exec_ctx.services.command_executor
 			if self.exec_ctx and self.exec_ctx.services

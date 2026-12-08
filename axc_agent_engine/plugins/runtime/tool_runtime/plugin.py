@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+from axc_agent_engine.extensions.policy import CapabilityPolicyEvaluator
 from axc_agent_engine.extensions.runtime_services import (
 	TOOL_EXECUTOR,
 	TOOL_POLICY,
@@ -10,7 +11,6 @@ from axc_agent_engine.extensions.runtime_services import (
 )
 from axc_agent_engine.extensions.tool_call import TOOL_PREVIEW
 from axc_agent_engine.kernel import Plugin, Scope, load_manifest
-from axc_agent_engine.plugins.runtime.tool_runtime.capability_policy import CapabilityPolicyEvaluator
 from axc_agent_engine.plugins.runtime.tool_runtime.tools.orchestrator import execute_tool_calls
 from axc_agent_engine.plugins.runtime.tool_runtime.tools.policy import evaluate_tool_policy
 from axc_agent_engine.plugins.runtime.tool_runtime.tools.registry import ToolRegistry

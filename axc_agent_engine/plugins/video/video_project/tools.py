@@ -6,7 +6,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict
 
 from axc_agent_engine.extensions.declarations import CapabilityDeclaration, ToolDeclaration
-from axc_agent_engine.extensions.schema import ToolDefinition
+from axc_agent_engine.extensions.schema import ToolDefinition, ToolExecution
 from axc_agent_engine.extensions.tool_output import ToolOutput
 
 from .contracts import Project
@@ -41,34 +41,46 @@ class RestoreRequest(BaseModel):
 DECLARATIONS = (
 	ToolDeclaration(
 		"video_project_read",
-		"Read",
-		capability="video_project_read",
-		risk_level="safe",
-		description="读取固定版本或最新项目版本",
-		produces_file_changes=False,
+		"读取项目",
+		"Read project",
+		"video_project_read",
+		description="Read a fixed or latest project revision.",
+		parameters=ReadRequest.model_json_schema(),
+		invocation="agent",
+		availability=None,
 	),
 	ToolDeclaration(
 		"video_project_save",
-		"Save",
-		capability="video_project_write",
-		risk_level="moderate",
-		description="保存完整项目并校验预期版本，版本 0 表示新建",
+		"保存项目",
+		"Save project",
+		"video_project_write",
+		"moderate",
+		description="Save a complete project at an expected revision; revision zero creates a project.",
+		parameters=SaveRequest.model_json_schema(),
+		invocation="agent",
+		availability=None,
 		produces_file_changes=True,
 	),
 	ToolDeclaration(
 		"video_project_history",
-		"History",
-		capability="video_project_read",
-		risk_level="safe",
-		description="列出保留的项目版本号",
-		produces_file_changes=False,
+		"项目历史",
+		"Project history",
+		"video_project_read",
+		description="List retained project revision numbers.",
+		parameters=HistoryRequest.model_json_schema(),
+		invocation="agent",
+		availability=None,
 	),
 	ToolDeclaration(
 		"video_project_restore",
-		"Restore",
-		capability="video_project_write",
-		risk_level="moderate",
-		description="从历史版本追加新版本，不覆盖历史",
+		"恢复项目",
+		"Restore project",
+		"video_project_write",
+		"moderate",
+		description="Append a new revision from history without overwriting prior revisions.",
+		parameters=RestoreRequest.model_json_schema(),
+		invocation="agent",
+		availability=None,
 		produces_file_changes=True,
 	),
 ) + (STORYBOARD_DECLARATION,)
@@ -82,26 +94,21 @@ def tools(service):
 	async def read(arguments, context):
 		request = ReadRequest.model_validate(arguments)
 		result = service.read(request.project_id, request.revision)
-		payload = result.model_dump(mode="json")
-		return ToolOutput(content=payload, content_type="json")
+		return ToolOutput(content=result.model_dump(mode="json"), content_type="json")
 
 	async def save(arguments, context):
 		request = SaveRequest.model_validate(arguments)
 		result = service.save(request.project, request.expected_revision)
-		payload = result.model_dump(mode="json")
-		return ToolOutput(content=payload, content_type="json")
+		return ToolOutput(content=result.model_dump(mode="json"), content_type="json")
 
 	async def history(arguments, context):
 		request = HistoryRequest.model_validate(arguments)
-		result = service.history(request.project_id)
-		payload = list(result)
-		return ToolOutput(content=payload, content_type="json")
+		return ToolOutput(content=list(service.history(request.project_id)), content_type="json")
 
 	async def restore(arguments, context):
 		request = RestoreRequest.model_validate(arguments)
 		result = service.restore(request.project_id, request.revision, request.expected_revision)
-		payload = result.model_dump(mode="json")
-		return ToolOutput(content=payload, content_type="json")
+		return ToolOutput(content=result.model_dump(mode="json"), content_type="json")
 
 	bindings: tuple[tuple[Callable[..., Any], type[BaseModel], bool], ...] = (
 		(read, ReadRequest, True),
@@ -110,16 +117,6 @@ def tools(service):
 		(restore, RestoreRequest, False),
 	)
 	return [
-		ToolDefinition(
-			name=declaration.name,
-			display_name=declaration.display_name,
-			description=declaration.description,
-			parameters=request.model_json_schema(),
-			execute=execute,
-			is_read_only=read,
-			capability=declaration.capability,
-			risk_level=declaration.risk_level,
-			timeout=360,
-		)
-		for declaration, (execute, request, read) in zip(DECLARATIONS[:4], bindings, strict=True)
+		ToolDefinition.from_declaration(declaration, ToolExecution(execute=execute, is_read_only=read, timeout=360))
+		for declaration, (execute, _, read) in zip(DECLARATIONS[:4], bindings, strict=True)
 	] + [storyboard_tool(service)]

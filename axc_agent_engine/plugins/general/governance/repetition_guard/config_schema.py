@@ -4,9 +4,6 @@ from axc_agent_engine.extensions.config_schema import PluginConfigField, config_
 from axc_agent_engine.plugin_support.schema_items import _object_item, _string_item
 
 REPETITION_GUARD_CONFIG_SCHEMA = config_schema(
-	"repetition_guard",
-	"重复防护",
-	"检测重复工具调用、重复回复和重复工具结果。",
 	[
 		PluginConfigField(
 			key="rules",
@@ -75,5 +72,4 @@ REPETITION_GUARD_CONFIG_SCHEMA = config_schema(
 			default={},
 		),
 	],
-	display_name_en="Repetition guard",
 )

@@ -4,9 +4,6 @@ from axc_agent_engine.extensions.config_schema import PluginConfigField, config_
 from axc_agent_engine.plugin_support.schema_items import _string_item
 
 BUILTIN_TOOLS_CONFIG_SCHEMA = config_schema(
-	"builtin_tools",
-	"内置工具",
-	"声明内置工具加载列表和延迟加载列表。",
 	[
 		PluginConfigField(
 			key="diff_max_bytes",
@@ -34,5 +31,4 @@ BUILTIN_TOOLS_CONFIG_SCHEMA = config_schema(
 			default=[],
 		),
 	],
-	display_name_en="Builtin tools",
 )

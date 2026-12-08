@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from pydantic import BaseModel, Field
 
 from axc_agent_engine.extensions.constants import DEFAULT_MAX_PARALLEL_TOOL_CALLS
+from axc_agent_engine.extensions.declarations import ToolDeclaration
 from axc_agent_engine.extensions.errors import InvalidArgumentError
 
 if TYPE_CHECKING:
@@ -64,12 +65,9 @@ class Capability(StrEnum):
 
 
 @dataclass
-class ToolDefinition:
-	"""Tool definition with capability and risk metadata. 带能力与风险元数据的类型化工具定义。"""
+class ToolExecution:
+	"""Execution-only tool inputs; presentation belongs to ToolDeclaration. 工具执行输入，展示信息由工具声明负责。"""
 
-	name: str
-	description: str = ""
-	parameters: dict[str, Any] = field(default_factory=lambda: {"type": "object", "properties": {}})
 	execute: Callable[..., Awaitable["ToolOutput"]] | None = None
 	preview: Callable[..., Awaitable["ToolOutput"]] | None = None
 	on_call: Callable[[dict[str, Any]], Awaitable[None]] | None = None
@@ -81,12 +79,70 @@ class ToolDefinition:
 	timeout: float | None = 120
 	orchestration_timeout: Callable[[dict[str, Any]], float] | None = None
 	deferred: bool = False
-	capability: str = ""  # Capability 枚举值；空字符串表示不限制
-	risk_level: str = "safe"  # RiskLevel 枚举值
-	display_name: str = ""  # Human-readable tool label. 中文工具显示名。
+
+
+@dataclass
+class ToolDefinition:
+	"""Execution policy over one immutable tool declaration. 单份工具声明之上的执行策略。"""
+
+	declaration: ToolDeclaration
+	execute: Callable[..., Awaitable["ToolOutput"]] | None = None
+	preview: Callable[..., Awaitable["ToolOutput"]] | None = None
+	on_call: Callable[[dict[str, Any]], Awaitable[None]] | None = None
+	ends_run: bool = False
+	tracks_effects: bool = True
+	orchestrates_tools: bool = False
+	validate_arguments: Callable[[dict[str, Any]], Awaitable[None]] | None = None
+	is_read_only: bool = False
+	timeout: float | None = 120
+	orchestration_timeout: Callable[[dict[str, Any]], float] | None = None
+	deferred: bool = False
 
 	def __post_init__(self) -> None:
-		self.parameters = deepcopy(self.parameters)
+		if not isinstance(self.declaration, ToolDeclaration):
+			raise InvalidArgumentError("ToolDefinition requires a ToolDeclaration")
+		self.declaration = deepcopy(self.declaration)
+
+	@property
+	def name(self) -> str:
+		return self.declaration.name
+
+	@property
+	def display_name(self) -> str:
+		return self.declaration.display_name
+
+	@property
+	def description(self) -> str:
+		return self.declaration.description
+
+	@property
+	def parameters(self) -> dict[str, Any]:
+		return self.declaration.parameters
+
+	@property
+	def capability(self) -> str:
+		return self.declaration.capability
+
+	@property
+	def risk_level(self) -> str:
+		return self.declaration.risk_level
+
+	@classmethod
+	def from_declaration(cls, declaration: ToolDeclaration, execution: ToolExecution) -> "ToolDefinition":
+		return cls(
+			declaration=declaration,
+			execute=execution.execute,
+			preview=execution.preview,
+			on_call=execution.on_call,
+			ends_run=execution.ends_run,
+			tracks_effects=execution.tracks_effects,
+			orchestrates_tools=execution.orchestrates_tools,
+			validate_arguments=execution.validate_arguments,
+			is_read_only=execution.is_read_only,
+			timeout=execution.timeout,
+			orchestration_timeout=execution.orchestration_timeout,
+			deferred=execution.deferred,
+		)
 
 	def to_openai_schema(self) -> dict[str, Any]:
 		"""Return a function schema for compatible chat APIs. 返回兼容聊天 API 使用的函数调用 schema。"""

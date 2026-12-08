@@ -177,7 +177,7 @@ async def test_react_uses_replaced_tool_executor(mock_llm):
 		kernel=kernel,
 	)
 	assert await agent.run("run remote") == "done"
-	assert calls == [{"id": "call", "name": "remote", "arguments": {}}]
+	assert calls == [{"id": "call", "name": "remote", "arguments": {}, "explanation": ""}]
 	await agent.close()
 	await kernel.close()
 	await baseline.close()
@@ -202,9 +202,10 @@ _RECORD = ServiceKey[list[str]]("test.record")
 
 
 class _ConsumerPlugin(BasePlugin):
+	category = "capability"
 	manifest = behavior_manifest("consumer", requires=(_RECORD,))
 	services = (_RECORD,)
-	config_schema = config_schema("consumer", "Consumer", "Consumes a service.", [])
+	config_schema = config_schema([])
 
 	def initialize(self, config, plugin_ctx):
 		super().initialize(config, plugin_ctx)

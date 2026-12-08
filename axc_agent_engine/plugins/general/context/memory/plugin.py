@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 from axc_agent_engine.extensions.base import BasePlugin
 from axc_agent_engine.extensions.errors import ConfigError, LLMError, NotFoundError
 from axc_agent_engine.extensions.model_calls import AUXILIARY_MODEL, auxiliary_text
-from axc_agent_engine.extensions.schema import ToolDefinition
+from axc_agent_engine.extensions.schema import ToolDefinition, ToolExecution
 from axc_agent_engine.kernel import load_manifest
 from axc_agent_engine.plugin_support.common import bounded_int
 from axc_agent_engine.plugins.general.context.memory._support.service import (
@@ -25,11 +25,7 @@ from axc_agent_engine.plugins.general.context.memory._support.service import (
 	parse_facts_response,
 )
 from axc_agent_engine.plugins.general.context.memory.config_schema import MEMORY_CONFIG_SCHEMA
-from axc_agent_engine.plugins.general.context.memory.declarations import (
-	CAPABILITY_DECLARATIONS,
-	TOOL_DECLARATIONS,
-	TOOL_DESCRIPTIONS,
-)
+from axc_agent_engine.plugins.general.context.memory.declarations import CAPABILITY_DECLARATIONS, TOOL_DECLARATIONS
 
 if TYPE_CHECKING:
 	from axc_agent_engine.extensions.context import PluginContext
@@ -196,6 +192,7 @@ class MemoryExtractionService:
 class MemoryPlugin(BasePlugin):
 	"""Persist scoped memory through the host KVStore. 通过宿主 KVStore 持久化作用域记忆。"""
 
+	category = "capability"
 	manifest = load_manifest(Path(__file__).with_name("manifest.json"), entrypoint="behavior")
 	services = (AUXILIARY_MODEL,)
 	priority = 20
@@ -287,158 +284,34 @@ class MemoryPlugin(BasePlugin):
 		]
 
 	def _memory_add_definition(self) -> ToolDefinition:
-		return ToolDefinition(
-			name="memory_add",
-			display_name="添加记忆",
-			description=TOOL_DESCRIPTIONS["memory_add"],
-			parameters={
-				"type": "object",
-				"properties": {
-					"content": {"type": "string", "description": "要记忆的内容"},
-					"importance": {
-						"type": "number",
-						"description": "重要程度 0.0-1.0",
-						"minimum": 0,
-						"maximum": 1,
-						"default": 0.7,
-					},
-					"layer": {
-						"type": "string",
-						"description": "记忆层级",
-						"enum": [item.value for item in MemoryLayer],
-						"default": MemoryLayer.SEMANTIC.value,
-					},
-					"fact_type": {"type": "string", "description": "事实类型", "default": "fact"},
-				},
-				"required": ["content"],
-			},
-			is_read_only=False,
-			capability="memory_write",
-			risk_level="moderate",
-			execute=self._tool_memory_add,
-		)
+		return self._tool_definition("memory_add", ToolExecution(is_read_only=False, execute=self._tool_memory_add))
 
 	def _memory_add_fact_definition(self) -> ToolDefinition:
-		return ToolDefinition(
-			name="memory_add_fact",
-			display_name="添加事实记忆",
-			description=TOOL_DESCRIPTIONS["memory_add_fact"],
-			parameters={
-				"type": "object",
-				"properties": {
-					"content": {"type": "string", "description": "事实内容"},
-					"importance": {
-						"type": "number",
-						"description": "重要程度 0.0-1.0",
-						"minimum": 0,
-						"maximum": 1,
-						"default": 0.7,
-					},
-					"fact_type": {"type": "string", "description": "事实类型", "default": "fact"},
-				},
-				"required": ["content"],
-			},
-			is_read_only=False,
-			capability="memory_write",
-			risk_level="moderate",
-			execute=self._tool_memory_add_fact,
+		return self._tool_definition(
+			"memory_add_fact", ToolExecution(is_read_only=False, execute=self._tool_memory_add_fact)
 		)
 
 	def _memory_add_lesson_definition(self) -> ToolDefinition:
-		return ToolDefinition(
-			name="memory_add_lesson",
-			display_name="添加经验记忆",
-			description=TOOL_DESCRIPTIONS["memory_add_lesson"],
-			parameters={
-				"type": "object",
-				"properties": {
-					"content": {"type": "string", "description": "经验教训内容"},
-					"importance": {
-						"type": "number",
-						"description": "重要程度 0.0-1.0",
-						"minimum": 0,
-						"maximum": 1,
-						"default": 0.9,
-					},
-				},
-				"required": ["content"],
-			},
-			is_read_only=False,
-			capability="memory_write",
-			risk_level="moderate",
-			execute=self._tool_memory_add_lesson,
+		return self._tool_definition(
+			"memory_add_lesson", ToolExecution(is_read_only=False, execute=self._tool_memory_add_lesson)
 		)
 
 	def _memory_search_definition(self) -> ToolDefinition:
-		return ToolDefinition(
-			name="memory_search",
-			display_name="搜索记忆",
-			description=TOOL_DESCRIPTIONS["memory_search"],
-			parameters={
-				"type": "object",
-				"properties": {
-					"query": {"type": "string", "description": "搜索主题"},
-					"layer": {"type": "string", "enum": [item.value for item in MemoryLayer]},
-					"top_k": {"type": "integer", "default": 5},
-				},
-			},
-			is_read_only=True,
-			capability="memory_read",
-			risk_level="safe",
-			execute=self._tool_memory_search,
+		return self._tool_definition(
+			"memory_search", ToolExecution(is_read_only=True, execute=self._tool_memory_search)
 		)
 
 	def _memory_list_definition(self) -> ToolDefinition:
-		return ToolDefinition(
-			name="memory_list",
-			display_name="列出记忆",
-			description=TOOL_DESCRIPTIONS["memory_list"],
-			parameters={
-				"type": "object",
-				"properties": {
-					"layer": {"type": "string", "enum": [item.value for item in MemoryLayer]},
-					"limit": {"type": "integer", "default": 20},
-				},
-			},
-			is_read_only=True,
-			capability="memory_read",
-			risk_level="safe",
-			execute=self._tool_memory_list,
-		)
+		return self._tool_definition("memory_list", ToolExecution(is_read_only=True, execute=self._tool_memory_list))
 
 	def _memory_delete_definition(self) -> ToolDefinition:
-		return ToolDefinition(
-			name="memory_delete",
-			display_name="删除记忆",
-			description=TOOL_DESCRIPTIONS["memory_delete"],
-			parameters={
-				"type": "object",
-				"properties": {
-					"id": {"type": "string", "description": "记忆 ID"},
-				},
-				"required": ["id"],
-			},
-			is_read_only=False,
-			capability="memory_delete",
-			risk_level="dangerous",
-			execute=self._tool_memory_delete,
+		return self._tool_definition(
+			"memory_delete", ToolExecution(is_read_only=False, execute=self._tool_memory_delete)
 		)
 
 	def _memory_export_definition(self) -> ToolDefinition:
-		return ToolDefinition(
-			name="memory_export",
-			display_name="导出记忆",
-			description=TOOL_DESCRIPTIONS["memory_export"],
-			parameters={
-				"type": "object",
-				"properties": {
-					"layer": {"type": "string", "enum": [item.value for item in MemoryLayer]},
-				},
-			},
-			is_read_only=True,
-			capability="memory_read",
-			risk_level="safe",
-			execute=self._tool_memory_export,
+		return self._tool_definition(
+			"memory_export", ToolExecution(is_read_only=True, execute=self._tool_memory_export)
 		)
 
 	async def _tool_memory_add(self, args: dict, context: dict):

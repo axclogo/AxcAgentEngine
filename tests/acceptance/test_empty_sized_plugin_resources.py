@@ -1,11 +1,11 @@
 """Explicit empty plugin resources remain present. 显式注入的空插件资源仍然存在。"""
 
 from collections import deque
-from typing import ClassVar
 
 import pytest
 
 from axc_agent_engine.extensions.base import BasePlugin
+from axc_agent_engine.extensions.config_schema import config_schema
 from axc_agent_engine.extensions.execution import ExecutionConfig, ExecutionContext, ExecutionServices
 from axc_agent_engine.extensions.runtime_services import MODEL_CALLER_FACTORY
 from axc_agent_engine.host import AgentModels, EventType, LLMStreamChunk, PluginRegistry, ReActPlugin, create_host
@@ -87,8 +87,10 @@ class SizedStateFactory:
 
 
 class StatefulPlugin(BasePlugin):
+	category = "capability"
 	manifest = behavior_manifest("sized_state")
-	config_schema: ClassVar = {"type": "object", "properties": {"enabled": {"type": "boolean"}}}
+	config_schema = config_schema([])
+	required_resources = ("state_factory",)
 
 	def initialize(self, config, context):
 		self.factory = context.resources.require("state_factory")

@@ -6,7 +6,6 @@ import pytest
 
 from axc_agent_engine.extensions.base import BasePlugin
 from axc_agent_engine.extensions.execution import ExecutionConfig, ExecutionContext
-from axc_agent_engine.extensions.schema import ToolDefinition
 from axc_agent_engine.extensions.tool import tool
 from axc_agent_engine.extensions.tool_names import ToolNameMappingConfig
 from axc_agent_engine.extensions.tool_output import ToolOutput
@@ -74,7 +73,7 @@ class TestParseArguments:
 class TestToolRegistry:
 	def test_register_and_get(self):
 		reg = ToolRegistry()
-		td = ToolDefinition(name="test", description="desc", display_name="测试工具")
+		td = declared_tool(name="test", description="desc", display_name="测试工具")
 		reg.register(td)
 		assert reg.get("test") is td
 		assert reg.count == 1
@@ -88,8 +87,8 @@ class TestToolRegistry:
 		reg = ToolRegistry()
 		reg.register_many(
 			[
-				ToolDefinition(name="a", display_name="测试工具"),
-				ToolDefinition(name="b", display_name="测试工具"),
+				declared_tool(name="a", display_name="测试工具"),
+				declared_tool(name="b", display_name="测试工具"),
 			]
 		)
 		assert reg.count == 2
@@ -100,57 +99,59 @@ class TestToolRegistry:
 
 	def test_has(self):
 		reg = ToolRegistry()
-		reg.register(ToolDefinition(name="x", display_name="测试工具"))
+		reg.register(declared_tool(name="x", display_name="测试工具"))
 		assert reg.has("x") is True
 		assert reg.has("y") is False
 
 	def test_clear(self):
 		reg = ToolRegistry()
-		reg.register(ToolDefinition(name="x", display_name="测试工具"))
+		reg.register(declared_tool(name="x", display_name="测试工具"))
 		reg.clear()
 		assert reg.count == 0
 
 	def test_openai_schemas_excludes_deferred(self):
 		reg = ToolRegistry()
-		reg.register(ToolDefinition(name="normal", description="n", display_name="测试工具"))
-		reg.register(ToolDefinition(name="deferred", description="d", deferred=True, display_name="测试工具"))
+		reg.register(declared_tool(name="normal", description="n", display_name="测试工具"))
+		reg.register(declared_tool(name="deferred", description="d", deferred=True, display_name="测试工具"))
 		schemas = reg.get_openai_schemas()
 		assert len(schemas) == 1
 		assert schemas[0]["function"]["name"] == "normal"
 
 	def test_openai_schemas_sorted(self):
 		reg = ToolRegistry()
-		reg.register(ToolDefinition(name="z_tool", display_name="测试工具"))
-		reg.register(ToolDefinition(name="a_tool", display_name="测试工具"))
+		reg.register(declared_tool(name="z_tool", display_name="测试工具"))
+		reg.register(declared_tool(name="a_tool", display_name="测试工具"))
 		schemas = reg.get_openai_schemas()
 		assert schemas[0]["function"]["name"] == "a_tool"
 
 	def test_empty_name_is_rejected(self):
 		reg = ToolRegistry()
+		invalid = declared_tool(name="invalid", display_name="测试工具")
+		object.__setattr__(invalid.declaration, "name", "")
 		with pytest.raises(SchemaError, match="non-empty name"):
-			reg.register(ToolDefinition(name="", display_name="测试工具"))
+			reg.register(invalid)
 		assert reg.count == 0
 
 	def test_openai_schema_uses_model_safe_alias(self):
 		reg = ToolRegistry()
-		reg.register(ToolDefinition(name="mcp.github.search_repo", display_name="测试工具"))
+		reg.register(declared_tool(name="mcp.github.search_repo", display_name="测试工具"))
 		schemas = reg.get_openai_schemas()
 		assert schemas[0]["function"]["name"] == "mcp_github_search_repo"
 		assert reg.resolve_name("mcp_github_search_repo") == "mcp.github.search_repo"
 
 	def test_alias_collision_gets_hash_suffix(self):
 		reg = ToolRegistry()
-		reg.register(ToolDefinition(name="a.b", display_name="测试工具"))
-		reg.register(ToolDefinition(name="a/b", display_name="测试工具"))
+		reg.register(declared_tool(name="a.b", display_name="测试工具"))
+		reg.register(declared_tool(name="a/b", display_name="测试工具"))
 		names = [s["function"]["name"] for s in reg.get_openai_schemas()]
 		assert len(set(names)) == 2
 		assert "a_b" in names
 
 	def test_late_registration_records_source_and_schema_version(self):
 		reg = ToolRegistry()
-		reg.register(ToolDefinition(name="initial", display_name="测试工具"))
+		reg.register(declared_tool(name="initial", display_name="测试工具"))
 		reg.freeze()
-		reg.register_late(ToolDefinition(name="late", display_name="测试工具"), plugin_name="mcp", reason="discovery")
+		reg.register_late(declared_tool(name="late", display_name="测试工具"), plugin_name="mcp", reason="discovery")
 		log = reg.registration_log()
 		assert reg.schema_version == 2
 		assert log[-1]["name"] == "late"
@@ -162,9 +163,9 @@ class TestToolRegistry:
 		reg = ToolRegistry()
 		reg.freeze()
 		with pytest.raises(RuntimeError, match="frozen"):
-			reg.register(ToolDefinition(name="initial", display_name="测试工具"))
+			reg.register(declared_tool(name="initial", display_name="测试工具"))
 		reg.register_late_many(
-			[ToolDefinition(name="a", display_name="测试工具"), ToolDefinition(name="b", display_name="测试工具")],
+			[declared_tool(name="a", display_name="测试工具"), declared_tool(name="b", display_name="测试工具")],
 			plugin_name="",
 			reason="late",
 		)
@@ -175,7 +176,7 @@ class TestToolRegistry:
 
 	def test_clear_resets_schema_version_and_registration_log(self):
 		reg = ToolRegistry()
-		reg.register(ToolDefinition(name="x", display_name="测试工具"))
+		reg.register(declared_tool(name="x", display_name="测试工具"))
 		assert reg.schema_version == 1
 		reg.clear()
 		assert reg.schema_version == 0
@@ -206,7 +207,7 @@ class TestToolExecutor:
 		async def fn(args, ctx):
 			return ToolOutput.text(f"got {args['x']}")
 
-		td = ToolDefinition(name="test", execute=fn, display_name="测试工具")
+		td = declared_tool(name="test", execute=fn, display_name="测试工具")
 		result = await execute_tool(td, {"x": "hello"}, "id1")
 		assert result.success is True
 		assert result.output.content == "got hello"
@@ -214,7 +215,7 @@ class TestToolExecutor:
 
 	@pytest.mark.asyncio
 	async def test_execute_no_execute_fn(self):
-		td = ToolDefinition(name="test", display_name="测试工具")
+		td = declared_tool(name="test", display_name="测试工具")
 		result = await execute_tool(td, {}, "id1")
 		assert result.success is False
 		assert "execute" in result.error.lower()
@@ -225,7 +226,7 @@ class TestToolExecutor:
 			await asyncio.sleep(10)
 			return ToolOutput.text("done")
 
-		td = ToolDefinition(name="slow", execute=slow, timeout=0.1, display_name="测试工具")
+		td = declared_tool(name="slow", execute=slow, timeout=0.1, display_name="测试工具")
 		result = await execute_tool(td, {}, "id1")
 		assert result.success is False
 		assert "timeout" in result.error.lower()
@@ -236,7 +237,7 @@ class TestToolExecutor:
 			await asyncio.sleep(0.02)
 			return ToolOutput.text("done")
 
-		td = ToolDefinition(name="slow", execute=slow, timeout=0, display_name="测试工具")
+		td = declared_tool(name="slow", execute=slow, timeout=0, display_name="测试工具")
 		result = await asyncio.wait_for(execute_tool(td, {}, "id1"), timeout=0.2)
 		assert result.success is True
 		assert result.output.content == "done"
@@ -247,7 +248,7 @@ class TestToolExecutor:
 			await asyncio.sleep(0.02)
 			return ToolOutput.text("done")
 
-		td = ToolDefinition(name="slow", execute=slow, timeout=None, display_name="测试工具")
+		td = declared_tool(name="slow", execute=slow, timeout=None, display_name="测试工具")
 		result = await asyncio.wait_for(execute_tool(td, {}, "id1"), timeout=0.2)
 		assert result.success is True
 		assert result.output.content == "done"
@@ -257,7 +258,7 @@ class TestToolExecutor:
 		async def bad(args, ctx):
 			raise ValueError("oops")
 
-		td = ToolDefinition(name="bad", execute=bad, display_name="测试工具")
+		td = declared_tool(name="bad", execute=bad, display_name="测试工具")
 		with pytest.raises(ValueError, match="oops"):
 			await execute_tool(td, {}, "id1")
 
@@ -267,7 +268,7 @@ class TestToolExecutor:
 			return ToolOutput.text("ok")
 
 		arguments = {"nested": {"value": "original"}}
-		td = ToolDefinition(name="test", execute=fn, display_name="测试工具")
+		td = declared_tool(name="test", execute=fn, display_name="测试工具")
 		result = await execute_tool(td, arguments, "id1")
 
 		arguments["nested"]["value"] = "mutated"
@@ -281,7 +282,7 @@ class TestToolExecutor:
 		async def invalid_tool(args, ctx):
 			return "plain string"
 
-		td = ToolDefinition(name="invalid_tool", execute=invalid_tool, display_name="测试工具")
+		td = declared_tool(name="invalid_tool", execute=invalid_tool, display_name="测试工具")
 		with pytest.raises(TypeError, match="必须返回 ToolOutput"):
 			await execute_tool(td, {}, "id1")
 
@@ -296,7 +297,7 @@ class TestToolExecutor:
 				return ToolOutput.error("connection refused")
 			return ToolOutput.text("ok")
 
-		td = ToolDefinition(name="flaky", execute=flaky, is_read_only=True, display_name="测试工具")
+		td = declared_tool(name="flaky", execute=flaky, is_read_only=True, display_name="测试工具")
 		result = await execute_tool(td, {}, "id1")
 		assert result.success is True
 		assert call_count == 2
@@ -310,7 +311,7 @@ class TestToolExecutor:
 			call_count += 1
 			raise PermissionError("forbidden")
 
-		td = ToolDefinition(name="perm", execute=perm_fail, is_read_only=True, display_name="测试工具")
+		td = declared_tool(name="perm", execute=perm_fail, is_read_only=True, display_name="测试工具")
 		with pytest.raises(PermissionError, match="forbidden"):
 			await execute_tool(td, {}, "id1")
 		assert call_count == 1
@@ -322,7 +323,7 @@ class TestToolExecutor:
 		async def err_tool(args, ctx):
 			return ToolOutput.error("something went wrong")
 
-		td = ToolDefinition(name="err", execute=err_tool, display_name="测试工具")
+		td = declared_tool(name="err", execute=err_tool, display_name="测试工具")
 		result = await execute_tool(td, {}, "id1")
 		assert result.success is False
 		assert "something went wrong" in result.error
@@ -389,6 +390,7 @@ class TestOrchestrator:
 	@pytest.mark.asyncio
 	async def test_plugin_rejection(self, tool_registry):
 		class RejectPlugin(BasePlugin):
+			category = "capability"
 			manifest = behavior_manifest("reject")
 
 			async def pre_tool_call(self, ctx, name, args):
@@ -453,10 +455,10 @@ class TestToolDecorator:
 
 def test_attempt_registry_isolates_tools_but_observes_late_plugin_registration():
 	base = ToolRegistry()
-	base.register(ToolDefinition(name="initial", display_name="Initial"))
-	run = base.for_run([ToolDefinition(name="submit_task_result", display_name="Submit")])
-	other = base.for_run([ToolDefinition(name="submit_task_result", display_name="Other")])
-	base.register_late(ToolDefinition(name="late", display_name="Late", description="Late plugin tool"))
+	base.register(declared_tool(name="initial", display_name="Initial"))
+	run = base.for_run([declared_tool(name="submit_task_result", display_name="Submit")])
+	other = base.for_run([declared_tool(name="submit_task_result", display_name="Other")])
+	base.register_late(declared_tool(name="late", display_name="Late", description="Late plugin tool"))
 	assert run.has("late") and run.get("late") is base.get("late")
 	assert len(run.get_all()) == 3 and run.count == 3
 	assert run.schema_version == base.schema_version + 1
@@ -466,10 +468,11 @@ def test_attempt_registry_isolates_tools_but_observes_late_plugin_registration()
 	assert not base.has("submit_task_result")
 	assert {item["function"]["name"] for item in run.get_openai_schemas()} == {"initial", "late", "submit_task_result"}
 	with pytest.raises(ValueError, match="already registered"):
-		base.for_run([ToolDefinition(name="late", display_name="Collision")])
-	base.register_late(ToolDefinition(name="submit_task_result", display_name="Collision"))
+		base.for_run([declared_tool(name="late", display_name="Collision")])
+	base.register_late(declared_tool(name="submit_task_result", display_name="Collision"))
 	with pytest.raises(ValueError, match="Reserved task tools"):
 		run.get_openai_schemas()
 
 
 from axc_agent_engine.extensions.errors import SchemaError
+from tests.tooling import declared_tool

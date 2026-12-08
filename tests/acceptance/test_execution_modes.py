@@ -243,16 +243,17 @@ def test_five_plugins_have_distinct_published_descriptions():
 
 	plugins = (ReActPlugin, PORPlugin, EOPlugin, CodeActPlugin, PTCPlugin)
 	assert len({p.name for p in plugins}) == 5
-	assert all("Suitable" in p.description and "Focus" in p.description for p in plugins)
+	assert all("适合" in p.description and "侧重" in p.description for p in plugins)
 
 
 async def test_default_registry_exposes_exactly_five_mode_descriptions():
 	host = create_host()
 	try:
-		schemas = host.plugin_registry.list_plugin_config_schemas()
-		assert set(schemas) == {"react", "por", "eo", "codeact", "ptc"}
-		assert {schema.display_name for schema in schemas.values()} == {"ReAct", "POR", "EO", "CodeAct", "PTC"}
-		assert all("Suitable" in schema.description and "侧重" in schema.description for schema in schemas.values())
+		registry = host.plugin_registry
+		assert set(registry.list_plugin_ids()) == {"react", "por", "eo", "codeact", "ptc"}
+		manifests = [registry.get_plugin_manifest(name) for name in registry.list_plugin_ids()]
+		assert {manifest.name_en for manifest in manifests} == {"ReAct", "POR", "EO", "CodeAct", "PTC"}
+		assert all("适合" in manifest.description and "侧重" in manifest.description for manifest in manifests)
 	finally:
 		await host.close()
 

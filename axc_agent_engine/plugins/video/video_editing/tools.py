@@ -6,7 +6,7 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 from axc_agent_engine.extensions.declarations import ToolDeclaration
-from axc_agent_engine.extensions.schema import ToolDefinition
+from axc_agent_engine.extensions.schema import ToolDefinition, ToolExecution
 from axc_agent_engine.extensions.tool_output import ToolOutput
 from axc_agent_engine.plugins.video.video_project.contracts import Document, EditCommand, editing_protocol
 
@@ -20,21 +20,49 @@ class HistoryRequest(StateRequest):
 	limit: int = Field(default=100, ge=1, le=1000, strict=True)
 
 
-DECLARATIONS = tuple(
+DECLARATIONS = (
 	ToolDeclaration(
-		name,
-		label,
-		capability="video_project_read" if read else "video_project_write",
-		risk_level="safe" if read else "moderate",
-		description=description,
-		produces_file_changes=not read,
-	)
-	for name, label, description, read in (
-		("video_editing_protocol", "Protocol", "读取编辑协议、JSON Schema、时间单位和撤销策略", True),
-		("video_editing_state", "Editing state", "读取最新项目版本及共享撤销/重做目标", True),
-		("video_editing_history", "Editing history", "按项目版本分页读取已提交编辑回执", True),
-		("video_editing_apply", "Edit", "原子提交 JSON Patch、撤销或重做；须携带命令 ID 和预期版本", False),
-	)
+		"video_editing_protocol",
+		"编辑协议",
+		"Editing protocol",
+		"video_project_read",
+		description="Read the editing protocol, JSON Schema, time units and undo policy.",
+		parameters=Document.model_json_schema(),
+		invocation="standalone",
+		availability=None,
+	),
+	ToolDeclaration(
+		"video_editing_state",
+		"编辑状态",
+		"Editing state",
+		"video_project_read",
+		description="Read the latest project revision and shared undo/redo targets.",
+		parameters=StateRequest.model_json_schema(),
+		invocation="standalone",
+		availability=None,
+	),
+	ToolDeclaration(
+		"video_editing_history",
+		"编辑历史",
+		"Editing history",
+		"video_project_read",
+		description="Read committed editing receipts paginated by project revision.",
+		parameters=HistoryRequest.model_json_schema(),
+		invocation="standalone",
+		availability=None,
+	),
+	ToolDeclaration(
+		"video_editing_apply",
+		"应用编辑",
+		"Apply edit",
+		"video_project_write",
+		"moderate",
+		description="Atomically submit a JSON Patch, undo or redo with a command ID and expected revision.",
+		parameters=EditCommand.model_json_schema(),
+		invocation="standalone",
+		availability=None,
+		produces_file_changes=True,
+	),
 )
 
 
@@ -63,15 +91,9 @@ def tools(service):
 		(apply, EditCommand),
 	)
 	return [
-		ToolDefinition(
-			name=declaration.name,
-			display_name=declaration.display_name,
-			description=declaration.description,
-			parameters=request.model_json_schema(),
-			execute=execute,
-			is_read_only=declaration.risk_level == "safe",
-			capability=declaration.capability,
-			risk_level=declaration.risk_level,
+		ToolDefinition.from_declaration(
+			declaration,
+			ToolExecution(execute=execute, is_read_only=declaration.risk_level == "safe"),
 		)
-		for declaration, (execute, request) in zip(DECLARATIONS, bindings, strict=True)
+		for declaration, (execute, _) in zip(DECLARATIONS, bindings, strict=True)
 	]

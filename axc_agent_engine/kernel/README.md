@@ -22,14 +22,16 @@ or its own services. Setup must return `None`. Missing services, cycles, duplica
 runtime types fail rather than selecting a fallback. Independent plugins retain composition order.
 
 Each package has one `manifest.json`. Multiple entrypoints may share the package metadata while declaring
-different runtime and behavior contracts. Names and descriptions are required; the kernel supplies no defaults.
+different runtime and behavior contracts. Chinese and English names and descriptions are required; the kernel supplies no defaults.
 
 ```json
 {
   "schema_version": 1,
   "id": "example_label",
-  "name": "Example label",
-  "description": "Publishes the label used by the example application.",
+  "name": "示例标签",
+  "name_en": "Example label",
+  "description": "向示例应用提供标签服务。",
+  "description_en": "Publishes the label used by the example application.",
   "version": "1.0.0",
   "entrypoints": {
     "runtime": {
@@ -58,7 +60,7 @@ await kernel.close()
 ```
 
 `PluginManifest.package_id` identifies the package; `id` identifies the selected entrypoint; `name`,
-`description`, `version`, `schema_version`, and `entrypoint` preserve its metadata. `dependencies`,
+`name_en`, `description`, `description_en`, `version`, `schema_version`, and `entrypoint` preserve its metadata. `dependencies`,
 `provides`, and `requires` are immutable ID tuples. Kernel activation and unloading use the entrypoint ID.
 Hard `dependencies` refer to plugin IDs in the same kernel. Prefer interface `requires` when implementations
 should be replaceable; these resolve through the scope and may come from a parent. The `services` tuple binds

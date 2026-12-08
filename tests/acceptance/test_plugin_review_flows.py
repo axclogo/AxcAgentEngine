@@ -1,14 +1,15 @@
 """Reasoning-review regressions through public hosts. 经公开宿主复现源码推理审查发现的问题。"""
 
 import asyncio
-from typing import ClassVar
 
 import pytest
 import yaml
 
 from axc_agent_engine.extensions.base import BasePlugin
+from axc_agent_engine.extensions.config_schema import config_schema
+from axc_agent_engine.extensions.declarations import ToolDeclaration
 from axc_agent_engine.extensions.errors import ProviderContractError, ProviderError
-from axc_agent_engine.extensions.schema import ToolDefinition
+from axc_agent_engine.extensions.schema import ToolDefinition, ToolExecution
 from axc_agent_engine.extensions.tool_output import ToolOutput
 from axc_agent_engine.host import (
 	AgentModels,
@@ -33,20 +34,29 @@ from tests.manifests import behavior_manifest
 
 
 class ReviewTool(BasePlugin):
+	category = "capability"
 	manifest = behavior_manifest("review_tool")
-	config_schema: ClassVar = {"type": "object", "properties": {"enabled": {"type": "boolean"}}}
+	config_schema = config_schema([])
+	required_resources = ("review.execute",)
+	tool_declarations = (
+		ToolDeclaration(
+			"review_read",
+			"Review read",
+			"Review read",
+			description="Read review evidence.",
+			parameters={"type": "object", "properties": {"kind": {"type": "string"}}},
+			invocation="agent",
+			availability=None,
+		),
+	)
 
 	def initialize(self, config, context):
 		self.execute = context.resources.require("review.execute")
 
 	def get_tools(self):
 		return [
-			ToolDefinition(
-				"review_read",
-				display_name="Review read",
-				execute=self.execute,
-				is_read_only=True,
-				parameters={"type": "object", "properties": {"kind": {"type": "string"}}},
+			ToolDefinition.from_declaration(
+				self.tool_declarations[0], ToolExecution(execute=self.execute, is_read_only=True)
 			)
 		]
 

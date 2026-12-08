@@ -56,6 +56,7 @@ DEFAULT_DURABLE_CAPABILITIES = {"agent_call", "knowledge_search"}
 class CompressPlugin(BasePlugin):
 	"""Context management plugin exposed under the historical name compress. 以 compress 名称提供的上下文管理插件。"""
 
+	category = "capability"
 	manifest = load_manifest(Path(__file__).with_name("manifest.json"), entrypoint="behavior")
 	services = (AUXILIARY_MODEL,)
 	priority = 80
@@ -64,6 +65,15 @@ class CompressPlugin(BasePlugin):
 	exclusive_host_operations = ("compact_session",)
 	tool_declarations = ()
 	capability_declarations = ()
+
+	@classmethod
+	def optional_resources_for(cls, config: dict) -> tuple[str, ...]:
+		names = []
+		if _nested(config, "recall", "enabled", True) and (name := _nested(config, "recall", "resource", "")):
+			names.append(name)
+		if _nested(config, "boundary", "enabled", True) and (name := _nested(config, "boundary", "resource", "")):
+			names.append(name)
+		return tuple(dict.fromkeys(names))
 
 	def initialize(self, config: dict, plugin_ctx: PluginContext) -> None:
 		super().initialize(config, plugin_ctx)

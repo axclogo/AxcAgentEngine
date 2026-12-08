@@ -6,12 +6,17 @@ from axc_agent_engine.adapters.storage.artifact_store import InMemoryArtifactSto
 from axc_agent_engine.adapters.storage.audit import InMemoryAuditSink
 from axc_agent_engine.extensions import PluginContext
 from axc_agent_engine.extensions.execution import ExecutionContext, ExecutionServices
+from axc_agent_engine.extensions.resources import ResourceRegistry
 from axc_agent_engine.host import GraphPlugin
 from axc_agent_engine.plugins.general.context.graph.audit import GraphAuditRecorder
 from axc_agent_engine.plugins.general.context.graph.host import GraphConfig, GraphService, InMemoryGraphStore
 from axc_agent_engine.plugins.general.context.graph.presenter import GraphPresenter
 from axc_agent_engine.plugins.general.context.graph.source_loader import GraphSourceAccess, GraphSourceLoader
 from axc_agent_engine.plugins.general.context.graph.tool_handlers import GraphToolHandlers
+
+
+def graph_context(resources):
+	return PluginContext(resources=ResourceRegistry(resources))
 
 
 def test_graph_store_upsert_and_search_relation():
@@ -47,7 +52,7 @@ def test_graph_entity_resolution_is_type_aware_and_alias_based():
 @pytest.mark.asyncio
 async def test_graph_plugin_exposes_write_tools():
 	plugin = GraphPlugin()
-	plugin.initialize({}, PluginContext(resources={"graph.store": InMemoryGraphStore()}))
+	plugin.initialize({}, graph_context({"graph.store": InMemoryGraphStore()}))
 	tools = {tool.name: tool for tool in plugin.get_tools()}
 	assert "graph_upsert_entity" in tools
 	assert "graph_upsert_relation" in tools
@@ -69,7 +74,7 @@ async def test_graph_plugin_uses_mounted_store_resource():
 	store = InMemoryGraphStore()
 	store.upsert_entity("Mounted", "concept")
 	plugin = GraphPlugin()
-	plugin.initialize({}, PluginContext(resources={"graph.store": store}))
+	plugin.initialize({}, graph_context({"graph.store": store}))
 	tools = {tool.name: tool for tool in plugin.get_tools()}
 
 	result = await tools["graph_search"].execute({"query": "Mounted"}, {})
@@ -80,7 +85,7 @@ async def test_graph_plugin_uses_mounted_store_resource():
 async def test_graph_plugin_can_disable_writes_and_deletes():
 	plugin = GraphPlugin()
 	plugin.initialize(
-		{"allow_writes": False, "allow_deletes": False}, PluginContext(resources={"graph.store": InMemoryGraphStore()})
+		{"allow_writes": False, "allow_deletes": False}, graph_context({"graph.store": InMemoryGraphStore()})
 	)
 	tools = {tool.name: tool for tool in plugin.get_tools()}
 
@@ -95,7 +100,7 @@ async def test_graph_plugin_enforces_type_allowlists():
 	plugin = GraphPlugin()
 	plugin.initialize(
 		{"allowed_entity_types": ["person"], "allowed_relation_types": ["WORKS_AT"]},
-		PluginContext(resources={"graph.store": InMemoryGraphStore()}),
+		graph_context({"graph.store": InMemoryGraphStore()}),
 	)
 	tools = {tool.name: tool for tool in plugin.get_tools()}
 
@@ -123,10 +128,10 @@ async def test_graph_plugin_source_errors_raise_on_initialize(tmp_path):
 	plugin = GraphPlugin()
 	with pytest.raises(ValueError, match="source not found"):
 		plugin.initialize(
-			{"sources": [str(missing), str(source)]}, PluginContext(resources={"graph.store": InMemoryGraphStore()})
+			{"sources": [str(missing), str(source)]}, graph_context({"graph.store": InMemoryGraphStore()})
 		)
 	with pytest.raises(ValueError, match="Expecting value"):
-		plugin.initialize({"sources": [str(source)]}, PluginContext(resources={"graph.store": InMemoryGraphStore()}))
+		plugin.initialize({"sources": [str(source)]}, graph_context({"graph.store": InMemoryGraphStore()}))
 
 	valid = tmp_path / "valid.jsonl"
 	valid.write_text(
@@ -135,7 +140,7 @@ async def test_graph_plugin_source_errors_raise_on_initialize(tmp_path):
 		encoding="utf-8",
 	)
 	ok = GraphPlugin()
-	ok.initialize({"sources": [str(valid)]}, PluginContext(resources={"graph.store": InMemoryGraphStore()}))
+	ok.initialize({"sources": [str(valid)]}, graph_context({"graph.store": InMemoryGraphStore()}))
 	status = await next(tool for tool in ok.get_tools() if tool.name == "graph_status").execute({}, {})
 	reloaded = await next(tool for tool in ok.get_tools() if tool.name == "graph_reload_sources").execute(
 		{"clear_existing": True}, {}
@@ -148,7 +153,7 @@ async def test_graph_plugin_source_errors_raise_on_initialize(tmp_path):
 @pytest.mark.asyncio
 async def test_graph_plugin_audits_writes_and_syncs_metadata():
 	plugin = GraphPlugin()
-	plugin.initialize({}, PluginContext(resources={"graph.store": InMemoryGraphStore()}))
+	plugin.initialize({}, graph_context({"graph.store": InMemoryGraphStore()}))
 	tools = {tool.name: tool for tool in plugin.get_tools()}
 	audit = InMemoryAuditSink()
 	ctx = ExecutionContext(services=ExecutionServices(audit_sink=audit))
@@ -170,7 +175,7 @@ async def test_graph_plugin_audits_writes_and_syncs_metadata():
 async def test_graph_plugin_externalizes_large_export():
 	store = InMemoryArtifactStore()
 	plugin = GraphPlugin()
-	plugin.initialize({"max_result_bytes": 64}, PluginContext(resources={"graph.store": InMemoryGraphStore()}))
+	plugin.initialize({"max_result_bytes": 64}, graph_context({"graph.store": InMemoryGraphStore()}))
 	tools = {tool.name: tool for tool in plugin.get_tools()}
 	await tools["graph_upsert_relation"].execute({"source": "Alice", "target": "Acme", "description": "x" * 200}, {})
 
@@ -185,7 +190,7 @@ async def test_graph_plugin_externalizes_large_export():
 @pytest.mark.asyncio
 async def test_graph_plugin_limits_search_depth_and_limit():
 	plugin = GraphPlugin()
-	plugin.initialize({"max_depth": 1, "max_limit": 1}, PluginContext(resources={"graph.store": InMemoryGraphStore()}))
+	plugin.initialize({"max_depth": 1, "max_limit": 1}, graph_context({"graph.store": InMemoryGraphStore()}))
 	tools = {tool.name: tool for tool in plugin.get_tools()}
 	await tools["graph_upsert_relation"].execute({"source": "Alice", "target": "Acme"}, {})
 	await tools["graph_upsert_relation"].execute({"source": "Bob", "target": "Beta"}, {})
