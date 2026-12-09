@@ -1,5 +1,11 @@
 # Changelog
 
+## 4.0.1
+
+- 统一插件声明与工具元数据，新增完整资源声明、结构化 availability/invocation 和工具参数 JSON Schema。
+- 新增 Agent 与 standalone 人工手动工具调用，复用授权、审批、钩子、超时、审计和取消管线。
+- 新增 webfetch 插件及共享 HTTP 策略；手动调用支持排队期间观察与取消，关闭等待真实执行结束。
+
 ## 4.0.0
 
 - 统一插件声明：manifest 成为名称与用途唯一来源，新增 `category`、完整资源声明、工具参数 JSON Schema、结构化 `availability` 与 `invocation`；运行时工具由声明生成并核对一致性，`ToolDefinition` 只保留执行策略并通过声明读取元数据，删除重复元数据和自由文本条件。
