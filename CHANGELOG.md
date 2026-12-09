@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.0.2
+
+- 修正包版本查询，使 `axc_agent_engine.__version__` 与发行包版本一致。
+
 ## 4.0.1
 
 - 统一插件声明与工具元数据，新增完整资源声明、结构化 availability/invocation 和工具参数 JSON Schema。
