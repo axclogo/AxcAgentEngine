@@ -290,7 +290,7 @@ class InMemoryArtifactStore:
 				with open(entry.file_path, "rb") as source:
 					offset = 0
 					for line_no, raw in enumerate(source, start=1):
-						yield line_no, raw.decode("utf-8", errors="replace").rstrip("\n"), offset
+						yield line_no, raw.decode("utf-8", errors="replace").rstrip("\r\n"), offset
 						offset += len(raw)
 			except FileNotFoundError as error:
 				raise NotFoundError(f"Artifact source file not found: {entry.file_path}") from error
@@ -299,9 +299,9 @@ class InMemoryArtifactStore:
 		if isinstance(content, bytes):
 			content = content.decode("utf-8", errors="replace")
 		offset = 0
-		for line_no, line in enumerate(str(content).splitlines(), start=1):
-			yield line_no, line, offset
-			offset += len(line.encode("utf-8")) + 1
+		for line_no, text_line in enumerate(str(content).splitlines(keepends=True), start=1):
+			yield line_no, text_line.rstrip("\r\n"), offset
+			offset += len(text_line.encode("utf-8"))
 
 	def _is_expired(self, entry: _ArtifactEntry, now: float) -> bool:
 		return bool(entry.expires_at is not None and now >= entry.expires_at)

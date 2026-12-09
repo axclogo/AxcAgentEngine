@@ -1,7 +1,7 @@
 import pytest
 
-from axc_agent_engine.extensions.errors import ExecutionError
-from axc_agent_engine.extensions.events import Event
+from axc_agent_engine.extensions.errors import ExecutionCancelledError, ExecutionError
+from axc_agent_engine.extensions.events import Event, EventType
 from axc_agent_engine.sidecar.eval import (
 	AnnotationMatcher,
 	AnnotationReply,
@@ -50,6 +50,40 @@ async def test_eval_store_annotation_and_dataset_runner():
 	assert results[0].score == 1.0
 	assert (await store.list_cases("suite"))[0].case_id == "c1"
 	assert (await store.list_results("run"))[0].actual_output == "answer:hello"
+
+
+async def test_eval_runner_propagates_cancelled_terminal_event():
+	class CancelledAgent:
+		async def stream_run(self, message, **kwargs):
+			yield Event.cancelled("user cancelled")
+
+	class Host:
+		def get_agent(self, name):
+			return CancelledAgent()
+
+	with pytest.raises(ExecutionCancelledError, match="user cancelled"):
+		await EvalRunner(Host(), "agent").run_cases([EvalCase(input="hello", case_id="c1")])
+
+
+async def test_eval_runner_error_terminal_event_cannot_receive_full_credit():
+	class ErrorAgent:
+		async def stream_run(self, message, **kwargs):
+			yield Event.done("expected")
+			yield Event(EventType.ERROR, content="failed")
+
+	result = await EvalCaseExecutor().run(ErrorAgent(), EvalCase(input="hello", expected_output="expected"), "c1")
+	assert result.error == "failed"
+	assert EvalScorer().auto_score(EvalCase(input="hello", expected_output="expected"), result) == 0.0
+
+
+async def test_eval_runner_prefers_terminal_usage_over_cost_update():
+	class UsageAgent:
+		async def stream_run(self, message, **kwargs):
+			yield Event.cost_update(2, 3)
+			yield Event(EventType.DONE, content="ok", metadata={"usage": {"input_tokens": 7, "output_tokens": 8}})
+
+	result = await EvalCaseExecutor().run(UsageAgent(), EvalCase(input="hello"), "c1")
+	assert (result.input_tokens, result.output_tokens) == (7, 8)
 
 
 async def test_annotation_reply_copies_metadata_at_store_boundary():

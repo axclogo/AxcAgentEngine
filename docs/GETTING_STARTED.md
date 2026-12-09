@@ -2,7 +2,7 @@
 
 [工作方式](HOW_IT_WORKS.md) · [完整方法契约](SDK.md) · [升级指南](MIGRATION.md)
 
-需要 Python 3.11+。正式发行版使用 `python -m pip install "axc-agent-engine==4.0.2"`。开发本项目则在仓库根目录执行 `python -m pip install -e ".[dev,api]"`。
+需要 Python 3.11+。正式发行版使用 `python -m pip install "axc-agent-engine==4.0.3"`。开发本项目则在仓库根目录执行 `python -m pip install -e ".[dev,api]"`。
 只运行 SDK 时不需要 api extra。模型凭据属于宿主，不放进 Agent YAML。
 
 ## 30 行：创建、加载、对话、提交任务

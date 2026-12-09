@@ -20,7 +20,7 @@ from axc_agent_engine.extensions.errors import (
 	ProviderError,
 	ToolError,
 )
-from axc_agent_engine.extensions.events import EventType
+from axc_agent_engine.extensions.events import Event, EventType
 from axc_agent_engine.extensions.model_provider import LLMProvider
 from axc_agent_engine.extensions.run_context import (
 	call_context_factory,
@@ -76,6 +76,15 @@ class EvalDataset:
 	metadata: dict[str, Any] = field(default_factory=dict)
 
 
+def _terminal_usage(event: Event, input_tokens: int, output_tokens: int) -> tuple[int, int]:
+	if event.type not in {EventType.DONE, EventType.ERROR, EventType.CANCELLED}:
+		return input_tokens, output_tokens
+	usage = event.metadata.get("usage")
+	if not isinstance(usage, dict):
+		return input_tokens, output_tokens
+	return usage.get("input_tokens", input_tokens), usage.get("output_tokens", output_tokens)
+
+
 class EvalCaseExecutor:
 	"""Runs one eval case and records output, tools, usage, and error. 运行一个评测用例，并记录输出、工具、usage 和错误。"""
 
@@ -98,6 +107,7 @@ class EvalCaseExecutor:
 			identity = attribution.pop("run_id")
 			options = RunOptions(**{**controls, "run_id": identity}, metadata=attribution)
 			async for event in agent.stream_run(case.input, options=options):
+				input_tokens, output_tokens = _terminal_usage(event, input_tokens, output_tokens)
 				if event.type == EventType.TOOL_CALL:
 					actual_tools.append(event.tool_name)
 				elif event.type == EventType.DONE:
@@ -107,6 +117,8 @@ class EvalCaseExecutor:
 					output_tokens = event.metadata.get("output_tokens", 0)
 				elif event.type == EventType.ERROR:
 					error = event.content
+				elif event.type == EventType.CANCELLED:
+					raise ExecutionCancelledError(event.content or "cancelled")
 		except (ExecutionCancelledError, ProviderAuthError, ProviderBadRequestError, ProviderContractError):
 			raise
 		except (ExecutionError, ProviderError, LLMTimeoutError, ToolError) as e:
@@ -135,6 +147,9 @@ class EvalScorer:
 		judge: LLMJudge | None = None,
 		custom_judge: Callable[[EvalCase, EvalResult], float] | None = None,
 	) -> None:
+		if result.error:
+			result.score = 0.0
+			return
 		if custom_judge is not None:
 			result.score = custom_judge(case, result)
 		elif judge and case.expected_output:
@@ -145,6 +160,8 @@ class EvalScorer:
 			result.score = self.auto_score(case, result)
 
 	def auto_score(self, case: EvalCase, result: EvalResult) -> float:
+		if result.error:
+			return 0.0
 		score = 0.0
 		parts = 0
 		if case.expected_output:

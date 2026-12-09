@@ -25,6 +25,13 @@ class TestInMemoryArtifactStore:
 		assert (await store.find_artifact(ref.id)).metadata["source"] == "test"
 
 	@pytest.mark.asyncio
+	async def test_search_reports_byte_offset_for_crlf_lines(self):
+		store = InMemoryArtifactStore(default_ttl_seconds=None)
+		ref = await store.write_text("a\r\nb")
+		matches = await store.search_artifact(ref.id, "b")
+		assert [(match.line, match.offset) for match in matches] == [(2, 3)]
+
+	@pytest.mark.asyncio
 	async def test_put_bytes_reads_as_utf8_replacement_text(self):
 		store = InMemoryArtifactStore(default_ttl_seconds=None)
 		ref = await store.write_bytes(b"abc\xffdef", kind="binary")
